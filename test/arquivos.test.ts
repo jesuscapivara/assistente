@@ -106,6 +106,7 @@ describe.skipIf(!URL_TESTE)("arquivos com banco", () => {
       criarGrupo: async () => "",
       contatos: async () => [],
       grupos: async () => [],
+      canais: async () => [],
       baixarMidia: async () => ({ buffer: Buffer.from(""), mimetype: "" }),
     };
     const app = criarServidor({

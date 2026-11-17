@@ -19,6 +19,7 @@ class EnvioFalso {
   enviadas: { destino: string; texto: string }[] = [];
   grupos: { nome: string; participantes: string[] }[] = [];
   avisos: string[] = [];
+  canais: { jid: string; nome: string | null; papel: string | null }[] = [];
   evolution = {
     enviarTexto: async (destino: string, texto: string) => {
       this.enviadas.push({ destino, texto });
@@ -35,6 +36,7 @@ class EnvioFalso {
     },
     contatos: async () => [],
     grupos: async () => [],
+    canais: async () => this.canais,
     baixarMidia: async () => ({ buffer: Buffer.from(""), mimetype: "" }),
   };
   avisar = async (t: string) => void this.avisos.push(t);
@@ -305,5 +307,47 @@ describe.skipIf(!URL_TESTE)("ferramentas do MCP com banco", () => {
     await ferramenta(app2, "criar_grupo", { nome: "Obra Teste", participantes: ["Fernanda", ANA_1], confirmar: true });
     expect(envio.grupos).toEqual([{ nome: "Obra Teste", participantes: [FERNANDA, ANA_1] }]);
     expect((await ferramenta(app2, "preparar_mensagem", { contato: "Obra Teste", texto: "Bem-vindas" })).content[0].text).toMatch(/\(grupo\)/);
+  });
+
+  it("canal: a busca acha, publica só pelo #id, sem virar conversa nem sair pela autonomia", async () => {
+    const CANAL = "120363412756244996@newsletter";
+    const envio = new EnvioFalso();
+    envio.canais = [
+      { jid: CANAL, nome: "Time KoreOS Novidades", papel: "admin" },
+      { jid: "120363407827684386@newsletter", nome: "CONFEA", papel: "subscriber" },
+    ];
+    const app2 = servidor(db, envio);
+
+    // Ainda não sincronizado: a busca sem resultado relê os canais. O que ele só segue fica fora.
+    const achou = (await ferramenta(app2, "buscar_contato", { nome: "Time KoreOS novidades" })).content[0].text;
+    expect(achou).toContain(`Time KoreOS Novidades (canal) — jid ${CANAL}`);
+    expect((await ferramenta(app2, "buscar_contato", { nome: "CONFEA" })).content[0].text).toBe("Nenhum contato com esse nome.");
+
+    // Canal não tem conversa nem espera: as outras ferramentas recusam.
+    expect((await ferramenta(app2, "ler_conversa", { contato: CANAL })).content[0].text).toMatch(/é um canal/);
+    expect((await ferramenta(app2, "anotar_aguardando", { contato: CANAL, texto: "x" })).content[0].text).toMatch(/é um canal/);
+
+    // Documento não vai para canal; imagem com legenda vai.
+    const pdf = await repo.criarAnexo(db, { nome: "proposta.pdf", mimetype: "application/pdf", dados: Buffer.from("%PDF") });
+    expect((await ferramenta(app2, "preparar_mensagem", { contato: CANAL, texto: "veja", anexo: pdf })).content[0].text).toMatch(/não aceita documento/);
+    const png = await repo.criarAnexo(db, { nome: "novidade.png", mimetype: "image/png", dados: Buffer.from("png") });
+    const prep = (await ferramenta(app2, "preparar_mensagem", { contato: "Time KoreOS Novidades", texto: "Novidade da semana", anexo: png })).content[0].text;
+    expect(prep).toMatch(/^Publicação #1 no canal Time KoreOS Novidades \(público/);
+    expect(envio.avisos.at(-1)).toMatch(/^Publicação #1 no canal/);
+    expect(envio.enviadas).toHaveLength(0);
+
+    // A autonomia nunca publica em canal, nem com nível 3 e risco baixo.
+    await db.query("UPDATE contatos SET autonomia = 3 WHERE jid = $1", [CANAL]);
+    await db.query("UPDATE rascunhos SET risco = 'baixo', anexo_id = NULL WHERE id = 1");
+    expect(await repo.reservarEnvio(db, 1, { nivelMinimo: 3, padrao: 0, agendado: false, agora: new Date() })).toBeNull();
+    await db.query("UPDATE rascunhos SET anexo_id = $1 WHERE id = 1", [png]);
+
+    expect((await ferramenta(app2, "enviar_rascunho", { id: 1 })).content[0].text).toBe("Publicado o #1 no canal.");
+    expect(envio.enviadas).toEqual([{ destino: CANAL, texto: "[arquivo novidade.png] Novidade da semana" }]);
+    expect(envio.avisos.at(-1)).toMatch(/^Publicado no canal Time KoreOS Novidades ✅/);
+    // Não vira conversa, recente nem pendência.
+    expect((await db.query("SELECT count(*)::int AS n FROM mensagens WHERE chat_jid = $1", [CANAL])).rows[0].n).toBe(0);
+    expect((await ferramenta(app2, "conversas_recentes", {})).content[0].text).not.toContain(CANAL);
+    expect((await ferramenta(app2, "enviar_rascunho", { id: 1 })).content[0].text).toMatch(/não está aguardando/);
   });
 });

@@ -12,6 +12,11 @@ Leia o README antes (fluxo, comandos, instalação).
   grupo, só pelas sessões dele. Envio em dois passos: `preparar_mensagem` grava rascunho comum
   (avisado no canal do dono), `enviar_rascunho` passa por `executarEnvio`, depois do sim dele no
   chat. Criar grupo pede `confirmar: true`. Sem `envio` nas deps, o MCP volta a ser só leitura.
+- Canal do WhatsApp (1.23.0, pedido do Lucas): o MCP publica no canal em que ele é dono ou
+  admin (`contatos.canal`, vindo de `/newsletter/list` por `gravarCanais`), pelo mesmo
+  `preparar_mensagem` → sim → `enviar_rascunho`. Publicar é público: nunca pela autonomia
+  (`NOT c.canal` em `reservarEnvio`), e o canal não grava mensagem, ficha nem pendência
+  (`executarEnvio` pula a conversa; o webhook segue tratando `@newsletter` como ruído).
 - Arquivo (1.18.0): sobe por `POST /arquivo` para a tabela `anexos` e vai num rascunho com
   `anexo_id`, que sai só pelo ok do dono: `reservarEnvio` recusa anexo no envio automático.
 - E-mail e convite de evento (pedido do Lucas, 22/10/2026): saem por ordem dele, e só para

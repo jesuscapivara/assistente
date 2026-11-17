@@ -133,8 +133,8 @@ async function enviarResumo(): Promise<void> {
 }
 
 /**
- * Os nomes da agenda do celular, que o webhook não traz para quem nunca escreveu, e o
- * dos grupos, que o webhook nunca traz. Um falhar não impede o outro.
+ * Os nomes da agenda do celular, que o webhook não traz para quem nunca escreveu, o
+ * dos grupos, que o webhook nunca traz, e os canais. Um falhar não impede os outros.
  */
 async function sincronizarNomes(): Promise<void> {
   const n = await repo.gravarNomesDaAgenda(db, await evolution.contatos());
@@ -144,6 +144,12 @@ async function sincronizarNomes(): Promise<void> {
     return 0;
   });
   if (g) app.log.info({ n: g }, "nomes dos grupos gravados");
+  // Os canais em que o dono publica: só para a busca e o envio do MCP os acharem.
+  const k = await repo.gravarCanais(db, await evolution.canais()).catch((err) => {
+    log({ err: String(err) }, "canais falharam");
+    return 0;
+  });
+  if (k) app.log.info({ n: k }, "canais gravados");
 }
 
 const depsControle: DepsControle = {

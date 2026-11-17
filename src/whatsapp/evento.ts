@@ -103,7 +103,10 @@ function conteudo(msg: Obj): { tipo: TipoMensagem; texto: string } {
   return { tipo: "outro", texto: "" };
 }
 
-/** Status, newsletters e broadcast: ruído que nunca interessa ao assistente. */
+/**
+ * Status, newsletters (canais) e broadcast: ruído que nunca interessa à leitura. O canal
+ * em que o dono publica é conhecido só pela busca e pelo envio (`gravarCanais`).
+ */
 export function chatDeRuido(jid: string): boolean {
   return jid === "status@broadcast" || jid.endsWith("@broadcast") || jid.endsWith("@newsletter");
 }

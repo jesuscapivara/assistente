@@ -471,7 +471,7 @@ async function abaPessoas(deps: DepsResumo, ctx: Ctx, consulta: ConsultaPainel, 
   const { dia } = relogio(ctx.agora, ctx.fuso);
   const [ano, mes, d] = dia.split("-").map(Number);
   const datas = await repo.datasProximas(db, { ano, mes, dia: d }, 30);
-  const total = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM contatos WHERE NOT excluido AND NOT grupo AND NOT sistema")).rows[0].n;
+  const total = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM contatos WHERE NOT excluido AND NOT grupo AND NOT sistema AND NOT canal")).rows[0].n;
 
   let pessoas: { jid: string; nome: string; relacao: string | null; resumo: string; ultima: Date | null }[];
   if (f === "datas") {
@@ -481,7 +481,7 @@ async function abaPessoas(deps: DepsResumo, ctx: Ctx, consulta: ConsultaPainel, 
       await db.query<{ jid: string; nome: string; relacao: string | null; resumo: string; ultima: Date | null }>(
         `SELECT c.jid, ${repo.NOME_SQL} AS nome, c.relacao, c.resumo, u.ultima
          FROM contatos c LEFT JOIN LATERAL (SELECT max(enviada_em) AS ultima FROM mensagens WHERE chat_jid = c.jid) u ON TRUE
-         WHERE NOT c.excluido AND NOT c.grupo AND NOT c.sistema
+         WHERE NOT c.excluido AND NOT c.grupo AND NOT c.sistema AND NOT c.canal
            AND ($1 = '' OR c.nome ILIKE $2 OR c.nome_push ILIKE $2 OR c.resumo ILIKE $2 OR c.memoria ILIKE $2)
            AND ($3 = 'todos' OR ($3 IN ('cliente', 'familia') AND c.relacao = $3)
                 OR ($3 = 'sumidos' AND c.relacao IN ('cliente', 'familia', 'amigo') AND u.ultima < now() - interval '21 days'))

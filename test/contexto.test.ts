@@ -9,7 +9,7 @@ import { nomeDe } from "../src/repo.js";
 import type { Dia } from "../src/resumo.js";
 import { resumoEmTexto } from "../src/resumo.js";
 import { koreosDoDia, resultadoDoMcp } from "../src/koreos.js";
-import { lerAgenda, lerGrupos } from "../src/whatsapp/evolution.js";
+import { lerAgenda, lerCanais, lerGrupos } from "../src/whatsapp/evolution.js";
 import { lerHistorico } from "../src/whatsapp/evento.js";
 
 const SP = "America/Sao_Paulo";
@@ -301,5 +301,25 @@ describe("nomes dos grupos", () => {
       { jid: "120363000000000001@g.us", nome: null },
     ]);
     expect(lerGrupos({ data: null, message: "success" })).toEqual([]);
+  });
+});
+
+describe("canais do dono", () => {
+  it("lê o /newsletter/list do engine: jid, nome e papel", () => {
+    expect(
+      lerCanais({
+        message: "success",
+        data: [
+          { id: "120363412756244996@newsletter", thread_metadata: { name: { text: " Time KoreOS Novidades " } }, viewer_metadata: { role: "admin" } },
+          { id: "120363407827684386@newsletter", thread_metadata: { name: { text: "CONFEA" } }, viewer_metadata: { role: "subscriber" } },
+          { id: "120363000000000001@g.us", thread_metadata: { name: { text: "grupo" } } },
+          null,
+        ],
+      }),
+    ).toEqual([
+      { jid: "120363412756244996@newsletter", nome: "Time KoreOS Novidades", papel: "admin" },
+      { jid: "120363407827684386@newsletter", nome: "CONFEA", papel: "subscriber" },
+    ]);
+    expect(lerCanais({ data: null })).toEqual([]);
   });
 });

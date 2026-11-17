@@ -199,7 +199,13 @@ Pré-requisitos: Docker e a Evolution GO do KoreOS rodando na mesma VM.
   chave da mídia) não era guardada. Para **enviar** arquivo: `POST /arquivo` (mesmo `Authorization`,
   `Content-Type: application/octet-stream`, nome em `X-Nome-Arquivo` codificado em URL, até
   64 MB) devolve o id do anexo; `preparar_mensagem` com `anexo` faz o rascunho (o texto vira
-  legenda, e o aviso no seu canal mostra 📎) e ele só sai com o seu sim, por `executarEnvio`. Desde a 1.13.0
+  legenda, e o aviso no seu canal mostra 📎) e ele só sai com o seu sim, por `executarEnvio`. Desde a 1.23.0
+  também **publica no canal do WhatsApp** em que você é dono ou admin (o "Time KoreOS
+  Novidades"): `buscar_contato` mostra o canal com "(canal)", `preparar_mensagem` aceita texto
+  ou imagem, vídeo e áudio com legenda (a Evolution GO recusa documento em canal) e
+  `enviar_rascunho` publica depois do seu sim. A lista vem de `/newsletter/list` na subida, de
+  madrugada e quando a busca não acha nada. O canal não vira conversa, ficha nem pendência (o
+  webhook continua ignorando `@newsletter`), e a autonomia nunca publica nele. Desde a 1.13.0
   também envia, em dois passos: `preparar_mensagem` grava um rascunho (que chega no seu canal,
   onde vale `ok`/veto) e `enviar_rascunho` manda depois do seu sim na sessão; `criar_grupo`
   só cria com `confirmar: true`. Para valer em toda sessão, registre no escopo do usuário, pelo mesmo

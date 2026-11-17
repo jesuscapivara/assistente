@@ -340,6 +340,41 @@ async function enviarRascunho(deps: DepsControle, id?: number): Promise<void> {
 }
 
 /**
+ * O que o assistente envia entra na conversa: sem isto, a próxima leitura não sabe que
+ * o dono já respondeu.
+ */
+async function gravarNaConversa(
+  deps: Pick<DepsControle, "db">,
+  rascunhoId: number,
+  reservado: { chat_jid: string; texto: string },
+  mensagemId: string | null,
+  anexo: repo.Anexo | null,
+): Promise<void> {
+  // A Evolution GO não devolve pelo webhook o que a API envia: sem gravar aqui, a
+  // conversa não tem a resposta, e o próximo rascunho agradece de novo o que já foi
+  // agradecido. Se o eco vier, o mesmo id não duplica.
+  await repo.gravarMensagem(
+    deps.db,
+    {
+      id: mensagemId || `rascunho-${rascunhoId}`,
+      chatJid: reservado.chat_jid,
+      remetenteJid: null,
+      remetenteNome: null,
+      deMim: true,
+      grupo: false,
+      tipo: anexo ? (anexo.mimetype.startsWith("image/") ? "imagem" : "documento") : "texto",
+      texto: reservado.texto,
+      enviadaEm: new Date(),
+      bruto: {},
+      jidAlternativo: null,
+    },
+    anexo ? `[arquivo: ${anexo.nome}]${reservado.texto ? ` ${reservado.texto}` : ""}` : reservado.texto,
+    true,
+  );
+  await repo.donoRespondeu(deps.db, reservado.chat_jid);
+}
+
+/**
  * Envia um rascunho que já pode sair (pelo ok do dono, ou pela autonomia que ele deu,
  * com `auto`). É o único lugar do código que manda mensagem a um contato.
  */
@@ -362,28 +397,8 @@ export async function executarEnvio(
       : await deps.evolution.enviarTexto(reservado.chat_jid, reservado.texto);
     // O id separa esta mensagem das que ele escreveu à mão: só as dele ensinam estilo.
     if (mensagemId) await deps.db.query("UPDATE rascunhos SET mensagem_id = $2 WHERE id = $1", [r.id, mensagemId]);
-    // A Evolution GO não devolve pelo webhook o que a API envia: sem gravar aqui, a
-    // conversa não tem a resposta, e o próximo rascunho agradece de novo o que já foi
-    // agradecido. Se o eco vier, o mesmo id não duplica.
-    await repo.gravarMensagem(
-      deps.db,
-      {
-        id: mensagemId || `rascunho-${r.id}`,
-        chatJid: reservado.chat_jid,
-        remetenteJid: null,
-        remetenteNome: null,
-        deMim: true,
-        grupo: false,
-        tipo: anexo ? (anexo.mimetype.startsWith("image/") ? "imagem" : "documento") : "texto",
-        texto: reservado.texto,
-        enviadaEm: new Date(),
-        bruto: {},
-        jidAlternativo: null,
-      },
-      anexo ? `[arquivo: ${anexo.nome}]${reservado.texto ? ` ${reservado.texto}` : ""}` : reservado.texto,
-      true,
-    );
-    await repo.donoRespondeu(deps.db, reservado.chat_jid);
+    // Canal não vira conversa: o que se publica nele fica só no rascunho enviado.
+    if (!reservado.canal) await gravarNaConversa(deps, r.id, reservado, mensagemId, anexo);
   } catch (err) {
     await deps.db.query("UPDATE rascunhos SET status = 'aguardando', decidido_em = NULL, enviar_em = NULL WHERE id = $1", [r.id]);
     // Sem resposta a tempo, a mensagem pode ter saído: o dono confere antes de repetir.
@@ -396,7 +411,8 @@ export async function executarEnvio(
     return false;
   }
   const contato = await repo.lerContato(deps.db, reservado.chat_jid);
-  await deps.avisar(`Enviado para ${contato ? repo.nomeDe(contato) : reservado.chat_jid} ✅${sufixo}`);
+  const destino = contato ? repo.nomeDe(contato) : reservado.chat_jid;
+  await deps.avisar(`${reservado.canal ? `Publicado no canal ${destino}` : `Enviado para ${destino}`} ✅${sufixo}`);
   return true;
 }
 

@@ -23,10 +23,15 @@ export interface Contato {
   promo: boolean;
   /** Grupo lido sempre (obra, projeto), não só quando cita o dono; as fotos são descritas. */
   acompanhado: boolean;
+  /**
+   * Canal do WhatsApp (newsletter) em que o dono publica: só a busca e o envio o conhecem.
+   * Não guarda mensagem, não tem ficha nem pendência, e só sai pelo ok do dono.
+   */
+  canal: boolean;
 }
 
 const COLUNAS_CONTATO =
-  "jid, nome, nome_push, grupo, excluido, memoria, relacao, resumo, tom, assuntos_abertos, aguardando, autonomia, situacao, espera_resposta, sistema, sugestoes, promo, acompanhado";
+  "jid, nome, nome_push, grupo, excluido, memoria, relacao, resumo, tom, assuntos_abertos, aguardando, autonomia, situacao, espera_resposta, sistema, sugestoes, promo, acompanhado, canal";
 
 export interface Mensagem {
   id: string;
@@ -480,6 +485,26 @@ export async function gravarNomesDaAgenda(db: Db, nomes: { jid: string; nome: st
  * o nome do grupo é do grupo (alguém pode renomear), não um apelido que o dono deu.
  * Só toca grupo que o assistente já conhece; não cria contato.
  */
+/**
+ * Os canais em que o dono publica (dono ou admin), vindos de `/newsletter/list`. Entram
+ * em `contatos` com o nome, para `buscar_contato` e `preparar_mensagem` acharem; os que
+ * ele só segue ficam de fora. Nome que mudou no WhatsApp acompanha.
+ */
+export async function gravarCanais(db: Db, canais: { jid: string; nome: string | null; papel: string | null }[]): Promise<number> {
+  let n = 0;
+  for (const c of canais) {
+    if (!c.nome || (c.papel !== "owner" && c.papel !== "admin")) continue;
+    const r = await db.query(
+      `INSERT INTO contatos (jid, grupo, canal, nome) VALUES ($1, FALSE, TRUE, $2)
+       ON CONFLICT (jid) DO UPDATE SET nome = EXCLUDED.nome, canal = TRUE, atualizado_em = now()
+       WHERE contatos.nome IS DISTINCT FROM EXCLUDED.nome OR NOT contatos.canal`,
+      [c.jid, c.nome],
+    );
+    n += r.rowCount ?? 0;
+  }
+  return n;
+}
+
 export async function gravarNomesDeGrupos(db: Db, grupos: { jid: string; nome: string | null }[]): Promise<number> {
   let n = 0;
   for (const g of grupos) {
@@ -573,8 +598,11 @@ export async function lerAnexo(db: Db, id: number): Promise<Anexo | null> {
 }
 
 /** Só o nome e o tamanho, para mostrar ao dono sem carregar o arquivo. */
-export async function descreverAnexo(db: Db, id: number): Promise<{ nome: string; tamanho: number } | null> {
-  const r = await db.query<{ nome: string; tamanho: number }>("SELECT nome, length(dados)::int AS tamanho FROM anexos WHERE id = $1", [id]);
+export async function descreverAnexo(db: Db, id: number): Promise<{ nome: string; tamanho: number; mimetype: string } | null> {
+  const r = await db.query<{ nome: string; tamanho: number; mimetype: string }>(
+    "SELECT nome, length(dados)::int AS tamanho, mimetype FROM anexos WHERE id = $1",
+    [id],
+  );
   return r.rows[0] ?? null;
 }
 
@@ -625,8 +653,8 @@ export async function reservarEnvio(
   db: Db,
   id: number,
   auto?: EnvioAutomatico,
-): Promise<{ chat_jid: string; texto: string; anexo_id: number | null } | null> {
-  const r = await db.query<{ chat_jid: string; texto: string; anexo_id: number | null }>(
+): Promise<{ chat_jid: string; texto: string; anexo_id: number | null; canal: boolean } | null> {
+  const r = await db.query<{ chat_jid: string; texto: string; anexo_id: number | null; canal: boolean }>(
     `UPDATE rascunhos r SET status = 'enviado', decidido_em = now(), enviar_em = NULL
      FROM contatos c
      WHERE r.id = $1 AND r.status = 'aguardando' AND c.jid = r.chat_jid AND NOT c.excluido
@@ -634,13 +662,14 @@ export async function reservarEnvio(
        AND ($2::int IS NULL OR (
          -- Anexo só sai pelo ok do dono, nunca pela autonomia.
          r.anexo_id IS NULL AND
-         NOT c.grupo AND NOT r.ajustado AND r.risco = 'baixo'
+         -- Grupo e canal (público) só pelo ok do dono.
+         NOT c.grupo AND NOT c.canal AND NOT r.ajustado AND r.risco = 'baixo'
          AND COALESCE(c.autonomia, $3::int) >= $2::int
          AND (NOT $4::boolean OR (r.enviar_em IS NOT NULL AND r.enviar_em <= $5::timestamptz))
          AND NOT EXISTS (SELECT 1 FROM estado WHERE chave = 'autonomia:pausada' AND valor = '1')
          AND NOT EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = r.chat_jid AND m.de_mim AND m.enviada_em > r.criado_em)
        ))
-     RETURNING r.chat_jid, r.texto, r.anexo_id`,
+     RETURNING r.chat_jid, r.texto, r.anexo_id, c.canal`,
     [id, auto?.nivelMinimo ?? null, auto?.padrao ?? 0, auto?.agendado ?? false, auto?.agora ?? new Date()],
   );
   return r.rows[0] ?? null;

@@ -99,6 +99,9 @@ class WhatsFalso implements Evolution {
   async grupos() {
     return [];
   }
+  async canais() {
+    return [];
+  }
   async baixarMidia() {
     return { buffer: Buffer.from(""), mimetype: "audio/ogg" };
   }

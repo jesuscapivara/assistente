@@ -19,6 +19,8 @@ export interface Evolution {
   contatos(): Promise<ContatoDaAgenda[]>;
   /** Os grupos de que o dono participa, com o nome atual de cada um. */
   grupos(): Promise<GrupoDoDono[]>;
+  /** Os canais do WhatsApp (newsletter) que o dono segue ou administra, com o papel dele em cada um. */
+  canais(): Promise<CanalDoDono[]>;
   baixarMidia(mensagem: Record<string, unknown>): Promise<{ buffer: Buffer; mimetype: string }>;
 }
 
@@ -31,6 +33,13 @@ export interface ContatoDaAgenda {
 export interface GrupoDoDono {
   jid: string;
   nome: string | null;
+}
+
+export interface CanalDoDono {
+  jid: string;
+  nome: string | null;
+  /** owner, admin, subscriber ou guest: só dono e admin publicam. */
+  papel: string | null;
 }
 
 /**
@@ -92,6 +101,10 @@ export function criarEvolution(baseUrl: string, tokenInstancia: string, fetcher:
       // /group/list traz a lista com o Name de cada grupo.
       return lerGrupos(await chamar("/group/list", null, 30_000, "GET"));
     },
+    async canais() {
+      // A Evolution GO consulta o WhatsApp canal a canal (GetNewsletterInfo): pode demorar.
+      return lerCanais(await chamar("/newsletter/list", null, 45_000, "GET"));
+    },
     async baixarMidia(mensagem) {
       const raw = (await chamar("/message/downloadmedia", { message: mensagem }, 45_000)) as Record<string, any>;
       const url = String(raw?.data?.base64 ?? raw?.base64 ?? "");
@@ -145,6 +158,26 @@ export function lerGrupos(raw: unknown): GrupoDoDono[] {
     if (!jid) continue;
     const bruto = g.Name ?? g.Subject ?? g.subject ?? g.GroupName?.Name ?? g.GroupName ?? g.name;
     saida.push({ jid, nome: typeof bruto === "string" && bruto.trim() ? bruto.trim() : null });
+  }
+  return saida;
+}
+
+/**
+ * `/newsletter/list`: `data` é a lista do whatsmeow (`NewsletterMetadata`), com o nome em
+ * `thread_metadata.name.text` e o papel do dono em `viewer_metadata.role`.
+ */
+export function lerCanais(raw: unknown): CanalDoDono[] {
+  const r = raw as Record<string, any> | null;
+  const d = r && typeof r === "object" && "data" in r ? r.data : r;
+  const lista: Record<string, any>[] = Array.isArray(d) ? d : [];
+  const texto = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const saida: CanalDoDono[] = [];
+  for (const c of lista) {
+    const jid = texto(c?.id ?? c?.ID ?? c?.jid);
+    if (!jid?.endsWith("@newsletter")) continue;
+    const tm = c.thread_metadata ?? c.ThreadMeta ?? {};
+    const vm = c.viewer_metadata ?? c.ViewerMeta ?? {};
+    saida.push({ jid, nome: texto(tm?.name?.text ?? tm?.Name?.Text ?? tm?.name), papel: texto(vm?.role ?? vm?.Role)?.toLowerCase() ?? null });
   }
   return saida;
 }
