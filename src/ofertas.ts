@@ -67,6 +67,80 @@ export function casa(termos: string, texto: string): boolean {
   return quer.length > 0 && quer.every(tem) && !nao.some(tem);
 }
 
+/**
+ * O título da oferta: a primeira linha com conteúdo, sem emoji nem cabeçalho de grupo
+ * ("🔥 (Parcelado)", "OFERTA RELÂMPAGO"). É onde a loja diz o que está vendendo; o resto
+ * é descrição, onde o console aparece em "funciona em PS5".
+ */
+function tituloDa(texto: string): string {
+  for (const bruta of paraCasar(texto).split("\n")) {
+    const l = bruta
+      .replace(/[^\p{L}\p{N}\s()|/$.,+-]/gu, " ")
+      .replace(/\(parcelado\)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!/[a-z]{2}/.test(l)) continue;
+    if (/^((oferta|promo|corre|bug|baixou|imperdivel|relampago|achado|cupom|do|da|de|dia|hoje|so|agora)\w*[^a-z0-9]*)+$/.test(l)) continue;
+    return l;
+  }
+  return "";
+}
+
+/** Onde a palavra aparece no título, pela mesma regra de `casa`; -1 se não aparece. */
+function posicao(p: string, t: string): number {
+  const e = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp(/^\d+$/.test(p) ? `(^|[^a-z0-9])${e}([^a-z0-9]|$)` : `(^|[^a-z0-9])${e}(s|es)?([^a-z0-9]|$)`).exec(t);
+  return m ? m.index + m[1].length : -1;
+}
+
+/** Ligação que põe o produto como destino de outra coisa: "volante *para* PS5". */
+const CONECTOR = /(^|[^a-z0-9])(para|pra|p\/|compativel|compat|funciona|serve|suporta)([^a-z0-9]|$)/;
+
+/**
+ * Tipos de produto que citam o console ou o celular sem ser ele. Só contam ANTES do nome
+ * do produto: "Console PS5 + controle extra" continua sendo o console.
+ */
+const ACESSORIO =
+  /(^|[^a-z0-9])(ssd|hd|nvme|memoria|cartao|volante|cambio|pedal|controle|controlador|joystick|gamepad|headset|fone|capa|capinha|case|pelicula|carregador|cabo|fonte|base|dock|suporte|skin|adesivo|jogo|game|edicao|edition|midia|gift|assinatura|cooler|ventoinha|adaptador|mouse|teclado|bolsa|mochila|cadeira)s?([^a-z0-9]|$)/;
+
+/**
+ * A oferta cita o produto do interesse, mas vende outra coisa (pedido do Lucas, 27/11/2026,
+ * depois do PS5 e do Xbox: câmbio, volante, SSD e GTA VI chegavam como console). Pelo título,
+ * sem modelo: o produto principal (a primeira palavra do interesse) tem de estar no título,
+ * fora de parênteses ("GTA VI (Xbox Series X|S)"), sem "para"/"compatível"/"funciona em"
+ * antes dele e sem um tipo de acessório antes dele ("SSD 2TB ... PS5 e PC").
+ */
+export function ehAcessorio(termos: string, texto: string): boolean {
+  const palavras = paraCasar(termos)
+    .split(/\s+/)
+    .filter((p) => p && !p.startsWith("-"));
+  const principal = palavras[0];
+  if (!principal) return false;
+  const titulo = tituloDa(texto);
+  const pos = posicao(principal, titulo);
+  if (pos < 0) return true;
+  const antes = titulo.slice(0, pos);
+  const parenteses = (antes.match(/\(/g) ?? []).length - (antes.match(/\)/g) ?? []).length;
+  if (parenteses > 0 || CONECTOR.test(antes) || ACESSORIO.test(antes)) return true;
+  return nomeDeJogo(antes, titulo.slice(pos), palavras);
+}
+
+/** Palavras que podem vir antes do produto sem que o título seja de outra coisa. */
+const ANTES_DO_PRODUTO = new Set(["console", "video", "videogame", "novo", "nova", "kit", "combo", "microsoft", "sony", "apple", "samsung", "lg", "smartphone", "celular", "oferta", "promocao"]);
+
+/**
+ * "Grand Theft Auto VI Playstation 5": o título de um jogo termina no nome do console, depois
+ * de duas ou mais palavras que não são marca nem "console". O console de verdade traz algo
+ * depois do nome (armazenamento, cor, versão) ou só a marca antes.
+ */
+function nomeDeJogo(antes: string, doProduto: string, palavras: string[]): boolean {
+  const semPreco = doProduto.split(/r\$|\sde\s\d|\spor\s\d/)[0];
+  const depois = semPreco.split(/[^a-z0-9]+/).filter((p) => p && !palavras.includes(p) && !palavras.includes(p.replace(/e?s$/, "")));
+  if (depois.length) return false;
+  const anteriores = antes.split(/[^a-z0-9]+/).filter((p) => p && !ANTES_DO_PRODUTO.has(p));
+  return anteriores.length >= 2;
+}
+
 /** O que identifica a mesma oferta repostada: o texto sem links e espaços, e o preço. */
 function chaveDa(texto: string, preco: number | null): string {
   const base = normalizar(texto).replace(/https?:\/\/\S+/g, "").replace(/[^a-z0-9]+/g, "").slice(0, 160);
@@ -143,6 +217,8 @@ export async function avaliarOferta(db: Db, chatJid: string, grupo: string, text
   const bateram: { i: Interesse; linha: string }[] = [];
   for (const i of interesses) {
     if (!casa(i.termos, texto)) continue;
+    // Acessório ou jogo do produto: nem avisa nem entra no histórico de preços.
+    if (ehAcessorio(i.termos, texto)) continue;
     // Preço muito abaixo do teto é jogo ou acessório do produto, não ele ("GTA VI PlayStation 5"
     // por R$ 349 batia com o PS5 de R$ 3.400): nem avisa nem entra no histórico, que viraria
     // um "menor preço" falso.

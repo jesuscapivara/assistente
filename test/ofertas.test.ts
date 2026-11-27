@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { lerComando } from "../src/controle.js";
 import { abrirDb, migrar, type Db } from "../src/db.js";
 import { ingerir } from "../src/ingestao.js";
-import { adicionarInteresse, avaliarOferta, casa, comparacao, lerInteresse, lerValor, precos, textoDosInteresses } from "../src/ofertas.js";
+import { adicionarInteresse, avaliarOferta, casa, comparacao, ehAcessorio, lerInteresse, lerValor, precos, textoDosInteresses } from "../src/ofertas.js";
 import * as repo from "../src/repo.js";
 import { gravarChatsTelegram, marcarPromoTelegramPeloNome, promoTelegram } from "../src/telegram_conta.js";
 
@@ -55,6 +55,31 @@ describe("regra das ofertas", () => {
     expect(casa("ps5 -pro", "Console Playstation5 Slim com leitor")).toBe(true);
     expect(casa("ps5", "Console PS 5 Slim")).toBe(true);
     expect(casa("ps5", "Monitor 55 polegadas PS 55")).toBe(false);
+  });
+
+  it("acessório e jogo que citam o console não são o console", () => {
+    // As que chegavam como console (Xbox e PS5, 19 a 27/11/2026).
+    const XBOX = "xbox series x -controle -jogo -headset -capa -suporte -skin -carregador -base";
+    const PS5 = "ps5 -digital -pro -controle -jogo -headset -capa -suporte -skin -dualsense -carregador -base";
+    expect(ehAcessorio(XBOX, "🔥 Câmbio Logitech G Driving Force, G29 e G920 para PS5, PS4, Xbox Series X e Series S, Xbox One, PC - 941-0001\n💵 R$ 267")).toBe(true);
+    expect(ehAcessorio(XBOX, "🔥 (Parcelado) Grand Theft Auto VI (xbox Series X|s)\n💵 R$ 359\n⭐️ Em até 8x sem juros")).toBe(true);
+    expect(ehAcessorio(XBOX, "Grand Theft Auto VI (xbox Series X|s) De R$449,90 por *R$359,92*")).toBe(true);
+    expect(ehAcessorio(XBOX, "🔥 Volante Logitech G920 Driving Force para Xbox Series X|S, Xbox One e PC - 941-000122\n💵 R$ 1379")).toBe(true);
+    expect(ehAcessorio(PS5, "🔥 Volante Logitech G29 Driving Force Para Ps5, Ps4, Ps3 E Pc Preto\n💵 R$ 1.519")).toBe(true);
+    expect(ehAcessorio(PS5, "🔥 (Parcelado) 2TB Movespeed 7450 MB/s SSD NVMe M.2 2280 PCIe 4.0x4 PS5 e PC\nℹ️ A melhor qualidade")).toBe(true);
+    expect(ehAcessorio(PS5, "🔥 SSD NVMe 2TB M.2 Gen4 Kootion\nℹ️ Funciona em PS5\n💵 R$ 1.687")).toBe(true);
+    expect(ehAcessorio(XBOX, "🔥 Controlador sem fio Microsoft Xbox Series X|s Lunar Shift\nℹ️ Selecione pix")).toBe(true);
+    expect(ehAcessorio(PS5, "🔥 Grand Theft Auto Vi Playstation 5\nℹ️ Selecione pix na forma de pagamento\n💵 R$ 349")).toBe(true);
+    expect(ehAcessorio(PS5, "🔥 Sony PlayStation 5\n💵 R$ 3.199")).toBe(false);
+    expect(ehAcessorio(PS5, "🔥 EA Sports FC 26 Standard Edition - PS5\n💵 R$ 199")).toBe(true);
+    // O produto de verdade continua passando, com marca antes, cabeçalho e brinde.
+    expect(ehAcessorio(XBOX, "🔥 Console Xbox Series X 1TB Preto\n💵 R$ 3.999")).toBe(false);
+    expect(ehAcessorio(XBOX, "OFERTA RELÂMPAGO\n🔥 Microsoft Xbox Series X 1TB + 1 controle\n💵 R$ 3.799")).toBe(false);
+    expect(ehAcessorio(PS5, "🔥 (Parcelado) Console PlayStation 5 Slim com leitor + 2 jogos\n💵 R$ 3.299")).toBe(false);
+    expect(ehAcessorio("iphone 17 pro max", "🔥 Apple iPhone 17 Pro Max 256GB Laranja-cósmico\n💵 R$ 8.299")).toBe(false);
+    expect(ehAcessorio("iphone 17 pro max", "🔥 Película de vidro para iPhone 17 Pro Max\n💵 R$ 29")).toBe(true);
+    expect(ehAcessorio("monitor lg 32", MONITOR)).toBe(false);
+    expect(ehAcessorio("monitor lg", "🔥 Lg Ultragear Monitor Gamer 27\n💵 R$ 655")).toBe(false);
   });
 
   it("compara o preço com o menor já visto", () => {
