@@ -33,7 +33,6 @@ export function Ajustes({ inicial }: { inicial: DadosAjustes }) {
       <Importantes d={d} recarregar={recarregar} />
       <PastasDeArquivo d={d} />
       <Webhook atual={d.webhook} recarregar={recarregar} />
-      <Acoes d={d} />
     </div>
   );
 }
@@ -250,29 +249,3 @@ function Webhook({ atual, recarregar }: { atual: string | null; recarregar: () =
   );
 }
 
-function Acoes({ d }: { d: DadosAjustes }) {
-  return (
-    <Card>
-      <CardHeader>
-        <div>
-          <CardTitle>O que o seu agente fez</CardTitle>
-          <CardSubtitle>Tudo o que o agente mudou ou enviou pelo Teo, dos últimos 90 dias. Leituras não aparecem.</CardSubtitle>
-        </div>
-      </CardHeader>
-      <CardBody>
-        {d.acoes.length ? (
-          <div className="flex flex-col gap-1">
-            {d.acoes.map((a, i) => (
-              <p key={i} className="text-sm text-[var(--color-text-secondary)]">
-                <span className="text-[var(--color-text-primary)]">{quando(a.criado_em)}</span> · {a.ferramenta}
-                {a.ok ? "" : " (falhou)"} <span className="break-all text-caption">{a.resumo}</span>
-              </p>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-[var(--color-text-secondary)]">Nada ainda.</p>
-        )}
-      </CardBody>
-    </Card>
-  );
-}

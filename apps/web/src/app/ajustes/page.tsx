@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { buttonVariants } from "ui/lib/button-variants";
-import { Casca, PageHeader } from "@/componentes/casca";
+import { Casca, PageHeader, Panel, PanelBody, PanelHeader, PanelSubtitle, PanelTitle } from "@/componentes/casca";
+import { ExcluirConta } from "@/componentes/ExcluirConta";
+import { Assinatura } from "../inicio/Assinatura";
 import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Conexoes } from "@/lib/tipos";
 import { Ajustes, type DadosAjustes } from "./Ajustes";
@@ -21,7 +23,7 @@ export default async function PaginaAjustes() {
       <div className="mx-auto max-w-2xl">
         <PageHeader
           titulo="Ajustes"
-          descricao="O que o Teo vigia, quem fura o silêncio, onde guardar arquivos e o que o seu agente fez."
+          descricao="Conexões, quem fura o silêncio, o que o Teo vigia, arquivos, assinatura e os seus dados."
           acoes={
             <Link href="/conexoes" className={buttonVariants({ variant: "secondary", size: "sm" })}>
               Conexões
@@ -29,6 +31,23 @@ export default async function PaginaAjustes() {
           }
         />
         {dados ? <Ajustes inicial={dados} /> : <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>}
+        <div className="mt-3 flex flex-col gap-3">
+          <Assinatura />
+          <Panel>
+            <PanelHeader>
+              <div>
+                <PanelTitle>Seus dados</PanelTitle>
+                <PanelSubtitle>Tudo o que o Teo guarda, em um arquivo aberto (JSON). Para sair, baixe e depois exclua a conta.</PanelSubtitle>
+              </div>
+            </PanelHeader>
+            <PanelBody>
+              <a href="/api/teo/conta/exportar" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                Baixar meus dados
+              </a>
+            </PanelBody>
+          </Panel>
+          <ExcluirConta />
+        </div>
       </div>
     </Casca>
   );

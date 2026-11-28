@@ -231,18 +231,11 @@ app.post<{ Body: { confirmacao?: string } }>("/api/teo/conta/excluir", async (re
   return { ok: true };
 });
 
-// ─── Painel do assistente (F4): o de sempre, só para a pessoa logada ─────────────────
-
-app.route<{ Params: { token: string; "*": string } }>({
-  method: ["GET", "POST"],
-  url: "/painel/:token/*",
-  handler: painelDoAssistente,
-});
-app.route<{ Params: { token: string; "*": string } }>({
-  method: ["GET", "POST"],
-  url: "/painel/:token",
-  handler: painelDoAssistente,
-});
+// ─── Painel antigo: aposentado em 28/11/2026 pelas telas novas (Agora, Pessoas, Atividade) ───
+// Link salvo continua funcionando: vai para o Agora. A função fica para referência até a
+// próxima limpeza; as ações do painel seguem em uso pelo /app/acao do assistente.
+app.get("/painel/*", async (_req, reply) => reply.redirect("/inicio", 301));
+void painelDoAssistente;
 
 async function painelDoAssistente(
   req: { headers: Record<string, unknown>; params: { token: string }; method: string; url: string; body?: unknown },
