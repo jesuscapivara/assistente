@@ -1,3 +1,4 @@
+import { limiteDeEnvioPorHora } from "./teto_envio.js";
 import { adicionarInteresse, descreverInteresse, lerInteresse, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
@@ -387,7 +388,14 @@ export async function executarEnvio(
   // Reserva antes de enviar, e envia o texto que a reserva devolveu (o atual, não o
   // lido antes): um segundo "ok", um veto ou um ajuste no meio não escapam.
   const reservado = await repo.reservarEnvio(deps.db, r.id, auto);
-  if (!reservado) return false;
+  if (!reservado) {
+    // Barrado pelo teto por hora: o dono fica sabendo (pela autonomia, só registra).
+    const limite = limiteDeEnvioPorHora();
+    if (!auto && (await repo.enviosNaUltimaHora(deps.db)) >= limite) {
+      await deps.avisar(`Limite de ${limite} envios por hora para proteger o seu número. O #${r.id} continua aguardando; mande ok ${r.id} daqui a pouco.`);
+    }
+    return false;
+  }
   try {
     const anexo = reservado.anexo_id ? await repo.lerAnexo(deps.db, reservado.anexo_id) : null;
     // Anexo apagado (passou dos 30 dias) não vira só texto sem o dono saber.

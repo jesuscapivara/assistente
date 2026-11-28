@@ -9,7 +9,13 @@ import { authCliente, mensagemDeErro } from "@/lib/auth-cliente";
 
 function Formulario() {
   const router = useRouter();
-  const redefinida = useSearchParams().get("redefinida") === "1";
+  const consulta = useSearchParams();
+  const redefinida = consulta.get("redefinida") === "1";
+  // Volta para onde a pessoa estava (a tela de autorizar um agente, por exemplo). Só
+  // caminho deste site: "//outro.com" ou "https://..." viraria redirecionamento aberto.
+  const volta = consulta.get("volta") ?? "";
+  // "/\outro.com" também vale como "//outro.com" no navegador.
+  const destino = /^\/(?![/\\])/.test(volta) ? volta : "/inicio";
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
@@ -22,7 +28,7 @@ function Formulario() {
     const { error } = await authCliente.signIn.email({ email: email.trim(), password: senha });
     setEnviando(false);
     if (error) return setErro(mensagemDeErro(error));
-    router.replace("/inicio");
+    router.replace(destino);
     router.refresh();
   }
 

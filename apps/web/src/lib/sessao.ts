@@ -30,7 +30,7 @@ export async function lerSessao(): Promise<Sessao | null> {
 }
 
 /** Situação do assistente da pessoa logada (estado do WhatsApp). */
-export async function lerAssistente(): Promise<{ estado: "nenhum" | "novo" | "pareando" | "conectado" | "parado"; numero?: string | null; whatsappPronto: boolean } | null> {
+export async function lerAssistente(): Promise<{ estado: "nenhum" | "novo" | "pareando" | "conectado" | "parado"; numero?: string | null; whatsappPronto: boolean; painel?: string | null; google?: { ligado: boolean; email: string | null } | null } | null> {
   const doTeo = await cookiesDoTeo();
   if (!doTeo) return null;
   const r = await fetch(`${API_INTERNA}/api/teo/assistente`, { headers: { cookie: doTeo }, cache: "no-store" }).catch(() => null);

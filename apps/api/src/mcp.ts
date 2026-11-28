@@ -519,7 +519,11 @@ export async function tratarMcp(p: Pedido, deps: DepsMcp): Promise<object | null
         protocolVersion: typeof p.params?.protocolVersion === "string" ? p.params.protocolVersion : "2025-06-18",
         capabilities: { tools: {} },
         serverInfo: { name: "assistente-whatsapp", version: VERSAO },
-        instructions: deps.envio ? INSTRUCOES + INSTRUCOES_ENVIO + VIGIA.replace('"<jid>"', "<jid da conversa>") : INSTRUCOES,
+        // O vigia é um hook no PC do dono do assistente de um dono só; no KoreOS Teo
+        // (TEO_PRODUTO=1) ele não existe e a instrução confundiria o agente.
+        instructions: deps.envio
+          ? INSTRUCOES + INSTRUCOES_ENVIO + (process.env.TEO_PRODUTO === "1" ? "" : VIGIA.replace('"<jid>"', "<jid da conversa>"))
+          : INSTRUCOES,
       });
     case "ping":
       return resposta(p.id, {});

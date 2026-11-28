@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
 
 /**
  * Segredos de cada assistente guardados no banco (senha do Postgres dele, token da
@@ -8,6 +8,10 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:cr
 export function criarCofre(segredo: string) {
   const chave = Buffer.from(hkdfSync("sha256", segredo, "koreos-teo", "segredos-dos-assistentes", 32));
   return {
+    /** Segredo estável derivado de um rótulo (ex.: o token do MCP de cada assistente). */
+    derivar(rotulo: string): string {
+      return createHmac("sha256", chave).update(rotulo).digest("hex");
+    },
     cifrar(texto: string): string {
       const iv = randomBytes(12);
       const c = createCipheriv("aes-256-gcm", chave, iv);

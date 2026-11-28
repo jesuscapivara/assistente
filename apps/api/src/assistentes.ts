@@ -28,6 +28,10 @@ export interface Assistente {
   instancia: string;
   porta: number;
   estado: Estado;
+  conectado_em?: Date | null;
+  google_refresh?: string | null;
+  google_email?: string | null;
+  atualizado_em?: Date | null;
 }
 
 /** Só dígitos, com DDI. Número brasileiro sem o 55 ganha o 55. Inválido: null. */
@@ -150,7 +154,11 @@ export async function criarAssistente(db: Db, cofre: Cofre, userId: string, nome
 }
 
 export async function mudarEstado(db: Db, id: string, estado: Estado, numero?: string): Promise<void> {
-  await db.query("UPDATE assistentes SET estado = $2, numero = COALESCE($3, numero), atualizado_em = now() WHERE id = $1", [
+  await db.query(
+    `UPDATE assistentes SET estado = $2, numero = COALESCE($3, numero), atualizado_em = now(),
+       conectado_em = CASE WHEN $2 IN ('pareando', 'conectado') THEN COALESCE(conectado_em, now()) ELSE conectado_em END
+     WHERE id = $1`,
+    [
     id,
     estado,
     numero ?? null,
@@ -180,9 +188,13 @@ const HERDADAS = [
   "JANELA_VETO_MIN",
   "EXPEDIENTE",
   "RETENCAO_DIAS",
+  "IA_TETO_DIARIO_USD",
+  "ENVIO_LIMITE_HORA",
 ];
 
 export interface OpcoesSupervisor {
+  /** O app OAuth do Google da plataforma: com o refresh token da pessoa, liga agenda e Gmail. */
+  google?: { clientId: string; clientSecret: string };
   db: Db;
   cofre: Cofre;
   urlDoBanco: string;
@@ -194,11 +206,25 @@ export interface OpcoesSupervisor {
   comando?: string[];
 }
 
+/** Token do MCP de cada assistente, estável entre reinícios e sem precisar guardar. */
+export function tokenMcpDe(cofre: Pick<Cofre, "derivar">, id: string): string {
+  return cofre.derivar(`mcp:${id}`);
+}
+
+/** Token do painel de cada assistente (vai no caminho: /painel/<token>). */
+export function tokenPainelDe(cofre: Pick<Cofre, "derivar">, id: string): string {
+  return cofre.derivar(`painel:${id}`);
+}
+
 export function webhookDe(a: Pick<Assistente, "porta">, host: string, token: string): string {
   return `http://${host}:${a.porta}/webhook/${token}`;
 }
 
-export function ambienteDoAssistente(a: Assistente, o: Pick<OpcoesSupervisor, "cofre" | "urlDoBanco" | "evolutionUrl" | "hostInterno">, base = process.env) {
+export function ambienteDoAssistente(
+  a: Assistente,
+  o: Pick<OpcoesSupervisor, "cofre" | "urlDoBanco" | "evolutionUrl" | "hostInterno" | "google">,
+  base = process.env,
+): Record<string, string> {
   const env: Record<string, string> = {};
   for (const k of HERDADAS) if (base[k]) env[k] = base[k]!;
   const webhook = o.cofre.decifrar(a.webhook_token);
@@ -214,7 +240,17 @@ export function ambienteDoAssistente(a: Assistente, o: Pick<OpcoesSupervisor, "c
     WEBHOOK_URL_PUBLICA: webhookDe(a, o.hostInterno, webhook),
     URL_INTERNA: `http://${o.hostInterno}:${a.porta}`,
     DONO_NUMERO: a.numero ?? "",
+    // Aquecimento do teto de envios: número recém-conectado envia menos por hora.
+    TEO_CONECTADO_EM: new Date(a.conectado_em ?? a.atualizado_em ?? Date.now()).toISOString(),
     DONO_NOME: a.nome.split(/\s+/)[0] || a.nome,
+    // MCP do assistente: só o produto chama (proxy de /mcp, depois do OAuth da pessoa).
+    MCP_TOKEN: tokenMcpDe(o.cofre, a.id),
+    // Painel de 4 abas do assistente, entregue pelo produto com o login da pessoa.
+    PAINEL_TOKEN: tokenPainelDe(o.cofre, a.id),
+    TEO_PRODUTO: "1",
+    ...(o.google && a.google_refresh
+      ? { GOOGLE_CLIENT_ID: o.google.clientId, GOOGLE_CLIENT_SECRET: o.google.clientSecret, GOOGLE_REFRESH_TOKEN: o.cofre.decifrar(a.google_refresh) }
+      : {}),
   };
 }
 
@@ -276,3 +312,16 @@ export function criarSupervisor(o: OpcoesSupervisor) {
 }
 
 export type Supervisor = ReturnType<typeof criarSupervisor>;
+
+/**
+ * Apaga tudo de um assistente no banco: o schema e o usuário dele (conversas, fichas,
+ * perfil) e a linha em `assistentes` (que leva os tokens do MCP junto). LGPD: o que a
+ * pessoa pediu para apagar some de verdade, não fica marcado como apagado.
+ */
+export async function apagarAssistente(db: Db, a: Pick<Assistente, "id" | "esquema">): Promise<void> {
+  if (!ESQUEMA_OK.test(a.esquema)) throw new Error("nome de schema inválido");
+  await db.query(`DROP SCHEMA IF EXISTS ${a.esquema} CASCADE`);
+  const existe = await db.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [a.esquema]);
+  if (existe.rowCount) await db.query(`DROP ROLE ${a.esquema}`);
+  await db.query("DELETE FROM assistentes WHERE id = $1", [a.id]);
+}

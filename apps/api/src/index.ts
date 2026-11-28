@@ -21,6 +21,7 @@ import { guardarImagem } from "./midia.js";
 import { cuidarDoItem, gravarPauta, pautaDoCartao } from "./pauta.js";
 import { criarGoogle } from "./google.js";
 import { criarIa } from "./ia.js";
+import { comTeto, criarTetoDeIa } from "./teto_ia.js";
 import { ingerir } from "./ingestao.js";
 import { comandoDoPainel, paginaDoPainel } from "./painel.js";
 import { briefings, cobrancas, fimDoDia, lembretesNaHora, revisaoSemanal } from "./proativo.js";
@@ -37,13 +38,19 @@ const db = abrirDb(cfg.DATABASE_URL);
 const aplicadas = await migrar(db);
 
 const evolution = criarEvolution(cfg.EVOLUTION_API_URL, cfg.EVOLUTION_INSTANCE_TOKEN, fetch, urlInterna(cfg));
-const ia = criarIa({
+// Teto diário de gasto com IA (KoreOS Teo): sem IA_TETO_DIARIO_USD, sem teto.
+const tetoIa = cfg.IA_TETO_DIARIO_USD > 0 ? criarTetoDeIa({ db, teto: cfg.IA_TETO_DIARIO_USD, fuso: cfg.FUSO, avisar: (t) => avisar(t) }) : null;
+const iaBase = criarIa({
   modelo: cfg.MODELO,
   modeloExtracao: cfg.MODELO_EXTRACAO,
   modeloLeve: cfg.MODELO_LEVE,
   apiKey: cfg.ANTHROPIC_API_KEY,
-  aoUsar: (u) => registrarUso(db, u),
+  aoUsar: (u) => {
+    registrarUso(db, u);
+    tetoIa?.somar(u);
+  },
 });
+const ia = tetoIa ? comTeto(iaBase, tetoIa) : iaBase;
 const google = googleLigado(cfg)
   ? criarGoogle({
       clientId: cfg.GOOGLE_CLIENT_ID!,

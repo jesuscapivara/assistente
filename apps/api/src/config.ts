@@ -76,6 +76,9 @@ const Esquema = z.object({
   // Painel web (opcional). Sem token, a rota não existe.
   PAINEL_TOKEN: z.string().min(24).optional(),
 
+  // Teto diário de gasto com IA, em dólares (teto_ia.ts). 0 = sem teto.
+  IA_TETO_DIARIO_USD: z.coerce.number().min(0).default(0),
+
   // Login do KoreOS Teo (opcional, F1). Sem BETTER_AUTH_SECRET, /api/auth não existe e o
   // assistente segue como antes. URL_PUBLICA é o endereço que a pessoa abre
   // (https://teo.koreos.pro): base dos links de e-mail e única origem aceita no login.

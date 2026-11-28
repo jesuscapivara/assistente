@@ -18,6 +18,8 @@ const config: NextConfig = {
     return [
       { source: "/api/auth/:caminho*", destination: `${API_INTERNA}/api/auth/:caminho*` },
       { source: "/api/teo/:caminho*", destination: `${API_INTERNA}/api/teo/:caminho*` },
+      // O painel de 4 abas é o do próprio assistente, entregue pela API com o login.
+      { source: "/painel/:caminho*", destination: `${API_INTERNA}/painel/:caminho*` },
     ];
   },
 };

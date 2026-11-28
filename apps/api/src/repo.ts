@@ -1,3 +1,4 @@
+import { limiteDeEnvioPorHora } from "./teto_envio.js";
 import { TIPOS_DE_ARQUIVO, semMiniatura } from "./arquivos.js";
 import type { Db } from "./db.js";
 import type { MensagemRecebida } from "./whatsapp/evento.js";
@@ -669,8 +670,10 @@ export async function reservarEnvio(
          AND NOT EXISTS (SELECT 1 FROM estado WHERE chave = 'autonomia:pausada' AND valor = '1')
          AND NOT EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = r.chat_jid AND m.de_mim AND m.enviada_em > r.criado_em)
        ))
+       -- Teto por hora (teto_envio.ts), para todo envio: protege o número de bloqueio.
+       AND (SELECT count(*) FROM rascunhos e WHERE e.status = 'enviado' AND e.decidido_em > now() - interval '1 hour') < $6::int
      RETURNING r.chat_jid, r.texto, r.anexo_id, c.canal`,
-    [id, auto?.nivelMinimo ?? null, auto?.padrao ?? 0, auto?.agendado ?? false, auto?.agora ?? new Date()],
+    [id, auto?.nivelMinimo ?? null, auto?.padrao ?? 0, auto?.agendado ?? false, auto?.agora ?? new Date(), limiteDeEnvioPorHora()],
   );
   return r.rows[0] ?? null;
 }
@@ -1030,4 +1033,10 @@ export async function aguardandoDeles(db: Db): Promise<(Contato & { aguardando_d
      WHERE NOT excluido AND aguardando <> '' ORDER BY aguardando_desde NULLS LAST`,
   );
   return r.rows;
+}
+
+/** Quantos envios a contato saíram na última hora (para explicar o teto ao dono). */
+export async function enviosNaUltimaHora(db: Db): Promise<number> {
+  const r = await db.query<{ n: string }>("SELECT count(*) AS n FROM rascunhos WHERE status = 'enviado' AND decidido_em > now() - interval '1 hour'");
+  return Number(r.rows[0]?.n ?? 0);
 }

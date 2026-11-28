@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
+import { Badge, Button, buttonVariants, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 
 type Estado = "nenhum" | "novo" | "pareando" | "conectado" | "parado";
@@ -9,6 +9,7 @@ interface Situacao {
   estado: Estado;
   numero?: string | null;
   whatsappPronto: boolean;
+  painel?: string | null;
   codigo?: string;
 }
 
@@ -67,6 +68,14 @@ export function ConectarWhatsApp({ inicial }: { inicial: Situacao | null }) {
           </div>
           <Badge>Ligado</Badge>
         </CardHeader>
+        {situacao.painel ? (
+          <CardBody>
+            {/* Link comum, não do Next: o painel é uma página da API, fora do app. */}
+            <a href={situacao.painel} className={buttonVariants({ variant: "primary", size: "md" })}>
+              Abrir o painel
+            </a>
+          </CardBody>
+        ) : null}
       </Card>
     );
   }
