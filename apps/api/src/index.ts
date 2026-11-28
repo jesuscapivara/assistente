@@ -369,6 +369,7 @@ const app = criarServidor({
   painel: cfg.PAINEL_TOKEN
     ? {
         token: cfg.PAINEL_TOKEN,
+        dados: { db, fuso: cfg.FUSO },
         pagina: (b, aviso, consulta) => paginaDoPainel(base, b, { fuso: cfg.FUSO, dono: cfg.DONO_NOME, niveis: NIVEIS, padrao: cfg.AUTONOMIA_PADRAO }, aviso, consulta),
         acao: async (campos) => {
           const c = comandoDoPainel(campos);

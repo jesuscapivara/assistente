@@ -933,6 +933,31 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/asaas/webhook", async (req
   return { ok: true };
 });
 
+// ─── Telas novas (/api/teo/app/*): repassa ao processo da pessoa, com o token do painel ───
+
+app.route<{ Params: { "*": string } }>({
+  method: ["GET", "POST"],
+  url: "/api/teo/app/*",
+  handler: async (req, reply) => {
+    const user = await usuarioDa(req);
+    if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+    if (req.method === "POST" && !origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+    const a = await assistenteDoUsuario(db, user.id);
+    if (!a || a.estado === "novo") return reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
+    if (!supervisor.rodando(a.id)) return reply.code(503).send({ erro: "O seu assistente não está ligado agora." });
+    const caminho = req.url.replace(/^\/api\/teo\/app\//, "");
+    const r = await fetch(`http://127.0.0.1:${a.porta}/app/${caminho}`, {
+      method: req.method,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenPainelDe(cofre, a.id)}` },
+      body: req.method === "POST" ? JSON.stringify(req.body ?? {}) : undefined,
+      signal: AbortSignal.timeout(120_000),
+    }).catch(() => null);
+    if (!r) return reply.code(502).send({ erro: "O assistente não respondeu." });
+    reply.code(r.status).header("Cache-Control", "no-store").type(r.headers.get("content-type") ?? "application/json");
+    return reply.send(await r.text());
+  },
+});
+
 // ─── Central de avisos (Telegram do Teo, notificação do site, WhatsApp do KoreOS) ──────
 
 /** O que a pessoa mandou pelo Telegram ou pelo WhatsApp de avisos vai para o assistente dela. */

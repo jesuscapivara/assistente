@@ -4,6 +4,8 @@ import { lerPermissao, tratarMcp, type DepsMcp } from "./mcp.js";
 import { conferirLink } from "./arquivos_nuvem.js";
 import { lerArquivoGuardado } from "./midia.js";
 import { voltaSegura } from "./painel.js";
+import * as dados from "./app_dados.js";
+import type { Db } from "./db.js";
 
 function tokenConfere(recebido: string, esperado: string): boolean {
   const a = Buffer.from(recebido);
@@ -30,6 +32,8 @@ export interface OpcoesPainel {
   /** `aviso`: o resultado da última ação, mostrado uma vez no alto. `consulta`: aba e item abertos. */
   pagina(base: string, aviso: string, consulta: Record<string, string>): Promise<string>;
   acao(campos: Record<string, string>): Promise<string | void>;
+  /** Dados das telas novas do KoreOS Teo (app_dados.ts), em JSON, com o mesmo token no cabeçalho. */
+  dados?: { db: Db; fuso: string };
 }
 
 /**
@@ -107,6 +111,40 @@ export function criarServidor(opts: {
       // `voltaSegura` só deixa passar a consulta das abas, nunca outro endereço.
       const volta = voltaSegura(req.body?.volta);
       return reply.redirect(`/painel/${req.params.token}${volta ? `?${volta}` : ""}`, 303);
+    });
+  }
+
+  // Telas novas (KoreOS Teo): JSON para o site, pelo produto, com o token do painel no
+  // cabeçalho. As ações são as mesmas do painel antigo.
+  if (painel?.dados) {
+    const { db, fuso } = painel.dados;
+    const autorizado = (req: { headers: Record<string, unknown> }) => {
+      const a = String(req.headers.authorization ?? "");
+      return a.startsWith("Bearer ") && tokenConfere(a.slice(7).trim(), painel.token);
+    };
+    app.addHook("onRequest", async (req, reply) => {
+      if (req.url.startsWith("/app/") && !autorizado(req)) return reply.code(401).send();
+    });
+    app.get("/app/agora", async () => dados.agora(db, fuso));
+    app.get("/app/numeros", async () => dados.numeros(db));
+    app.get<{ Querystring: { busca?: string; filtro?: string } }>("/app/pessoas", async (req) => dados.pessoas(db, req.query ?? {}));
+    app.get<{ Params: { jid: string } }>("/app/pessoa/:jid", async (req, reply) => (await dados.pessoa(db, req.params.jid)) ?? reply.code(404).send());
+    app.post<{ Params: { jid: string }; Body: Record<string, unknown> }>("/app/pessoa/:jid", async (req, reply) => {
+      const b = req.body ?? {};
+      const ok = await dados.corrigirPessoa(db, req.params.jid, {
+        relacao: b.relacao === undefined ? undefined : (b.relacao as string | null),
+        resumo: typeof b.resumo === "string" ? b.resumo : undefined,
+        tom: typeof b.tom === "string" ? b.tom : undefined,
+        fatos: Array.isArray(b.fatos) ? b.fatos.map(String) : undefined,
+        importancia: typeof b.importancia === "string" ? b.importancia : undefined,
+        cadencia_dias: b.cadencia_dias === undefined ? undefined : b.cadencia_dias === null ? null : Number(b.cadencia_dias),
+      });
+      return ok ? { ok: true } : reply.code(404).send();
+    });
+    app.get("/app/atividade", async () => dados.atividade(db));
+    app.post<{ Body: Record<string, string> }>("/app/acao", async (req) => {
+      const r = await painel.acao(req.body ?? {}).catch((err) => `Não deu certo: ${String(err).slice(0, 200)}`);
+      return { mensagem: r || "" };
     });
   }
 
