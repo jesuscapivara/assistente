@@ -1,4 +1,5 @@
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { MAX_DESTINATARIOS_EMAIL, RECUSA } from "./anti_disparo.js";
 import { z } from "zod";
 import { dataCurta } from "./formato.js";
 import { horariosLivres, type Evento, type Google } from "./google.js";
@@ -27,6 +28,8 @@ export function enderecosEm(texto: string): string[] {
 async function destinatarios(lista: string[], enderecosDoDono: () => Promise<Set<string>>): Promise<string[] | string> {
   const emails = enderecosEm(lista.join(" "));
   if (!emails.length) return "Nenhum endereço de e-mail válido.";
+  // E-mail e convite em lista grande é disparo, não conversa (anti_disparo.ts).
+  if (emails.length > MAX_DESTINATARIOS_EMAIL) return `Recusado: ${emails.length} destinatários. No máximo ${MAX_DESTINATARIOS_EMAIL} por e-mail ou convite. ${RECUSA}`;
   const liberados = await enderecosDoDono();
   const fora = emails.filter((e) => !liberados.has(e));
   if (fora.length) {

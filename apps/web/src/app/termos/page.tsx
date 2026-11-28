@@ -34,7 +34,12 @@ export default function Termos() {
       <h2>Uso permitido</h2>
       <ul>
         <li>Uso pessoal e profissional da sua própria conta de WhatsApp.</li>
-        <li>Não é permitido usar o Teo para spam, disparo em massa, assédio ou para acessar conversas de outra pessoa sem permissão.</li>
+        <li>Não é permitido usar o Teo para spam, assédio ou para acessar conversas de outra pessoa sem permissão.</li>
+        <li>
+          O Teo não faz disparo em massa, nem a seu pedido: mensagem igual ou parecida para várias pessoas, listas de contatos, campanhas e
+          e-mail marketing são recusados pelo servidor. Também há limite de mensagens por dia para quem nunca falou com você e de
+          destinatários por e-mail. Para marketing, use uma ferramenta própria e a API oficial do WhatsApp.
+        </li>
       </ul>
 
       <h2>Inteligência artificial</h2>

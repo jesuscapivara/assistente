@@ -20,6 +20,7 @@ import { marcarPromoTelegramPeloNome } from "./telegram_conta.js";
 import { montarResumo } from "./resumo.js";
 import type { Evolution } from "./whatsapp/evolution.js";
 import { HORAS_VIGIA_ENVIO, vigiarConversa } from "./vigia.js";
+import { motivoDeDisparo } from "./anti_disparo.js";
 
 export interface DepsControle {
   db: Db;
@@ -393,6 +394,14 @@ export async function executarEnvio(
   sufixo = "",
   auto?: repo.EnvioAutomatico,
 ): Promise<boolean> {
+  // Disparo em massa não sai, nem com o ok do dono (anti_disparo.ts). O rascunho é
+  // descartado para não ficar voltando na lista.
+  const disparo = await motivoDeDisparo(deps.db, r.chat_jid, r.texto, r.id);
+  if (disparo) {
+    await deps.db.query("UPDATE rascunhos SET status = 'descartado', decidido_em = now() WHERE id = $1 AND status = 'aguardando'", [r.id]);
+    await deps.avisar(`Não enviei o #${r.id}. ${disparo}`);
+    return false;
+  }
   // Reserva antes de enviar, e envia o texto que a reserva devolveu (o atual, não o
   // lido antes): um segundo "ok", um veto ou um ajuste no meio não escapam.
   const reservado = await repo.reservarEnvio(deps.db, r.id, auto);

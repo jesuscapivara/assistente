@@ -151,7 +151,10 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
       <CardHeader>
         <div>
           <CardTitle>{s.estado === "parado" ? "WhatsApp desconectado" : "Conectar o seu WhatsApp"}</CardTitle>
-          <CardSubtitle>O Teo entra como mais um aparelho conectado, como o WhatsApp Web.</CardSubtitle>
+          <CardSubtitle>
+            O Teo entra como mais um aparelho conectado, como o WhatsApp Web. A conexão não é oficial do WhatsApp: o Teo lê, envia pouco
+            e só com o seu sim, e nunca faz disparo em massa, para não pôr o seu número em risco.
+          </CardSubtitle>
         </div>
         {s.estado === "parado" ? <Badge>Desligado</Badge> : null}
       </CardHeader>
