@@ -1,0 +1,240 @@
+/*
+ * Marca Limão na landing do KoreOS Teo. Copiada da landing do KoreOS
+ * (vm/koreos-landing-next, app/marca.css, v2.1.3) e enxugada para as dobras
+ * desta página. Tudo sob .kore, que é também o container das medidas cqi.
+ * Cor só por token; o salmão das sementes é exceção registrada (Lucas, 06/10/2026).
+ */
+.kore:not(.topo):not(.rodape):not(dialog){container-type:inline-size;container-name:kore}
+.kore{background:var(--branco);color:var(--preto);font-family:var(--texto);-webkit-font-smoothing:antialiased}
+.kore *{box-sizing:border-box}
+.kore{
+  --preto:#0B0B0B;--branco:#FFFFFF;--lima:#C1D332;--oliva:#5E7A18;--rosa:#FFE0DD;--salmao:#F4A193;--polpa:#ECE39C;
+  --display:var(--font-outfit),"Outfit",system-ui,sans-serif;--texto:var(--font-figtree),"Figtree",system-ui,sans-serif;--mono:var(--font-dm-mono),"DM Mono",ui-monospace,monospace;
+  color-scheme:light;
+}
+.kore img{max-width:100%;display:block}
+.kore .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.kore :where(a,button,summary,input):focus-visible{outline:3px solid currentColor;outline-offset:3px;border-radius:4px}
+
+/* dobra e temas */
+.kore .dobra{position:relative;padding:112px 64px;--ink:var(--preto);--muted:rgba(11,11,11,.66);--linha:rgba(11,11,11,.14);background:var(--bg,var(--branco));color:var(--ink);scroll-margin-top:70px}
+.kore .dobra.noite{--bg:var(--preto);--ink:var(--branco);--muted:rgba(255,255,255,.74);--linha:rgba(255,255,255,.16)}
+.kore .dobra.oliva{--bg:var(--oliva);--ink:var(--branco);--muted:var(--branco);--linha:rgba(255,255,255,.3)}
+.kore .dobra.polpa{--bg:var(--polpa)}
+.kore .dobra.rosa{--bg:var(--rosa)}
+.kore .dobra.quadriculado{background-color:var(--branco);background-image:linear-gradient(rgba(94,122,24,.13) 1px,transparent 1px),linear-gradient(90deg,rgba(94,122,24,.13) 1px,transparent 1px);background-size:60px 60px}
+.kore .miolo{max-width:1180px;margin:0 auto;position:relative}
+
+/* carimbo da prancha (3 células, borda 2px, cantos retos) */
+.kore .carimbo{position:absolute;top:24px;right:32px;display:flex;font:500 11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink)}
+.kore .carimbo span{border:2px solid currentColor;padding:6px 9px;margin-left:-2px;background:var(--bg,var(--branco))}
+.kore .vertical{position:absolute;left:22px;top:50%;transform:translateY(-50%) rotate(180deg);writing-mode:vertical-rl;font:400 10.5px/1 var(--mono);letter-spacing:.24em;text-transform:uppercase;color:var(--muted)}
+
+/* tipografia: Outfit só em 300 e 800 */
+.kore .pilula{display:inline-flex;align-items:center;gap:8px;font:500 11.5px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;border:1.5px solid var(--ink);border-radius:999px;padding:8px 14px}
+.kore h1,.kore h2,.kore h3{margin:0;text-wrap:balance}
+.kore .t-hero{font:300 clamp(42px,6.4cqi,92px)/.98 var(--display);letter-spacing:-.045em}
+.kore .t-sec{font:300 clamp(34px,5.2cqi,70px)/1.02 var(--display);letter-spacing:-.04em}
+.kore .t-hero b,.kore .t-sec b,.kore .mega b,.kore .virada b,.kore .bordao b{font-weight:800}
+.kore .mega{font:300 clamp(48px,12cqi,180px)/.9 var(--display);letter-spacing:-.055em}
+.kore h3{font:600 19px/1.25 var(--texto)}
+.kore .lead{font-size:clamp(17px,1.6cqi,21px);line-height:1.55;color:var(--muted);max-width:60ch;margin:22px 0 0}
+.kore p{line-height:1.6}
+.kore .mono{font-family:var(--mono)}
+.kore .miudo{font:400 12.5px/1.5 var(--mono);letter-spacing:.03em;color:var(--muted)}
+.kore .miudo a{color:inherit;text-underline-offset:3px}
+.kore .virada{margin-top:64px;padding-top:28px;border-top:1.5px solid var(--linha);font:300 clamp(25px,3.1cqi,40px)/1.15 var(--display);letter-spacing:-.02em}
+.kore .bordao{margin-top:40px;font:300 clamp(28px,3.6cqi,46px)/1.05 var(--display);letter-spacing:-.03em}
+
+/* grifo: a lima retórica da dobra (quebra linha) */
+.kore .grifo{background:linear-gradient(var(--lima),var(--lima)) 0 90%/100% 46% no-repeat;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding-inline:.06em}
+.kore .noite .grifo{background:none;color:var(--lima)}
+
+/* botões: o principal é sempre lima com texto preto e não conta como "a lima da dobra" (exceção registrada) */
+.kore .botoes{display:flex;flex-wrap:wrap;gap:12px;margin-top:34px;align-items:center}
+.kore .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;font:600 16px/1 var(--texto);padding:15px 26px;border-radius:999px;text-decoration:none;border:1.5px solid var(--ink,var(--preto));color:var(--ink,var(--preto));background:transparent;cursor:pointer}
+.kore .btn.lima{background:var(--lima);border-color:var(--lima);color:var(--preto)}
+.kore .garante{display:block;margin-top:10px}
+
+/* rabisco e ligações (desenhados em JS, componente Rabiscos) */
+.kore .rb{position:relative;display:inline-block}
+.kore .rb>svg.rbsvg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;color:var(--ink)}
+.kore svg.liga{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:4;color:var(--ink)}
+.kore .alvo{position:absolute;width:2px;height:2px}
+.kore .lim svg *,.kore .fatia svg *{vector-effect:non-scaling-stroke;stroke-width:2.4px}
+
+/* cabeçalho */
+.topo{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:20px 64px;border-bottom:1px solid rgba(11,11,11,.08);background:var(--branco);position:sticky;top:0;z-index:40}
+.kore .logo{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:inherit}
+.kore .logo img{height:30px;width:auto;display:block}
+.kore .logo .teo{font:300 30px/1 var(--display);letter-spacing:-.04em;padding-left:10px;border-left:1.5px solid currentColor}
+.topo nav{display:flex;gap:6px;font:500 15px var(--texto)}
+.topo nav a{color:var(--preto);text-decoration:none;padding:12px 10px}
+.topo .acoes{display:flex;gap:8px;align-items:center}
+.topo .acoes .btn{min-height:44px;padding:11px 18px;font-size:14px;white-space:nowrap}
+.topo .menu,.gaveta .fechar{display:none;min-width:44px;min-height:44px;border:1.5px solid var(--preto);border-radius:999px;background:transparent;font:500 12px var(--mono);letter-spacing:.1em;cursor:pointer;color:var(--preto)}
+.gaveta .fechar{display:inline-grid;place-items:center}
+.gaveta{border:0;margin:0;width:100%;max-width:none;height:100%;max-height:none;background:var(--branco);color:var(--preto);display:none;flex-direction:column;padding:16px 20px calc(24px + env(safe-area-inset-bottom,0px));overflow-y:auto}
+.gaveta[open]{display:flex}
+.gaveta::backdrop{background:var(--branco)}
+.gaveta .cab{display:flex;justify-content:space-between;align-items:center;min-height:52px}
+.gaveta nav{display:grid;margin-top:24px;border-top:1.5px solid var(--preto)}
+.gaveta nav a{display:flex;align-items:center;min-height:56px;border-bottom:1.5px solid var(--preto);font:300 28px/1 var(--display);letter-spacing:-.03em;color:var(--preto);text-decoration:none}
+.gaveta .acoes2{display:grid;gap:10px;margin-top:28px}
+.gaveta .acoes2 .btn{width:100%}
+
+/* conversa desenhada (no lugar das telas reais) */
+.kore .celular{position:relative;background:var(--branco);color:var(--preto);border:1.5px solid rgba(11,11,11,.14);border-radius:22px;padding:18px;box-shadow:0 30px 70px -34px rgba(0,0,0,.45);--muted:rgba(11,11,11,.62)}
+.kore .celular+.celular{margin-top:16px}
+.kore .celular .cab{display:flex;justify-content:space-between;gap:12px;font:500 11px/1.3 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding-bottom:12px;border-bottom:1px solid rgba(11,11,11,.1)}
+.kore .balao{margin:12px 0 0;background:#EFEAE6;border-radius:4px 16px 16px 16px;padding:12px 14px;max-width:90%;font-size:15px;line-height:1.45}
+.kore .balao.meu{margin-left:auto;border-radius:16px 4px 16px 16px;background:var(--polpa)}
+.kore .balao .quem{display:block;font:500 11px/1.3 var(--mono);letter-spacing:.06em;color:var(--muted);margin-bottom:4px}
+.kore .balao ul{margin:6px 0 0;padding-left:18px}
+.kore .balao li+li{margin-top:4px}
+.kore .aviso{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:start;background:var(--preto);color:var(--branco);border-radius:14px;padding:14px 16px;font-size:15px;line-height:1.45}
+.kore .aviso .ic{font-size:18px;line-height:1.2}
+.kore .aviso .quando{display:block;font:500 11px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;opacity:.72;margin-bottom:3px}
+.kore .noite .aviso{background:rgba(255,255,255,.06);border:1.5px solid var(--linha)}
+.kore .aviso.alerta{background:var(--salmao);color:var(--preto);border:0}
+.kore .avisos{display:grid;gap:12px}
+
+/* abertura */
+.kore #abertura{padding-top:48px}
+.kore .hero{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center}
+.kore .hero .fatia{width:min(46%,220px);color:var(--preto);margin:0 0 -40px auto;position:relative;z-index:2}
+.kore .hero .fatia svg{width:100%;height:auto;display:block;position:relative;z-index:1}
+/* polpa em hachura salmão, sem contorno, vazando a linha (como impressão fora de registro) */
+.kore .hero .fatia svg.polpa *{vector-effect:none;stroke-width:.72px}
+.kore .hero .fatia svg.polpa{position:absolute;inset:0;z-index:0;color:var(--salmao);overflow:visible}
+.kore .hero .aviso{margin-bottom:16px;position:relative;z-index:3}
+.kore .selos{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:22px;font:500 12.5px var(--mono);letter-spacing:.04em}
+.kore .selos span::before{content:"";display:inline-block;width:9px;height:5px;margin:0 8px 3px 0;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
+
+/* a dor */
+.kore .onde{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:40px}
+.kore .onde>div{border:1.5px solid var(--linha);border-radius:4px;padding:22px;background:rgba(255,255,255,.5)}
+.kore .onde p{margin:6px 0 0;color:var(--muted);font-size:15px}
+.kore .cena{margin-top:56px;display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+.kore .zap{background:var(--branco);border-radius:18px;padding:20px;font-size:15px;margin:0;box-shadow:0 20px 50px -30px rgba(0,0,0,.35)}
+.kore .zap figcaption{font:500 11px var(--mono);letter-spacing:.1em;color:var(--muted);margin-bottom:10px;text-transform:uppercase}
+.kore .zap blockquote{margin:0;background:#EFEAE6;border-radius:4px 16px 16px 16px;padding:14px 16px;max-width:92%}
+.kore .zap .lido{margin:8px 0 0;text-align:right;font:500 11px var(--mono);letter-spacing:.06em;color:var(--muted)}
+
+/* como funciona: as três partes ligadas */
+.kore .fluxo{position:relative;display:grid;grid-template-columns:1fr minmax(220px,.8fr) 1fr;gap:72px;align-items:center;margin-top:48px}
+.kore .parte{position:relative;border:2px solid var(--preto);background:var(--branco);padding:24px}
+.kore .parte .rot{font:500 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.kore .parte h3{font:800 26px/1.1 var(--display);letter-spacing:-.03em;margin-top:8px}
+.kore .parte p{margin:8px 0 0;font-size:15px;color:var(--muted)}
+.kore .parte ul{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.kore .parte li{font:500 12px var(--mono);border:1.5px solid var(--linha);border-radius:999px;padding:5px 10px}
+.kore .parte.meio{text-align:center;background:var(--preto);color:var(--branco);border-color:var(--preto);--muted:rgba(255,255,255,.74);--linha:rgba(255,255,255,.2)}
+.kore .parte.meio .lim{width:84px;margin:0 auto 10px;color:var(--lima)}
+.kore .parte.meio ul{justify-content:center}
+.kore .parte .ancora{position:absolute;top:50%;width:2px;height:2px}
+.kore .parte .ancora.d{right:-4px}
+.kore .parte .ancora.e{left:-4px}
+.kore .seta{display:none}
+.kore .passos3{list-style:none;padding:0;margin:56px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:24px;counter-reset:p}
+.kore .passos3 li{counter-increment:p;border-top:1.5px solid var(--preto);padding-top:16px}
+.kore .passos3 li::before{content:counter(p,decimal-leading-zero);display:block;font:500 12px var(--mono);letter-spacing:.12em;margin-bottom:10px}
+.kore .passos3 p{margin:6px 0 0;color:var(--muted);font-size:15px}
+
+/* o que ele faz */
+.kore .faz{display:grid;grid-template-columns:1.1fr .9fr;gap:56px;align-items:start;margin-top:48px}
+.kore .fatos{display:grid;grid-template-columns:repeat(2,1fr);gap:28px 24px}
+.kore .fatos>div{border-top:1.5px solid var(--linha);padding-top:16px}
+.kore .fatos p{margin:6px 0 0;color:var(--muted);font-size:15px}
+.kore .perguntas{list-style:none;padding:0;margin:28px 0 0;display:grid;gap:12px}
+.kore .perguntas li{display:flex;gap:14px;align-items:baseline;font:300 clamp(21px,2.2cqi,28px)/1.15 var(--display);letter-spacing:-.02em}
+.kore .perguntas li::before{content:"›";font:500 14px var(--mono);color:var(--muted)}
+
+/* nada sai sem você */
+.kore .travas{display:grid;grid-template-columns:1.2fr .8fr;gap:56px;align-items:start;margin-top:44px}
+.kore .credos{list-style:none;padding:0;margin:0;border-top:1.5px solid var(--preto)}
+.kore .credos li{display:grid;grid-template-columns:44px 1fr;gap:12px;padding:20px 0;border-bottom:1.5px solid var(--preto)}
+.kore .credos .n{font:500 11px var(--mono);letter-spacing:.12em;padding-top:6px}
+.kore .credos p{margin:0;font:300 clamp(21px,2.2cqi,26px)/1.2 var(--display);letter-spacing:-.02em}
+.kore .credos b{font-weight:800}
+.kore .credos small{display:block;margin-top:6px;font:400 14.5px/1.5 var(--texto);letter-spacing:0;color:var(--muted)}
+.kore .rascunho{background:var(--branco);border:2px solid var(--preto);padding:22px}
+.kore .rascunho .cab{font:500 11px/1.4 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.kore .rascunho blockquote{margin:12px 0 0;font-size:16px;line-height:1.5}
+.kore .rascunho .acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.kore .rascunho .acoes span{display:inline-flex;align-items:center;min-height:38px;padding:8px 16px;border-radius:999px;border:1.5px solid var(--preto);font:600 14px var(--texto)}
+.kore .rascunho .acoes .sim{background:var(--preto);color:var(--branco)}
+.kore .recusa{margin-top:16px;border:1.5px dashed var(--preto);padding:16px 18px;font-size:15px;line-height:1.45}
+.kore .recusa .cab{display:block;font:500 11px/1.4 var(--mono);letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px}
+
+/* preço e garantia */
+.kore .preco-grade{display:grid;grid-template-columns:.9fr 1.1fr;gap:56px;align-items:start;margin-top:44px}
+.kore .plano{position:relative;border-radius:4px;padding:32px 28px;display:grid;gap:20px;background:var(--oliva);color:var(--branco);--ink:var(--branco);--muted:rgba(255,255,255,.86)}
+.kore .plano .selo{position:absolute;top:-12px;left:28px;white-space:nowrap;font:500 11.5px var(--mono);letter-spacing:.06em;background:var(--lima);color:var(--preto);padding:4px 10px;border-radius:999px}
+.kore .plano h3{font:800 28px var(--display);letter-spacing:-.03em}
+.kore .plano .preco{font:300 64px/1 var(--display);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.kore .plano .preco small{font:400 14px var(--mono);letter-spacing:.03em}
+.kore .plano ul{margin:0;padding:0;list-style:none;display:grid;gap:9px;font-size:15px}
+.kore .plano li{display:grid;grid-template-columns:16px 1fr;gap:8px}
+.kore .plano li::before{content:"";width:9px;height:5px;margin-top:7px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
+.kore .plano .sup{font:400 12.5px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted);margin:0}
+.kore .plano .btn{width:100%}
+.kore .garantia h3{font:300 clamp(28px,3.2cqi,42px)/1.08 var(--display);letter-spacing:-.03em}
+.kore .garantia h3 b{font-weight:800}
+.kore .passos{list-style:none;padding:0;margin:26px 0 0;display:grid;gap:12px;counter-reset:p}
+.kore .passos li{counter-increment:p;display:grid;grid-template-columns:34px 1fr;gap:12px;font-size:17px;align-items:baseline}
+.kore .passos li::before{content:counter(p);font:500 12px var(--mono);border:1.5px solid currentColor;border-radius:999px;width:28px;height:28px;display:grid;place-items:center}
+
+/* perguntas */
+.kore .faq{margin-top:36px;border-top:1.5px solid var(--preto)}
+.kore .faq details{border-bottom:1.5px solid var(--preto)}
+.kore .faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:16px;padding:20px 0;font:600 clamp(17px,1.9cqi,21px)/1.3 var(--texto)}
+.kore .faq summary::-webkit-details-marker{display:none}
+.kore .faq summary::after{content:"+" / "";font:300 28px/1 var(--display)}
+.kore .faq details[open] summary::after{content:"−" / ""}
+.kore .faq p{margin:0 0 20px;max-width:70ch;color:var(--muted)}
+
+/* fecho */
+.kore .ponto{display:inline-block;width:.34em;vertical-align:baseline;margin-left:.04em;color:var(--branco)}
+.kore .ponto svg{width:100%;height:auto;display:block}
+
+/* rodapé */
+.rodape{background:var(--preto);color:rgba(255,255,255,.74);padding:48px 64px 40px;border-top:1px solid rgba(255,255,255,.12);font-size:14px}
+.rodape .grade{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:32px}
+.rodape h2{font:500 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;margin:0 0 10px;color:var(--branco)}
+.rodape a{color:inherit;text-decoration:none;display:block;padding-block:9px}
+.rodape .logo{color:var(--branco);padding-block:0}
+.rodape .logo img{height:28px}
+.rodape .logo .teo{font-size:28px}
+.rodape .base{max-width:1180px;margin:32px auto 0;padding-top:20px;border-top:1px solid rgba(255,255,255,.12);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font:400 12px var(--mono);letter-spacing:.03em}
+
+/* celular */
+@container kore (max-width:760px){
+  .kore .dobra{padding:72px 20px 72px}
+  .kore #abertura{padding-top:80px}
+  .kore .carimbo{top:20px;right:20px}
+  .kore .vertical{display:none}
+  .kore .hero,.kore .cena,.kore .faz,.kore .travas,.kore .preco-grade{grid-template-columns:1fr;gap:32px}
+  .kore .hero .fatia{width:34%;margin:0 0 -28px auto}
+  .kore .onde,.kore .fatos,.kore .passos3{grid-template-columns:1fr}
+  .kore .fluxo{grid-template-columns:1fr;gap:0}
+  .kore .fluxo svg.liga{display:none}
+  .kore .seta{display:block;text-align:center;font:300 34px/1 var(--display);padding:10px 0}
+  .kore .plano .preco{font-size:56px}
+}
+
+/* cabeçalho e rodapé: medida pela janela */
+@media (max-width:860px){
+  .topo{padding:12px 16px}
+  .topo nav,.topo .acoes .entrar{display:none}
+  .topo .menu{display:inline-grid;place-items:center}
+  .kore .logo img{height:24px}
+  .kore .logo .teo{font-size:24px;padding-left:8px}
+  .topo .acoes .btn{padding:10px 14px;font-size:13px}
+  .rodape{padding:40px 20px}
+  .rodape .grade{grid-template-columns:1fr 1fr}
+  .rodape .grade>div:first-child{grid-column:1/-1}
+}
+@media (max-width:359px){
+  .topo .acoes .lima{display:none}
+}

@@ -1,0 +1,42 @@
+import Link from "next/link";
+import { Logo } from "./Logo";
+import { EMAIL_CONVITE } from "./constantes";
+
+/** Rodapé da landing: o produto, a conta e as páginas legais. */
+export function Footer() {
+  return (
+    <footer className="kore rodape">
+      <div className="grade">
+        <div>
+          <Logo escuro />
+          <p style={{ marginTop: 16, maxWidth: "32ch" }}>
+            O seu WhatsApp, o seu e-mail e a sua agenda, entregues ao agente de IA que você já usa.
+          </p>
+          <a href={`mailto:${EMAIL_CONVITE}`}>{EMAIL_CONVITE}</a>
+        </div>
+        <nav aria-label="Produto">
+          <h2>Produto</h2>
+          <Link href="/#como">Como funciona</Link>
+          <Link href="/#faz">O que ele faz</Link>
+          <Link href="/#preco">Preço</Link>
+          <Link href="/#faq">Perguntas</Link>
+        </nav>
+        <nav aria-label="Conta">
+          <h2>Conta</h2>
+          <Link href="/entrar">Entrar</Link>
+          <Link href="/cadastro">Criar conta</Link>
+          <a href={`mailto:${EMAIL_CONVITE}?subject=Convite%20para%20o%20Teo`}>Pedir convite</a>
+        </nav>
+        <nav aria-label="Legal">
+          <h2>Legal</h2>
+          <Link href="/termos">Termos de uso</Link>
+          <Link href="/privacidade">Privacidade</Link>
+        </nav>
+      </div>
+      <div className="base">
+        <span>KoreOS Teo · beta por convite</span>
+        <span>Ele lembra. Você decide.</span>
+      </div>
+    </footer>
+  );
+}
