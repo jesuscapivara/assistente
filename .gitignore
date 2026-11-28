@@ -9,3 +9,6 @@ next-env.d.ts
 deploy/.env
 deploy/evolution.env
 deploy/backups/
+
+# Ícones e imagens públicas do site (PWA, marca) entram no repositório.
+!apps/web/public/**/*.png
