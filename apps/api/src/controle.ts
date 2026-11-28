@@ -651,6 +651,9 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
   }
   const resposta = await deps.ia.agente({
     funcao: koreos ? "agente+koreos" : "agente",
+    // Pergunta livre pelo WhatsApp: modelo leve (decisão de 28/11/2026). O raciocínio pesado é
+    // do agente de IA que a pessoa liga pelo MCP, no plano dela.
+    peso: "leve",
     sistema: sistemaAgente(deps.dono, perfil, extras),
     conteudo: [`Agora: ${agoraPorExtenso(new Date(), deps.fuso)}`, contexto, `PEDIDO AGORA:\n${texto}`].filter(Boolean).join("\n\n"),
     ferramentas,

@@ -123,6 +123,8 @@ export type Ferramentas = Parameters<Anthropic["beta"]["messages"]["toolRunner"]
 
 export interface PedidoAgente {
   funcao?: string;
+  /** "leve": o modelo barato (MODELO_LEVE). A pergunta livre pelo WhatsApp vai assim (KoreOS Teo). */
+  peso?: Peso;
   sistema: string;
   conteudo: string;
   ferramentas: Ferramentas;
@@ -257,7 +259,8 @@ export function criarIa(opts: {
     async agente(p) {
       // O MCP roda do lado da Anthropic: as ferramentas do KoreOS aparecem para o modelo
       // junto com as locais, e o runner só executa as locais.
-      const fb = fallbackPara(opts.modelo);
+      const modelo = modeloDe(p);
+      const fb = fallbackPara(modelo);
       const mcp = p.mcp
         ? {
             betas: [...(fb.betas ?? []), "mcp-client-2025-11-20"],
@@ -266,7 +269,7 @@ export function criarIa(opts: {
         : {};
       const tools = p.mcp ? [...p.ferramentas, { type: "mcp_toolset" as const, mcp_server_name: p.mcp.nome }] : p.ferramentas;
       const runner = client.beta.messages.toolRunner({
-        model: opts.modelo,
+        model: modelo,
         max_tokens: 8000,
         ...fb,
         ...mcp,
@@ -279,7 +282,7 @@ export function criarIa(opts: {
       // Cada volta do laço é uma chamada cobrada: soma todas, não só a última.
       let final: Anthropic.Beta.BetaMessage | null = null;
       for await (const msg of runner) {
-        registrar(p.funcao ?? "agente", opts.modelo, msg.usage);
+        registrar(p.funcao ?? "agente", modelo, msg.usage);
         final = msg;
       }
       if (!final) return "";

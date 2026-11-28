@@ -185,10 +185,11 @@ const depsControle: DepsControle = {
 };
 const depsAutonomia = { ...base, evolution, padrao: cfg.AUTONOMIA_PADRAO, janelaMin: cfg.JANELA_VETO_MIN };
 
-const transcreverAudio = cfg.OPENAI_API_KEY
-  ? async (bruto: Record<string, unknown>) =>
-      transcrever(await evolution.baixarMidia(bruto), { apiKey: cfg.OPENAI_API_KEY!, modelo: cfg.MODELO_TRANSCRICAO })
-  : null;
+const opcoesTranscricao = { apiKey: cfg.OPENAI_API_KEY, modelo: cfg.MODELO_TRANSCRICAO, url: cfg.TRANSCRICAO_URL };
+const transcreverAudio =
+  cfg.TRANSCRICAO_URL || cfg.OPENAI_API_KEY
+    ? async (bruto: Record<string, unknown>) => transcrever(await evolution.baixarMidia(bruto), opcoesTranscricao)
+    : null;
 
 async function comando(texto: string): Promise<void> {
   // Quem já tem o 🤖 é o próprio assistente (o id pode não ter vindo na resposta do envio).
@@ -245,7 +246,7 @@ const app = criarServidor({
       jidsDoDono: jidsDoDono(cfg),
       aoComando: (texto) => comando(texto),
       aoComandoAudio: async (msg) => {
-        if (!transcreverAudio) return avisar("Para comandos por áudio, configure OPENAI_API_KEY.");
+        if (!transcreverAudio) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
         const texto = await transcreverAudio(msg.bruto).catch(() => "");
         if (!texto) return avisar("Não entendi o áudio. Pode mandar de novo ou escrever?");
         // Mostra o que entendeu: se a transcrição errou, ele vê antes de qualquer rascunho.
@@ -387,8 +388,8 @@ const pararTelegram = telegram
   ? telegram.ouvir({
       aoTexto: (texto) => comando(texto),
       aoAudio: async (audio) => {
-        if (!cfg.OPENAI_API_KEY) return avisar("Para comandos por áudio, configure OPENAI_API_KEY.");
-        const texto = await transcrever(audio, { apiKey: cfg.OPENAI_API_KEY, modelo: cfg.MODELO_TRANSCRICAO }).catch(() => "");
+        if (!cfg.OPENAI_API_KEY && !cfg.TRANSCRICAO_URL) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
+        const texto = await transcrever(audio, opcoesTranscricao).catch(() => "");
         if (!texto) return avisar("Não entendi o áudio. Pode mandar de novo ou escrever?");
         await avisar(`🎙️ "${texto}"`);
         await comando(texto);

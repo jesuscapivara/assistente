@@ -33,6 +33,8 @@ const Esquema = z.object({
   // Áudio: opcional. Sem a chave, o áudio entra como "[áudio]" e não é transcrito.
   OPENAI_API_KEY: z.string().optional(),
   MODELO_TRANSCRICAO: z.string().default("gpt-4o-mini-transcribe"),
+  // Servidor de transcrição local no formato da OpenAI (Speaches na VM). Com ele, sem OpenAI.
+  TRANSCRICAO_URL: z.string().url().optional(),
 
   // Telegram: opcional. Com o token e o chat do dono, os avisos e o resumo vão pelo bot
   // (com notificação) em vez do chat consigo mesmo do WhatsApp, que chega mudo. Os

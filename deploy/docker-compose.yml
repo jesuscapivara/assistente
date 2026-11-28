@@ -85,6 +85,24 @@ services:
     logging: *log
     networks: [interna]
 
+  # ─── Transcrição local (Whisper) ──────────────────────────────────────────────
+  # Speaches: o faster-whisper em CPU, no mesmo formato da API da OpenAI. A API do Teo manda os
+  # áudios para cá (TRANSCRICAO_URL=http://whisper:8000), sem custo por minuto. Só na rede
+  # interna. O modelo é baixado uma vez para o volume (ver deploy/README ou o compose da VM).
+  whisper:
+    image: ${WHISPER_IMAGE:-ghcr.io/speaches-ai/speaches:0.8.3-cpu}
+    restart: unless-stopped
+    environment:
+      # Um processo só, com as threads da VM; o modelo fica carregado entre um áudio e outro.
+      WHISPER__COMPUTE_TYPE: int8
+      WHISPER__CPU_THREADS: "2"
+      STT_MODEL_TTL: "-1"
+    volumes:
+      - whisper_modelos:/home/ubuntu/.cache/huggingface/hub
+    mem_limit: 1536m
+    logging: *log
+    networks: [interna]
+
   # ─── Evolution GO ──────────────────────────────────────────────────────────
   # Mesma imagem e mesmos limites do KoreOS (koreos-infra/docker-compose.evolution.yml),
   # que já passaram por incidentes: teto de conexões no Postgres dela (vazamento de
@@ -210,6 +228,7 @@ services:
 
 volumes:
   dados:
+  whisper_modelos:
   evolution_db:
   evolution_dados:
   caddy_data:
