@@ -555,7 +555,10 @@ const FERRAMENTAS = [
       // Canal não tem resposta a esperar: sem vigia.
       if (ok && (await repo.lerContato(deps.db, r.chat_jid))?.canal) return `Publicado o #${id} no canal.`;
       return ok
-        ? `Enviado o #${id}.${VIGIA.replace("<jid>", r.chat_jid)}`
+        ? // No Teo quem vigia é o servidor (vigia.ts); o script do PC é do assistente de um dono só.
+          process.env.TEO_PRODUTO === "1"
+          ? `Enviado o #${id}. A conversa fica vigiada por 48 h: o Teo avisa o dono quando a pessoa responder.`
+          : `Enviado o #${id}.${VIGIA.replace("<jid>", r.chat_jid)}`
         : `Não enviei o #${id}: veja o aviso no canal do dono (pode ter sido vetado, alterado ou a conversa estar fora do assistente).`;
     },
   }),
