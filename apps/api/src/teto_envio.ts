@@ -18,3 +18,33 @@ export function limiteDeEnvioPorHora(env = process.env, agora = new Date()): num
   if (dias < 7) return Math.min(pleno, 20);
   return pleno;
 }
+
+/**
+ * Fila de envio (como o KoreOS faz): um envio por vez, com intervalo variável entre um e
+ * outro. Aprovar cinco rascunhos de uma vez não vira cinco mensagens no mesmo segundo,
+ * que é o ritmo de robô que o WhatsApp vigia. ENVIO_INTERVALO_MS="min-max" (padrão
+ * 3000-8000); nos testes, sem espera.
+ */
+let filaDeEnvio: Promise<unknown> = Promise.resolve();
+let ultimoEnvio = 0;
+
+export function intervaloDeEnvio(env = process.env): [number, number] {
+  if (env.VITEST) return [0, 0];
+  const m = /^(\d+)-(\d+)$/.exec(env.ENVIO_INTERVALO_MS ?? "");
+  return m ? [Number(m[1]), Math.max(Number(m[1]), Number(m[2]))] : [3000, 8000];
+}
+
+export function naFilaDeEnvio<T>(enviar: () => Promise<T>): Promise<T> {
+  const vez = filaDeEnvio.then(async () => {
+    const [min, max] = intervaloDeEnvio();
+    const espera = ultimoEnvio + min + Math.floor(Math.random() * (max - min + 1)) - Date.now();
+    if (espera > 0) await new Promise((ok) => setTimeout(ok, espera));
+    try {
+      return await enviar();
+    } finally {
+      ultimoEnvio = Date.now();
+    }
+  });
+  filaDeEnvio = vez.catch(() => undefined);
+  return vez;
+}

@@ -34,3 +34,16 @@ describe("teto de envios", () => {
     expect(limiteDeEnvioPorHora({ ENVIO_LIMITE_HORA: "12", TEO_CONECTADO_EM: diasAtras(5) }, agora)).toBe(12);
   });
 });
+
+describe("fila de envio", () => {
+  it("lê o intervalo do ambiente e não espera nos testes", async () => {
+    const { intervaloDeEnvio, naFilaDeEnvio } = await import("../src/teto_envio.js");
+    expect(intervaloDeEnvio({ ENVIO_INTERVALO_MS: "2000-5000" } as NodeJS.ProcessEnv)).toEqual([2000, 5000]);
+    expect(intervaloDeEnvio({} as NodeJS.ProcessEnv)).toEqual([3000, 8000]);
+    expect(intervaloDeEnvio({ VITEST: "true" } as NodeJS.ProcessEnv)).toEqual([0, 0]);
+    // Um por vez, na ordem, mesmo pedidos ao mesmo tempo.
+    const ordem: number[] = [];
+    await Promise.all([1, 2, 3].map((n) => naFilaDeEnvio(async () => void ordem.push(n))));
+    expect(ordem).toEqual([1, 2, 3]);
+  });
+});

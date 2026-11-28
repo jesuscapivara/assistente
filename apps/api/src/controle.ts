@@ -1,4 +1,4 @@
-import { limiteDeEnvioPorHora } from "./teto_envio.js";
+import { limiteDeEnvioPorHora, naFilaDeEnvio } from "./teto_envio.js";
 import { adicionarInteresse, descreverInteresse, lerInteresse, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
@@ -417,9 +417,10 @@ export async function executarEnvio(
     const anexo = reservado.anexo_id ? await repo.lerAnexo(deps.db, reservado.anexo_id) : null;
     // Anexo apagado (passou dos 30 dias) não vira só texto sem o dono saber.
     if (reservado.anexo_id && !anexo) throw new Error("o anexo não existe mais; prepare de novo");
-    const mensagemId = anexo
-      ? await deps.evolution.enviarArquivo(reservado.chat_jid, anexo, reservado.texto)
-      : await deps.evolution.enviarTexto(reservado.chat_jid, reservado.texto);
+    // Um envio por vez, com intervalo variável (teto_envio.ts): nada de rajada.
+    const mensagemId = await naFilaDeEnvio(() =>
+      anexo ? deps.evolution.enviarArquivo(reservado.chat_jid, anexo, reservado.texto) : deps.evolution.enviarTexto(reservado.chat_jid, reservado.texto),
+    );
     // O id separa esta mensagem das que ele escreveu à mão: só as dele ensinam estilo.
     if (mensagemId) await deps.db.query("UPDATE rascunhos SET mensagem_id = $2 WHERE id = $1", [r.id, mensagemId]);
     // Canal não vira conversa: o que se publica nele fica só no rascunho enviado.
