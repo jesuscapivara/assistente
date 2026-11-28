@@ -652,6 +652,28 @@ await app.listen({ port: cfg.PORT, host: "0.0.0.0" });
 const n = await supervisor.iniciarTodos();
 app.log.info({ assistentes: n }, "assistentes iniciados");
 
+// Vigia do WhatsApp: a cada 3 min confere a sessão de cada número conectado na Evolution
+// e pede a reconexão do que caiu (uma troca de versão da Evolution derrubou a sessão em
+// 28/11 e ela ficou em "Reconnecting" até alguém notar). Também garante o processo de pé.
+async function vigiarConexoes() {
+  if (!evolution) return;
+  const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE estado = 'conectado'");
+  for (const a of r.rows) {
+    try {
+      const token = cofre.decifrar(a.token_instancia);
+      const s = await evolution.status(token);
+      if (!s.conectado) {
+        app.log.warn({ assistente: a.id, logado: s.logado }, "WhatsApp caído; pedindo reconexão");
+        await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
+      }
+      if (!supervisor.rodando(a.id)) await supervisor.iniciar(a);
+    } catch (err) {
+      app.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "vigia do WhatsApp falhou");
+    }
+  }
+}
+setInterval(() => void vigiarConexoes(), 3 * 60_000).unref();
+
 for (const sinal of ["SIGTERM", "SIGINT"] as const) {
   process.on(sinal, async () => {
     supervisor.pararTodos();

@@ -1,0 +1,48 @@
+import type { Metadata } from "next";
+import { PaginaLegal } from "@/componentes/PaginaLegal";
+
+export const metadata: Metadata = { title: "Termos de uso · KoreOS Teo" };
+
+// Texto para o beta. Revisão jurídica pendente antes de abrir o cadastro ao público.
+export default function Termos() {
+  return (
+    <PaginaLegal titulo="Termos de uso" atualizado="28/11/2026">
+      <p>Ao criar uma conta no KoreOS Teo, você concorda com estes termos. O serviço está em beta fechado, por convite.</p>
+
+      <h2>A conexão com o WhatsApp não é oficial</h2>
+      <p>
+        O Teo se conecta ao seu WhatsApp como um aparelho conectado (como o WhatsApp Web), por uma integração que não é oferecida nem
+        aprovada pelo WhatsApp. Existe o risco de o WhatsApp restringir ou bloquear o número. Para reduzir esse risco, o Teo limita
+        quantas mensagens envia por hora, envia menos nos primeiros dias e nunca dispara mensagens em massa. Ao conectar o número, você
+        assume esse risco.
+      </p>
+
+      <h2>Nada sai sem você</h2>
+      <p>
+        Por padrão o Teo só envia o que você aprova. Você pode dar a ele mais autonomia com contatos específicos, e retira quando quiser.
+        Grupos e assuntos de dinheiro, contrato e prazo sempre esperam o seu sim.
+      </p>
+
+      <h2>Uso permitido</h2>
+      <ul>
+        <li>Uso pessoal e profissional da sua própria conta de WhatsApp.</li>
+        <li>Não é permitido usar o Teo para spam, disparo em massa, assédio ou para acessar conversas de outra pessoa sem permissão.</li>
+      </ul>
+
+      <h2>Inteligência artificial</h2>
+      <p>
+        O Teo usa IA para ler e escrever, e pode errar. Confira antes de aprovar uma mensagem, e corrija o que ele entendeu errado: ele
+        aprende com as correções.
+      </p>
+
+      <h2>Beta, limites e mudanças</h2>
+      <p>
+        Durante o beta o serviço pode mudar, ficar fora do ar ou ter limites de uso (como o gasto diário com IA). Avisaremos mudanças
+        relevantes destes termos pelo e-mail da conta.
+      </p>
+
+      <h2>Encerrar</h2>
+      <p>Você pode excluir a conta a qualquer momento, no Início. Tudo é apagado. Contato: teo@mail.koreos.pro.</p>
+    </PaginaLegal>
+  );
+}
