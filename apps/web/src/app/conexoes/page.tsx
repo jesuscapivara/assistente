@@ -7,6 +7,7 @@ import { ConexaoKoreos } from "./ConexaoKoreos";
 import { ConexaoProvedor } from "./ConexaoProvedor";
 import { ConexaoWhatsApp } from "./ConexaoWhatsApp";
 import { ReceitasAgente } from "./ReceitasAgente";
+import { ConexaoAvisos } from "./ConexaoAvisos";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,10 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
       <div className="flex flex-col gap-3">
         <Secao titulo="WhatsApp">
           <ConexaoWhatsApp inicial={conexoes.whatsapp} />
+        </Secao>
+
+        <Secao titulo="Avisos">
+          <ConexaoAvisos habilitado={pronto} />
         </Secao>
 
         <Secao titulo="Agentes de IA">

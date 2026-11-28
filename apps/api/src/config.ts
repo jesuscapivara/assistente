@@ -106,6 +106,9 @@ const Esquema = z.object({
   // KoreOS Teo: endereço público dos links temporários de arquivo deste assistente
   // (https://teo.koreos.pro/t/<id>). Sem ele, arquivo só pelo /arquivo com o token.
   TEO_LINK_BASE: z.string().url().optional(),
+  // KoreOS Teo: a central de avisos do produto (Telegram do Teo, notificação do site,
+  // WhatsApp do KoreOS). Sem canal ligado, o aviso volta ao chat consigo mesmo.
+  TEO_AVISOS_URL: z.string().url().optional(),
 
   // Resumo da manhã como imagem (o cartão), com o texto curto na legenda. A Evolution
   // busca a imagem em URL_INTERNA (o endereço do assistente na rede do Docker; sem ela,

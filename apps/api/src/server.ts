@@ -49,6 +49,8 @@ export function criarServidor(opts: {
     /** Guarda um arquivo para anexar a um rascunho; devolve o id do anexo. */
     receber?(a: { dados: Buffer; nome: string }): Promise<{ id: number; nome: string; mimetype: string }>;
   };
+  /** Comandos vindos de fora (Telegram do Teo, WhatsApp de avisos), repassados pelo produto. */
+  controle?: { token: string; aoTexto(texto: string): Promise<void>; aoAudio(a: { buffer: Buffer; mimetype: string }): Promise<void> };
   /** Login do KoreOS Teo (Better Auth). Sem ele, /api/auth não existe. */
   auth?: { handler(req: Request): Promise<Response>; urlPublica: string };
 }): FastifyInstance {
@@ -165,6 +167,21 @@ export function criarServidor(opts: {
     });
     // Sem sessão nem SSE: o GET (fluxo de eventos do servidor) não existe aqui.
     app.get("/mcp", async (_req, reply) => reply.code(405).header("Allow", "POST").send());
+  }
+
+  const controle = opts.controle;
+  if (controle) {
+    app.post<{ Body: { texto?: string; audio?: string; mimetype?: string } }>("/interno/comando", async (req, reply) => {
+      const auth = String(req.headers.authorization ?? "");
+      if (!auth.startsWith("Bearer ") || !tokenConfere(auth.slice(7).trim(), controle.token)) return reply.code(401).send();
+      const b = req.body ?? {};
+      // Responde já: o comando pode levar minutos (agente, transcrição), e a resposta vai
+      // para a pessoa pelo aviso, não por aqui.
+      if (typeof b.texto === "string" && b.texto.trim()) void controle.aoTexto(b.texto.slice(0, 8000)).catch((err) => req.log.error({ err: String(err) }, "comando falhou"));
+      else if (typeof b.audio === "string") void controle.aoAudio({ buffer: Buffer.from(b.audio, "base64"), mimetype: b.mimetype || "audio/ogg" }).catch(() => undefined);
+      else return reply.code(400).send();
+      return { ok: true };
+    });
   }
 
   const arquivos = opts.arquivos;

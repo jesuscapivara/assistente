@@ -27,6 +27,7 @@ import { criarCofre } from "./cofre.js";
 import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
+import { criarCentralDeAvisos } from "./central_avisos.js";
 
 const cfg = z
   .object({
@@ -48,6 +49,13 @@ const cfg = z
     MICROSOFT_CLIENT_ID: z.string().optional(),
     MICROSOFT_CLIENT_SECRET: z.string().optional(),
     MICROSOFT_TENANT_ID: z.string().default("common"),
+    // Central de avisos: o bot do Teo no Telegram (token e @nome) e as chaves VAPID da
+    // notificação do site. Sem eles, o canal some da tela.
+    TEO_TELEGRAM_BOT_TOKEN: z.string().optional(),
+    TEO_TELEGRAM_BOT: z.string().optional(),
+    VAPID_PUBLICA: z.string().optional(),
+    VAPID_PRIVADA: z.string().optional(),
+    VAPID_CONTATO: z.string().default("mailto:teo@mail.koreos.pro"),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== "")));
 
@@ -732,7 +740,109 @@ app.post("/arquivo", arquivoDoAssistente);
 app.get("/arquivo/:id", arquivoDoAssistente);
 
 app.log.info({ migracoes: aplicadas, email: Boolean(cfg.RESEND_API_KEY), whatsapp: Boolean(evolution) }, "KoreOS Teo no ar");
+// ─── Central de avisos (Telegram do Teo, notificação do site, WhatsApp do KoreOS) ──────
+
+/** O que a pessoa mandou pelo Telegram ou pelo WhatsApp de avisos vai para o assistente dela. */
+async function encaminharAoAssistente(id: string, m: { texto: string } | { audio: Buffer; mimetype: string }) {
+  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+  if (!a || !supervisor.rodando(a.id)) return;
+  await fetch(`http://127.0.0.1:${a.porta}/interno/comando`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenMcpDe(cofre, a.id)}` },
+    body: JSON.stringify("texto" in m ? { texto: m.texto } : { audio: m.audio.toString("base64"), mimetype: m.mimetype }),
+    signal: AbortSignal.timeout(180_000),
+  });
+}
+
+const central = criarCentralDeAvisos({
+  db,
+  cofre,
+  urlPublica: cfg.URL_PUBLICA,
+  telegram: cfg.TEO_TELEGRAM_BOT_TOKEN && cfg.TEO_TELEGRAM_BOT ? { token: cfg.TEO_TELEGRAM_BOT_TOKEN, bot: cfg.TEO_TELEGRAM_BOT.replace(/^@/, "") } : undefined,
+  vapid: cfg.VAPID_PUBLICA && cfg.VAPID_PRIVADA ? { publica: cfg.VAPID_PUBLICA, privada: cfg.VAPID_PRIVADA, contato: cfg.VAPID_CONTATO } : undefined,
+  evolutionUrl: cfg.EVOLUTION_API_URL,
+  encaminhar: encaminharAoAssistente,
+  log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m) },
+});
+
+// O assistente entrega aqui os avisos dele. Só de dentro do container, com o token dele.
+app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/interno/avisos/:id", async (req, reply) => {
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
+  if (String(req.headers.authorization ?? "") !== `Bearer ${tokenMcpDe(cofre, req.params.id)}`) return reply.code(401).send();
+  const texto = String(req.body?.texto ?? "").slice(0, 8000);
+  if (!texto) return reply.code(400).send();
+  const canais = await central.entregar(req.params.id, { texto, png: req.body?.png ? Buffer.from(req.body.png, "base64") : undefined });
+  return { canais };
+});
+
+// Webhook da instância do WhatsApp de avisos (vem da Evolution, pela rede interna).
+app.post<{ Params: { token: string } }>("/interno/avisos-whatsapp/:token", async (req, reply) => {
+  if (req.params.token !== tokenMcpDe(cofre, "avisos-whatsapp")) return reply.code(404).send();
+  await central.webhookWhatsapp(req.body).catch((err) => req.log.warn({ err: String(err).slice(0, 200) }, "webhook de avisos falhou"));
+  return { ok: true };
+});
+
+app.get("/api/teo/avisos", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  const a = await assistenteDoUsuario(db, user.id);
+  reply.header("Cache-Control", "no-store");
+  if (!a) return { telegram: { disponivel: false, ligado: false }, push: { disponivel: false, aparelhos: 0 }, whatsapp: { disponivel: false, ligado: false } };
+  return central.situacao(a.id);
+});
+
+app.post<{ Body: { canal?: string; inscricao?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }; aparelho?: string } }>(
+  "/api/teo/avisos/ligar",
+  async (req, reply) => {
+    const user = await usuarioDa(req);
+    if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+    if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+    const a = await assistenteDoUsuario(db, user.id);
+    if (!a || a.estado === "novo") return reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
+    const s = await central.situacao(a.id);
+    const canal = req.body?.canal;
+    if (canal === "telegram" && s.telegram.disponivel) {
+      const codigo = await central.gerarCodigo(a.id, "telegram");
+      return { link: `https://t.me/${s.telegram.bot}?start=${codigo}` };
+    }
+    if (canal === "whatsapp" && s.whatsapp.disponivel) {
+      const codigo = await central.gerarCodigo(a.id, "whatsapp");
+      const texto = `ativar ${codigo}`;
+      return { link: `https://wa.me/${s.whatsapp.numero}?text=${encodeURIComponent(texto)}`, texto, numero: s.whatsapp.numero };
+    }
+    if (canal === "push" && s.push.disponivel) {
+      const i = req.body?.inscricao;
+      if (!i?.endpoint || !i.endpoint.startsWith("https://") || !i.keys?.p256dh || !i.keys?.auth) return reply.code(400).send({ erro: "Inscrição inválida." });
+      await central.inscreverPush(a.id, { endpoint: i.endpoint, keys: { p256dh: i.keys.p256dh, auth: i.keys.auth } }, String(req.body?.aparelho ?? ""));
+      return { ok: true };
+    }
+    return reply.code(400).send({ erro: "Esse canal não está disponível." });
+  },
+);
+
+app.post<{ Body: { canal?: string } }>("/api/teo/avisos/desligar", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const a = await assistenteDoUsuario(db, user.id);
+  const canal = req.body?.canal;
+  if (a && (canal === "telegram" || canal === "push" || canal === "whatsapp")) await central.desligar(a.id, canal);
+  return { ok: true };
+});
+
+app.post("/api/teo/avisos/testar", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const a = await assistenteDoUsuario(db, user.id);
+  if (!a) return reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
+  const canais = await central.entregar(a.id, { texto: "🔔 *Teste do Teo*\nSe você está vendo isto, os avisos chegam por aqui." });
+  return { canais };
+});
+
 await app.listen({ port: cfg.PORT, host: "0.0.0.0" });
+const pararTelegramDoTeo = central.ouvirTelegram();
+process.on("SIGTERM", () => pararTelegramDoTeo());
 const n = await supervisor.iniciarTodos();
 app.log.info({ assistentes: n }, "assistentes iniciados");
 

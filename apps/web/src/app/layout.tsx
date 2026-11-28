@@ -16,6 +16,9 @@ export const metadata: Metadata = {
   title: NOME,
   description: "Seu assistente no WhatsApp",
   robots: { index: false },
+  // Na tela inicial do iPhone o ícone vem daqui; no Android, do manifesto.
+  icons: { apple: "/apple-icone.png" },
+  appleWebApp: { capable: true, title: "Teo", statusBarStyle: "black-translucent" },
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {

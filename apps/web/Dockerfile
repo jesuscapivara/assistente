@@ -16,6 +16,8 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3200 HOSTNAME=0.0.0.0
 COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
+# Ícones, manifesto e o service worker da notificação: o standalone não leva a public.
+COPY --from=build /app/apps/web/public ./apps/web/public
 USER node
 EXPOSE 3200
 CMD ["node", "apps/web/server.js"]

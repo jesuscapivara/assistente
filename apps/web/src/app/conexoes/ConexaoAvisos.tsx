@@ -1,0 +1,218 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
+import { Aviso } from "@/componentes/TelaDeAcesso";
+
+interface Situacao {
+  telegram: { disponivel: boolean; ligado: boolean; bot?: string | null };
+  push: { disponivel: boolean; chave?: string | null; aparelhos: number };
+  whatsapp: { disponivel: boolean; ligado: boolean; numero?: string | null };
+}
+
+function chaveEmBytes(base64: string): Uint8Array {
+  const pad = "=".repeat((4 - (base64.length % 4)) % 4);
+  const bruto = atob((base64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(bruto, (c) => c.charCodeAt(0));
+}
+
+async function postar(caminho: string, corpo: unknown) {
+  const r = await fetch(caminho, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).catch(() => null);
+  return { ok: Boolean(r?.ok), j: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
+}
+
+/**
+ * Por onde os avisos do Teo chegam com notificação. O WhatsApp não notifica mensagem da
+ * própria conta: sem um destes, o aviso cai mudo no chat consigo mesmo.
+ */
+export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
+  const [s, setS] = useState<Situacao | null>(null);
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [whats, setWhats] = useState<{ link: string; texto: string; numero: string } | null>(null);
+  const [ocupado, setOcupado] = useState("");
+  const [ios, setIos] = useState({ aparelho: false, instalado: false });
+
+  async function recarregar() {
+    const r = await fetch("/api/teo/avisos", { cache: "no-store" }).catch(() => null);
+    if (r?.ok) setS(await r.json());
+  }
+  useEffect(() => {
+    void recarregar();
+    setIos({
+      aparelho: /iphone|ipad|ipod/i.test(navigator.userAgent),
+      instalado: window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true,
+    });
+  }, []);
+
+  async function ligarTelegram() {
+    setOcupado("telegram");
+    const { ok, j } = await postar("/api/teo/avisos/ligar", { canal: "telegram" });
+    setOcupado("");
+    if (!ok || !j.link) return setMsg({ tipo: "erro", texto: String(j.erro ?? "Não deu certo agora.") });
+    window.open(String(j.link), "_blank");
+    setMsg({ tipo: "ok", texto: "No Telegram, toque em Iniciar. Depois volte aqui e confira." });
+  }
+
+  async function ligarPush() {
+    setMsg(null);
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      return setMsg({ tipo: "erro", texto: ios.aparelho ? "No iPhone, primeiro adicione o Teo à tela de início (abaixo) e abra por lá." : "Este navegador não recebe notificações." });
+    }
+    setOcupado("push");
+    try {
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      const permissao = await Notification.requestPermission();
+      if (permissao !== "granted") throw new Error("Você não permitiu as notificações. Libere nas configurações do navegador.");
+      const insc = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveEmBytes(s!.push.chave!) as BufferSource });
+      const { ok, j } = await postar("/api/teo/avisos/ligar", { canal: "push", inscricao: insc.toJSON(), aparelho: navigator.userAgent.slice(0, 120) });
+      if (!ok) throw new Error(String(j.erro ?? "Não deu certo agora."));
+      setMsg({ tipo: "ok", texto: "Pronto: este aparelho recebe os avisos." });
+      await recarregar();
+    } catch (err) {
+      setMsg({ tipo: "erro", texto: err instanceof Error ? err.message : "Não deu certo agora." });
+    } finally {
+      setOcupado("");
+    }
+  }
+
+  async function ligarWhatsapp() {
+    setOcupado("whatsapp");
+    const { ok, j } = await postar("/api/teo/avisos/ligar", { canal: "whatsapp" });
+    setOcupado("");
+    if (!ok || !j.link) return setMsg({ tipo: "erro", texto: String(j.erro ?? "Não deu certo agora.") });
+    setWhats({ link: String(j.link), texto: String(j.texto), numero: String(j.numero) });
+  }
+
+  async function desligar(canal: string) {
+    await postar("/api/teo/avisos/desligar", { canal });
+    await recarregar();
+  }
+
+  async function testar() {
+    setOcupado("teste");
+    const { j } = await postar("/api/teo/avisos/testar", {});
+    setOcupado("");
+    const canais = (j.canais as string[] | undefined) ?? [];
+    setMsg(canais.length ? { tipo: "ok", texto: `Teste enviado por: ${canais.join(", ")}.` } : { tipo: "erro", texto: "Nenhum canal ligado ainda." });
+  }
+
+  const algum = s && (s.telegram.ligado || s.push.aparelhos > 0 || s.whatsapp.ligado);
+
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Avisos</CardTitle>
+          <CardSubtitle>
+            Por onde o Teo te avisa na hora: resposta que você esperava, pessoa importante, golpe, prazo. O WhatsApp não notifica mensagem
+            sua para você mesmo, então ligue pelo menos um destes.
+          </CardSubtitle>
+        </div>
+        {algum ? <Badge variant="success">Ligado</Badge> : <Badge variant="warning">Sem notificação</Badge>}
+      </CardHeader>
+      <CardBody>
+        {!habilitado ? (
+          <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>
+        ) : !s ? (
+          <p className="text-sm text-[var(--color-text-secondary)]">Carregando…</p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {msg ? <Aviso tipo={msg.tipo}>{msg.texto}</Aviso> : null}
+
+            <Linha
+              titulo="Telegram (recomendado)"
+              descricao="Notificação na hora, e você responde e pede por lá também."
+              disponivel={s.telegram.disponivel}
+              ligado={s.telegram.ligado}
+            >
+              {s.telegram.ligado ? (
+                <Button variant="ghost" size="sm" onClick={() => desligar("telegram")}>
+                  Desligar
+                </Button>
+              ) : (
+                <Button size="sm" loading={ocupado === "telegram"} onClick={ligarTelegram}>
+                  Ligar Telegram
+                </Button>
+              )}
+            </Linha>
+
+            <Linha
+              titulo="Notificação neste aparelho"
+              descricao={
+                s.push.aparelhos
+                  ? `${s.push.aparelhos} aparelho${s.push.aparelhos > 1 ? "s" : ""} recebendo.`
+                  : "Sem aplicativo: o próprio site avisa, no celular ou no computador."
+              }
+              disponivel={s.push.disponivel}
+              ligado={s.push.aparelhos > 0}
+            >
+              <div className="flex gap-2">
+                <Button size="sm" variant={s.push.aparelhos ? "secondary" : "primary"} loading={ocupado === "push"} onClick={ligarPush}>
+                  {s.push.aparelhos ? "Ligar neste também" : "Ligar"}
+                </Button>
+                {s.push.aparelhos ? (
+                  <Button variant="ghost" size="sm" onClick={() => desligar("push")}>
+                    Desligar todos
+                  </Button>
+                ) : null}
+              </div>
+            </Linha>
+            {ios.aparelho && !ios.instalado ? (
+              <p className="text-caption text-[var(--color-text-secondary)]">
+                No iPhone: toque em Compartilhar › Adicionar à Tela de Início, abra o Teo por lá e ligue a notificação.
+              </p>
+            ) : null}
+
+            <Linha
+              titulo="WhatsApp do KoreOS"
+              descricao="Os avisos chegam de um número da plataforma, que toca como qualquer conversa."
+              disponivel={s.whatsapp.disponivel}
+              ligado={s.whatsapp.ligado}
+            >
+              {s.whatsapp.ligado ? (
+                <Button variant="ghost" size="sm" onClick={() => desligar("whatsapp")}>
+                  Desligar
+                </Button>
+              ) : (
+                <Button size="sm" variant="secondary" loading={ocupado === "whatsapp"} onClick={ligarWhatsapp}>
+                  Ligar
+                </Button>
+              )}
+            </Linha>
+            {whats && !s.whatsapp.ligado ? (
+              <div className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm">
+                Mande <strong>{whats.texto}</strong> para +{whats.numero} (vale 15 min).{" "}
+                <a className="underline" href={whats.link} target="_blank" rel="noreferrer">
+                  Abrir no WhatsApp
+                </a>
+                . Depois recarregue esta página.
+              </div>
+            ) : null}
+
+            {algum ? (
+              <div>
+                <Button variant="ghost" size="sm" loading={ocupado === "teste"} onClick={testar}>
+                  Mandar um aviso de teste
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
+function Linha(p: { titulo: string; descricao: string; disponivel: boolean; ligado: boolean; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] px-3 py-2">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-[var(--color-text-primary)]">
+          {p.titulo} {p.ligado ? <span className="text-[var(--color-text-secondary)]">· ligado</span> : null}
+        </p>
+        <p className="text-caption text-[var(--color-text-secondary)]">{p.disponivel ? p.descricao : "Em breve."}</p>
+      </div>
+      {p.disponivel ? p.children : null}
+    </div>
+  );
+}

@@ -76,8 +76,30 @@ const peloTelegram = Boolean(telegram && cfg.TELEGRAM_CHAT_ID);
  * que ele mesmo anota ali. No WhatsApp o id fica guardado para o webhook não tratar
  * a própria resposta como comando.
  */
+/**
+ * KoreOS Teo: entrega à central de avisos do produto. Devolve se algum canal que toca
+ * recebeu; se não (nenhum ligado, ou a central fora), o aviso segue pelo caminho de sempre.
+ */
+async function pelaCentral(texto: string, png?: Buffer): Promise<boolean> {
+  if (!cfg.TEO_AVISOS_URL || peloTelegram) return false;
+  try {
+    const r = await fetch(cfg.TEO_AVISOS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.MCP_TOKEN}` },
+      body: JSON.stringify({ texto, png: png?.toString("base64") }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!r.ok) return false;
+    return ((await r.json()) as { canais?: string[] }).canais?.length ? true : false;
+  } catch {
+    return false;
+  }
+}
+
 async function avisar(texto: string, refs = ""): Promise<void> {
-  if (peloTelegram) {
+  if (await pelaCentral(texto)) {
+    // Chegou por um canal que toca: o chat consigo mesmo não repete.
+  } else if (peloTelegram) {
     await telegram!.enviarTexto(texto);
   } else {
     const id = await evolution.enviarTexto(donoJid, `🤖 ${texto}`);
@@ -117,6 +139,8 @@ async function enviarResumo(): Promise<void> {
         .join("\n\n");
       if (peloTelegram) {
         await telegram!.enviarFoto(png, legenda.replace(/^🤖 /, ""));
+      } else if (await pelaCentral(legenda.replace(/^🤖 /, ""), png)) {
+        // Foi pela central (no Telegram com a imagem; nos outros canais, o texto).
       } else {
         const url = `${urlInterna(cfg)}/midia/${guardarImagem(png)}.png`;
         const id = await evolution.enviarImagem(donoJid, url, legenda.slice(0, 1000));
@@ -322,6 +346,21 @@ const app = criarServidor({
           if (motivo) throw new Error(motivo);
           const mimetype = mimePeloNome(nome);
           return { id: await repo.criarAnexo(db, { nome, mimetype, dados }), nome, mimetype };
+        },
+      }
+    : undefined,
+  // Comandos que a pessoa manda pelo Telegram do Teo ou pelo WhatsApp de avisos: o produto
+  // repassa para cá, e valem como se ela tivesse escrito no chat consigo mesmo.
+  controle: cfg.MCP_TOKEN
+    ? {
+        token: cfg.MCP_TOKEN,
+        aoTexto: (texto) => comando(texto),
+        aoAudio: async (audio) => {
+          if (!cfg.OPENAI_API_KEY && !cfg.TRANSCRICAO_URL) return avisar("Para comandos por áudio, a transcrição precisa estar ligada.");
+          const texto = await transcrever(audio, opcoesTranscricao).catch(() => "");
+          if (!texto) return avisar("Não entendi o áudio. Pode mandar de novo ou escrever?");
+          await avisar(`🎙️ "${texto}"`);
+          await comando(texto);
         },
       }
     : undefined,

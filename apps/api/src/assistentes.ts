@@ -263,6 +263,7 @@ const PROTEGIDAS = new Set([
   "MCP_TOKEN",
   "PAINEL_TOKEN",
   "TEO_LINK_BASE",
+  "TEO_AVISOS_URL",
   "TEO_PRODUTO",
   "TEO_CONECTADO_EM",
   "BETTER_AUTH_SECRET",
@@ -315,6 +316,9 @@ export function ambienteDoAssistente(
     // Painel de 4 abas do assistente, entregue pelo produto com o login da pessoa.
     PAINEL_TOKEN: tokenPainelDe(o.cofre, a.id),
     TEO_PRODUTO: "1",
+    // Avisos vão para a central do produto (Telegram do Teo, notificação do site, WhatsApp do
+    // KoreOS), no mesmo container; sem canal ligado, o assistente usa o chat consigo mesmo.
+    TEO_AVISOS_URL: `http://127.0.0.1:${base.PORT || 3100}/interno/avisos/${a.id}`,
     // Links de arquivo que abrem no celular: o produto repassa /t/<id>/* a este processo.
     ...(base.URL_PUBLICA ? { TEO_LINK_BASE: `${base.URL_PUBLICA.replace(/\/+$/, "")}/t/${a.id}` } : {}),
     ...(o.apps?.google && google
