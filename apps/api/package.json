@@ -4,7 +4,7 @@
   "description": "API do assistente: webhook da Evolution, MCP, filas e o agente",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json && cp -r src/migrations dist/",
+    "build": "tsc -p tsconfig.json && cp -r src/migrations src/migrations-produto dist/",
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",

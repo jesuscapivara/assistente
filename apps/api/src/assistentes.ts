@@ -1,0 +1,278 @@
+/**
+ * KoreOS Teo (F2): um assistente por pessoa, cada um num processo próprio.
+ *
+ * O assistente de sempre (`index.ts`, ~7.800 linhas pensadas para um dono só) roda sem
+ * mudança dentro de cada processo, com o ambiente daquela pessoa: o número dela, a
+ * instância dela na Evolution GO e um schema e um usuário do Postgres próprios (a_<id>).
+ * O usuário do Postgres só enxerga o próprio schema: nem um erro de consulta lê o dado de
+ * outra pessoa. O produto (`produto.ts`) guarda a tabela `assistentes`, sobe e vigia os
+ * processos e faz o pareamento do WhatsApp.
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import type { Cofre } from "./cofre.js";
+import type { Db } from "./db.js";
+
+export type Estado = "novo" | "pareando" | "conectado" | "parado";
+
+export interface Assistente {
+  id: string;
+  user_id: string;
+  nome: string;
+  numero: string | null;
+  esquema: string;
+  senha_db: string;
+  token_instancia: string;
+  webhook_token: string;
+  instancia: string;
+  porta: number;
+  estado: Estado;
+}
+
+/** Só dígitos, com DDI. Número brasileiro sem o 55 ganha o 55. Inválido: null. */
+export function normalizarNumero(entrada: unknown): string | null {
+  const d = String(entrada ?? "").replace(/\D/g, "");
+  const n = d.length === 10 || d.length === 11 ? `55${d}` : d;
+  return /^\d{12,15}$/.test(n) ? n : null;
+}
+
+const ESQUEMA_OK = /^a_[0-9a-f]{12}$/;
+
+/**
+ * Cria o usuário e o schema do assistente no Postgres. O usuário é dono só do schema dele
+ * e não tem acesso ao public (onde ficam o login e a tabela de assistentes).
+ */
+export async function prepararBanco(db: Db, esquema: string, senha: string): Promise<void> {
+  if (!ESQUEMA_OK.test(esquema)) throw new Error("nome de schema inválido");
+  const existe = await db.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [esquema]);
+  const senhaSql = `'${senha.replace(/'/g, "''")}'`;
+  if (!existe.rowCount) await db.query(`CREATE ROLE ${esquema} LOGIN PASSWORD ${senhaSql}`);
+  else await db.query(`ALTER ROLE ${esquema} LOGIN PASSWORD ${senhaSql}`);
+  await db.query(`CREATE SCHEMA IF NOT EXISTS ${esquema} AUTHORIZATION ${esquema}`);
+  // O schema public fica fechado para os assistentes (o PUBLIC ainda tem USAGE por padrão).
+  await db.query("REVOKE ALL ON SCHEMA public FROM PUBLIC");
+  await db.query(`ALTER ROLE ${esquema} SET search_path = ${esquema}`);
+}
+
+/** URL do banco para o processo do assistente: o usuário dele, com a senha dele. */
+export function urlDoAssistente(urlDoProduto: string, esquema: string, senha: string): string {
+  const u = new URL(urlDoProduto);
+  u.username = esquema;
+  u.password = senha;
+  return u.toString();
+}
+
+// ─── Evolution GO (chave global para criar; token da instância para o resto) ────────
+
+export interface EvolutionAdmin {
+  criarInstancia(nome: string, token: string): Promise<void>;
+  conectar(token: string, webhookUrl: string): Promise<void>;
+  parear(token: string, numero: string): Promise<string>;
+  status(token: string): Promise<{ conectado: boolean; logado: boolean }>;
+  sair(token: string): Promise<void>;
+}
+
+/** Mensagens, histórico do pareamento e estado da sessão: o que o assistente usa. */
+const EVENTOS = ["MESSAGE", "HISTORY_SYNC", "CONNECTION"];
+
+export function criarEvolutionAdmin(base: string, chaveGlobal: string, fetchImpl: typeof fetch = fetch): EvolutionAdmin {
+  const raiz = base.replace(/\/+$/, "");
+  async function chamar(metodo: "GET" | "POST" | "DELETE", caminho: string, chave: string, corpo?: unknown) {
+    const r = await fetchImpl(`${raiz}${caminho}`, {
+      method: metodo,
+      headers: { apikey: chave, "Content-Type": "application/json", Accept: "application/json" },
+      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const texto = await r.text();
+    if (!r.ok) throw new Error(`Evolution ${metodo} ${caminho}: ${r.status} ${texto.slice(0, 200)}`);
+    return texto ? (JSON.parse(texto) as Record<string, unknown>) : {};
+  }
+  const dados = (r: Record<string, unknown>) => ((r.data ?? r) as Record<string, unknown>) ?? {};
+  return {
+    async criarInstancia(nome, token) {
+      const todas = dados(await chamar("GET", "/instance/all", chaveGlobal));
+      const lista = Array.isArray(todas) ? (todas as Array<{ name?: string }>) : [];
+      if (!lista.some((i) => i?.name === nome)) await chamar("POST", "/instance/create", chaveGlobal, { name: nome, token });
+    },
+    async conectar(token, webhookUrl) {
+      await chamar("POST", "/instance/connect", token, { webhookUrl, subscribe: EVENTOS, immediate: true });
+    },
+    async parear(token, numero) {
+      const r = dados(await chamar("POST", "/instance/pair", token, { phone: numero, subscribe: EVENTOS }));
+      const codigo = String(r.PairingCode ?? r.pairingCode ?? r.code ?? "");
+      if (!codigo) throw new Error("a Evolution não devolveu o código de pareamento");
+      return codigo;
+    },
+    async status(token) {
+      const d = dados(await chamar("GET", "/instance/status", token));
+      return { conectado: Boolean(d.Connected ?? d.connected), logado: Boolean(d.LoggedIn ?? d.loggedIn) };
+    },
+    async sair(token) {
+      await chamar("DELETE", "/instance/logout", token).catch(() => chamar("POST", "/instance/logout", token));
+    },
+  };
+}
+
+// ─── Registro ──────────────────────────────────────────────────────────────────
+
+export async function assistenteDoUsuario(db: Db, userId: string): Promise<Assistente | null> {
+  const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1", [userId]);
+  return r.rows[0] ?? null;
+}
+
+/** Cria o registro (e o banco) do assistente de quem ainda não tem um. */
+export async function criarAssistente(db: Db, cofre: Cofre, userId: string, nome: string): Promise<Assistente> {
+  const ja = await assistenteDoUsuario(db, userId);
+  if (ja) return ja;
+  const id = randomBytes(6).toString("hex");
+  const esquema = `a_${id}`;
+  const senha = randomBytes(24).toString("hex");
+  await prepararBanco(db, esquema, senha);
+  const r = await db.query<Assistente>(
+    `INSERT INTO assistentes (id, user_id, nome, esquema, senha_db, token_instancia, webhook_token, instancia, porta)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT COALESCE(MAX(porta), 3100) + 1 FROM assistentes))
+     ON CONFLICT (user_id) DO NOTHING
+     RETURNING *`,
+    [
+      id,
+      userId,
+      nome,
+      esquema,
+      cofre.cifrar(senha),
+      cofre.cifrar(randomBytes(24).toString("hex")),
+      cofre.cifrar(randomBytes(24).toString("hex")),
+      `teo-${id}`,
+    ],
+  );
+  return r.rows[0] ?? (await assistenteDoUsuario(db, userId))!;
+}
+
+export async function mudarEstado(db: Db, id: string, estado: Estado, numero?: string): Promise<void> {
+  await db.query("UPDATE assistentes SET estado = $2, numero = COALESCE($3, numero), atualizado_em = now() WHERE id = $1", [
+    id,
+    estado,
+    numero ?? null,
+  ]);
+}
+
+// ─── Supervisor ────────────────────────────────────────────────────────────────
+
+/**
+ * Variáveis da plataforma que o assistente recebe. Nada do login nem do produto (segredo
+ * do Better Auth, chave do Resend, chave global da Evolution) passa para os processos.
+ */
+const HERDADAS = [
+  "PATH",
+  "NODE_ENV",
+  "TZ",
+  "LOG_LEVEL",
+  "ANTHROPIC_API_KEY",
+  "MODELO",
+  "MODELO_EXTRACAO",
+  "MODELO_LEVE",
+  "OPENAI_API_KEY",
+  "FUSO",
+  "RESUMO_HORA",
+  "RESUMO_IMAGEM",
+  "AUTONOMIA_PADRAO",
+  "JANELA_VETO_MIN",
+  "EXPEDIENTE",
+  "RETENCAO_DIAS",
+];
+
+export interface OpcoesSupervisor {
+  db: Db;
+  cofre: Cofre;
+  urlDoBanco: string;
+  evolutionUrl: string;
+  /** Nome pelo qual a Evolution alcança este container (o serviço `api` no compose). */
+  hostInterno: string;
+  log: { info(o: object, m: string): void; warn(o: object, m: string): void; error(o: object, m: string): void };
+  /** Para os testes: o que rodar no lugar de `node dist/index.js`. */
+  comando?: string[];
+}
+
+export function webhookDe(a: Pick<Assistente, "porta">, host: string, token: string): string {
+  return `http://${host}:${a.porta}/webhook/${token}`;
+}
+
+export function ambienteDoAssistente(a: Assistente, o: Pick<OpcoesSupervisor, "cofre" | "urlDoBanco" | "evolutionUrl" | "hostInterno">, base = process.env) {
+  const env: Record<string, string> = {};
+  for (const k of HERDADAS) if (base[k]) env[k] = base[k]!;
+  const webhook = o.cofre.decifrar(a.webhook_token);
+  return {
+    ...env,
+    PORT: String(a.porta),
+    DATABASE_URL: urlDoAssistente(o.urlDoBanco, a.esquema, o.cofre.decifrar(a.senha_db)),
+    // Reforço do ALTER ROLE ... SET search_path: o processo só enxerga o schema dele.
+    PGOPTIONS: `-c search_path=${a.esquema}`,
+    EVOLUTION_API_URL: o.evolutionUrl,
+    EVOLUTION_INSTANCE_TOKEN: o.cofre.decifrar(a.token_instancia),
+    WEBHOOK_TOKEN: webhook,
+    WEBHOOK_URL_PUBLICA: webhookDe(a, o.hostInterno, webhook),
+    URL_INTERNA: `http://${o.hostInterno}:${a.porta}`,
+    DONO_NUMERO: a.numero ?? "",
+    DONO_NOME: a.nome.split(/\s+/)[0] || a.nome,
+  };
+}
+
+export function criarSupervisor(o: OpcoesSupervisor) {
+  const processos = new Map<string, { filho: ChildProcess; parar: boolean; tentativas: number }>();
+  const entrada = fileURLToPath(new URL("./index.js", import.meta.url));
+
+  function iniciar(a: Assistente) {
+    if (!a.numero) return;
+    const atual = processos.get(a.id);
+    if (atual && !atual.parar) return;
+    const [cmd, ...args] = o.comando ?? [process.execPath, entrada];
+    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o), stdio: ["ignore", "pipe", "pipe"] });
+    const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0 };
+    processos.set(a.id, reg);
+    // O log do assistente sai no log do produto, marcado com o id (nunca o número).
+    for (const fluxo of [filho.stdout, filho.stderr]) {
+      fluxo?.on("data", (b: Buffer) => process.stdout.write(b.toString().replace(/^(?=.)/gm, `[${a.id}] `)));
+    }
+    filho.on("exit", (codigo) => {
+      if (reg.parar) return;
+      // Caiu: volta sozinho, esperando mais a cada queda seguida (até 5 min).
+      reg.tentativas += 1;
+      const espera = Math.min(5 * 60_000, 2_000 * 2 ** Math.min(reg.tentativas, 8));
+      o.log.warn({ assistente: a.id, codigo, espera }, "assistente caiu; reinicio agendado");
+      setTimeout(async () => {
+        const fresco = await o.db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [a.id]).then((r) => r.rows[0]);
+        if (fresco && (fresco.estado === "pareando" || fresco.estado === "conectado")) {
+          processos.delete(a.id);
+          iniciar(fresco);
+        }
+      }, espera).unref();
+    });
+    filho.on("spawn", () => o.log.info({ assistente: a.id, porta: a.porta }, "assistente iniciado"));
+  }
+
+  function parar(id: string) {
+    const reg = processos.get(id);
+    if (!reg) return;
+    reg.parar = true;
+    reg.filho.kill("SIGTERM");
+    processos.delete(id);
+  }
+
+  return {
+    iniciar,
+    parar,
+    /** Na subida do produto: todo assistente pareando ou conectado volta a rodar. */
+    async iniciarTodos() {
+      const r = await o.db.query<Assistente>("SELECT * FROM assistentes WHERE estado IN ('pareando', 'conectado')");
+      for (const a of r.rows) iniciar(a);
+      return r.rowCount ?? 0;
+    },
+    pararTodos() {
+      for (const id of [...processos.keys()]) parar(id);
+    },
+    rodando: (id: string) => processos.has(id),
+  };
+}
+
+export type Supervisor = ReturnType<typeof criarSupervisor>;

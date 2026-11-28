@@ -9,22 +9,25 @@ export function abrirDb(url: string): Db {
   return new pg.Pool({ connectionString: url, max: 5 });
 }
 
-const pastaMigracoes = path.join(path.dirname(fileURLToPath(import.meta.url)), "migrations");
+const aqui = path.dirname(fileURLToPath(import.meta.url));
+const pastaMigracoes = path.join(aqui, "migrations");
+/** Migrations do produto (login, tabela de assistentes): só no schema public, pelo produto.ts. */
+export const pastaMigracoesProduto = path.join(aqui, "migrations-produto");
 
 /**
  * Aplica os `.sql` de `migrations/` em ordem, uma vez cada. Sem ferramenta de
  * migração: são poucos arquivos e todos idempotentes.
  */
-export async function migrar(db: Db): Promise<string[]> {
+export async function migrar(db: Db, pasta = pastaMigracoes): Promise<string[]> {
   await db.query(
     "CREATE TABLE IF NOT EXISTS migracoes (nome TEXT PRIMARY KEY, aplicada_em TIMESTAMPTZ NOT NULL DEFAULT now())",
   );
   const feitas = new Set((await db.query<{ nome: string }>("SELECT nome FROM migracoes")).rows.map((r) => r.nome));
-  const arquivos = (await readdir(pastaMigracoes)).filter((f) => f.endsWith(".sql")).sort();
+  const arquivos = (await readdir(pasta)).filter((f) => f.endsWith(".sql")).sort();
   const aplicadas: string[] = [];
   for (const nome of arquivos) {
     if (feitas.has(nome)) continue;
-    const sql = await readFile(path.join(pastaMigracoes, nome), "utf8");
+    const sql = await readFile(path.join(pasta, nome), "utf8");
     const c = await db.connect();
     try {
       await c.query("BEGIN");

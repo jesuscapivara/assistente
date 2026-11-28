@@ -15,7 +15,10 @@ const config: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
   async rewrites() {
-    return [{ source: "/api/auth/:caminho*", destination: `${API_INTERNA}/api/auth/:caminho*` }];
+    return [
+      { source: "/api/auth/:caminho*", destination: `${API_INTERNA}/api/auth/:caminho*` },
+      { source: "/api/teo/:caminho*", destination: `${API_INTERNA}/api/teo/:caminho*` },
+    ];
   },
 };
 

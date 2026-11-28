@@ -7,7 +7,7 @@
  * O e-mail de senha não sai: o link aparece no terminal. Recusa rodar em produção, onde
  * mostrar o link seria entregar a conta a quem lê o log.
  */
-import { abrirDb, migrar } from "../src/db.js";
+import { abrirDb, migrar, pastaMigracoesProduto } from "../src/db.js";
 import { criarAuth } from "../src/auth.js";
 import { criarServidor } from "../src/server.js";
 
@@ -15,7 +15,7 @@ if (process.env.NODE_ENV === "production") throw new Error("login-local.ts é s�
 
 const urlPublica = process.env.URL_PUBLICA ?? "http://localhost:3200";
 const db = abrirDb(process.env.DATABASE_URL!);
-await migrar(db);
+await migrar(db, pastaMigracoesProduto);
 const auth = criarAuth({
   db,
   segredo: process.env.BETTER_AUTH_SECRET ?? "segredo-so-de-desenvolvimento-com-32+",

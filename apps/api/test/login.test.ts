@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cadastroPermitido, conferirSenha, criarAuth, mascararEmail, type Email } from "../src/auth.js";
-import { abrirDb, migrar, type Db } from "../src/db.js";
+import { abrirDb, migrar, pastaMigracoesProduto, type Db } from "../src/db.js";
 import { criarServidor, ocultarToken } from "../src/server.js";
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE;
@@ -49,7 +49,7 @@ describe.skipIf(!URL_TESTE)("login com banco", () => {
   beforeAll(async () => {
     db = abrirDb(URL_TESTE!);
     await db.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
-    await migrar(db);
+    await migrar(db, pastaMigracoesProduto);
     const auth = criarAuth({
       db,
       segredo: "s3gr3do-de-teste-com-32-caracteres-ou-mais",
