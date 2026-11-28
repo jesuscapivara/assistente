@@ -29,11 +29,11 @@ export async function lerSessao(): Promise<Sessao | null> {
   return (await r.json().catch(() => null)) as Sessao | null;
 }
 
-/** Situação do assistente da pessoa logada (estado do WhatsApp). */
-export async function lerAssistente(): Promise<{ estado: "nenhum" | "novo" | "pareando" | "conectado" | "parado"; numero?: string | null; whatsappPronto: boolean; painel?: string | null; google?: { ligado: boolean; email: string | null } | null } | null> {
+/** GET numa rota /api/teo/* da API, com os cookies do Teo. Null se falhar. */
+export async function lerApi<T>(caminho: string): Promise<T | null> {
   const doTeo = await cookiesDoTeo();
   if (!doTeo) return null;
-  const r = await fetch(`${API_INTERNA}/api/teo/assistente`, { headers: { cookie: doTeo }, cache: "no-store" }).catch(() => null);
+  const r = await fetch(`${API_INTERNA}${caminho}`, { headers: { cookie: doTeo }, cache: "no-store" }).catch(() => null);
   if (!r?.ok) return null;
-  return r.json().catch(() => null);
+  return (await r.json().catch(() => null)) as T | null;
 }

@@ -75,6 +75,8 @@ export interface EvolutionAdmin {
   conectar(token: string, webhookUrl: string): Promise<void>;
   parear(token: string, numero: string): Promise<string>;
   status(token: string): Promise<{ conectado: boolean; logado: boolean }>;
+  /** QR code de pareamento como data URI (PNG). Muda a cada ~20 s. */
+  qr(token: string): Promise<string>;
   sair(token: string): Promise<void>;
 }
 
@@ -113,6 +115,12 @@ export function criarEvolutionAdmin(base: string, chaveGlobal: string, fetchImpl
     async status(token) {
       const d = dados(await chamar("GET", "/instance/status", token));
       return { conectado: Boolean(d.Connected ?? d.connected), logado: Boolean(d.LoggedIn ?? d.loggedIn) };
+    },
+    async qr(token) {
+      const d = dados(await chamar("GET", "/instance/qr", token));
+      const qr = String(d.qrcode ?? d.Qrcode ?? d.QRCode ?? "");
+      if (!qr.startsWith("data:image/")) throw new Error("a Evolution não devolveu o QR code");
+      return qr;
     },
     async sair(token) {
       await chamar("DELETE", "/instance/logout", token).catch(() => chamar("POST", "/instance/logout", token));
@@ -193,9 +201,27 @@ const HERDADAS = [
   "ENVIO_LIMITE_HORA",
 ];
 
-export interface OpcoesSupervisor {
-  /** O app OAuth do Google da plataforma: com o refresh token da pessoa, liga agenda e Gmail. */
+/** Uma conexão da pessoa com outro serviço (tabela `conexoes`). */
+export interface Conexao {
+  provedor: "google" | "microsoft";
+  refresh: string;
+  conta: string | null;
+  escopos: string[];
+}
+
+/** Os apps OAuth da plataforma, que junto com o refresh token da pessoa ligam o serviço. */
+export interface AppsOAuth {
   google?: { clientId: string; clientSecret: string };
+  microsoft?: { clientId: string; clientSecret: string; tenant: string };
+}
+
+export async function conexoesDe(db: Db, assistenteId: string): Promise<Conexao[]> {
+  const r = await db.query<Conexao>("SELECT provedor, refresh, conta, escopos FROM conexoes WHERE assistente_id = $1", [assistenteId]);
+  return r.rows;
+}
+
+export interface OpcoesSupervisor {
+  apps?: AppsOAuth;
   db: Db;
   cofre: Cofre;
   urlDoBanco: string;
@@ -254,9 +280,12 @@ export function webhookDe(a: Pick<Assistente, "porta">, host: string, token: str
 
 export function ambienteDoAssistente(
   a: Assistente,
-  o: Pick<OpcoesSupervisor, "cofre" | "urlDoBanco" | "evolutionUrl" | "hostInterno" | "google">,
+  o: Pick<OpcoesSupervisor, "cofre" | "urlDoBanco" | "evolutionUrl" | "hostInterno" | "apps">,
   base = process.env,
+  conexoes: Conexao[] = [],
 ): Record<string, string> {
+  const google = conexoes.find((c) => c.provedor === "google");
+  const microsoft = conexoes.find((c) => c.provedor === "microsoft");
   const env: Record<string, string> = {};
   for (const k of HERDADAS) if (base[k]) env[k] = base[k]!;
   const webhook = o.cofre.decifrar(a.webhook_token);
@@ -283,8 +312,22 @@ export function ambienteDoAssistente(
     // Painel de 4 abas do assistente, entregue pelo produto com o login da pessoa.
     PAINEL_TOKEN: tokenPainelDe(o.cofre, a.id),
     TEO_PRODUTO: "1",
-    ...(o.google && a.google_refresh
-      ? { GOOGLE_CLIENT_ID: o.google.clientId, GOOGLE_CLIENT_SECRET: o.google.clientSecret, GOOGLE_REFRESH_TOKEN: o.cofre.decifrar(a.google_refresh) }
+    ...(o.apps?.google && google
+      ? {
+          GOOGLE_CLIENT_ID: o.apps.google.clientId,
+          GOOGLE_CLIENT_SECRET: o.apps.google.clientSecret,
+          GOOGLE_REFRESH_TOKEN: o.cofre.decifrar(google.refresh),
+          GOOGLE_ESCOPOS: google.escopos.join(" "),
+        }
+      : {}),
+    ...(o.apps?.microsoft && microsoft
+      ? {
+          MICROSOFT_CLIENT_ID: o.apps.microsoft.clientId,
+          MICROSOFT_CLIENT_SECRET: o.apps.microsoft.clientSecret,
+          MICROSOFT_TENANT_ID: o.apps.microsoft.tenant,
+          MICROSOFT_REFRESH_TOKEN: o.cofre.decifrar(microsoft.refresh),
+          MICROSOFT_ESCOPOS: microsoft.escopos.join(" "),
+        }
       : {}),
   };
 }
@@ -293,12 +336,22 @@ export function criarSupervisor(o: OpcoesSupervisor) {
   const processos = new Map<string, { filho: ChildProcess; parar: boolean; tentativas: number }>();
   const entrada = fileURLToPath(new URL("./index.js", import.meta.url));
 
-  function iniciar(a: Assistente) {
+  const iniciando = new Set<string>();
+
+  async function iniciar(a: Assistente): Promise<void> {
     if (!a.numero) return;
     const atual = processos.get(a.id);
-    if (atual && !atual.parar) return;
+    if ((atual && !atual.parar) || iniciando.has(a.id)) return;
+    iniciando.add(a.id);
+    let conexoes: Conexao[];
+    try {
+      conexoes = await conexoesDe(o.db, a.id);
+    } finally {
+      iniciando.delete(a.id);
+    }
+    if (processos.has(a.id)) return;
     const [cmd, ...args] = o.comando ?? [process.execPath, entrada];
-    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o), stdio: ["ignore", "pipe", "pipe"] });
+    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes), stdio: ["ignore", "pipe", "pipe"] });
     const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0 };
     processos.set(a.id, reg);
     // O log do assistente sai no log do produto, marcado com o id (nunca o número).
@@ -315,7 +368,7 @@ export function criarSupervisor(o: OpcoesSupervisor) {
         const fresco = await o.db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [a.id]).then((r) => r.rows[0]);
         if (fresco && (fresco.estado === "pareando" || fresco.estado === "conectado")) {
           processos.delete(a.id);
-          iniciar(fresco);
+          void iniciar(fresco);
         }
       }, espera).unref();
     });
@@ -336,7 +389,7 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     /** Na subida do produto: todo assistente pareando ou conectado volta a rodar. */
     async iniciarTodos() {
       const r = await o.db.query<Assistente>("SELECT * FROM assistentes WHERE estado IN ('pareando', 'conectado')");
-      for (const a of r.rows) iniciar(a);
+      for (const a of r.rows) await iniciar(a);
       return r.rowCount ?? 0;
     },
     pararTodos() {

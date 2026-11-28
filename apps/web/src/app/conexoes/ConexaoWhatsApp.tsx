@@ -1,0 +1,195 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
+import { Aviso } from "@/componentes/TelaDeAcesso";
+import type { SituacaoWhatsApp } from "@/lib/tipos";
+
+/** 12345678 → 1234-5678, como o WhatsApp mostra. */
+function formatarCodigo(c: string) {
+  const s = c.replace(/[^0-9A-Z]/gi, "").toUpperCase();
+  return s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4)}` : c;
+}
+
+async function postar(caminho: string, corpo: unknown = {}) {
+  const r = await fetch(caminho, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).catch(() => null);
+  const j = (await r?.json().catch(() => null)) as (SituacaoWhatsApp & { erro?: string }) | null;
+  return { ok: Boolean(r?.ok && j), j };
+}
+
+export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
+  const [s, setS] = useState<SituacaoWhatsApp>(inicial);
+  const [modo, setModo] = useState<"codigo" | "qr">("codigo");
+  const [numero, setNumero] = useState(inicial.numero ? inicial.numero.replace(/^55/, "") : "");
+  const [codigo, setCodigo] = useState("");
+  const [qr, setQr] = useState("");
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [confirmarSaida, setConfirmarSaida] = useState(false);
+
+  // Pareando: confere a cada 4 s se o celular confirmou; no QR, troca a imagem a cada 20 s.
+  useEffect(() => {
+    if (s.estado !== "pareando") return;
+    const status = setInterval(async () => {
+      const r = await fetch("/api/teo/assistente", { cache: "no-store" }).catch(() => null);
+      if (r?.ok) {
+        const n = (await r.json()) as SituacaoWhatsApp;
+        if (n.estado !== "pareando") setS(n);
+      }
+    }, 4000);
+    const renovar =
+      modo === "qr" && qr
+        ? setInterval(async () => {
+            const { ok, j } = await postar("/api/teo/assistente/qr", { numero });
+            if (ok && j?.qr) setQr(j.qr);
+          }, 20000)
+        : null;
+    return () => {
+      clearInterval(status);
+      if (renovar) clearInterval(renovar);
+    };
+  }, [s.estado, modo, qr, numero]);
+
+  async function parear(e: React.FormEvent) {
+    e.preventDefault();
+    setErro("");
+    setEnviando(true);
+    const { ok, j } = await postar(modo === "qr" ? "/api/teo/assistente/qr" : "/api/teo/assistente/conectar", { numero });
+    setEnviando(false);
+    if (!ok || !j) return setErro(j?.erro ?? "Não deu certo agora. Tente de novo em instantes.");
+    setCodigo(j.codigo ?? "");
+    setQr(j.qr ?? "");
+    setS(j);
+  }
+
+  async function desconectar() {
+    setEnviando(true);
+    const { ok, j } = await postar("/api/teo/assistente/desconectar");
+    setEnviando(false);
+    setConfirmarSaida(false);
+    if (ok && j) setS(j);
+  }
+
+  if (s.estado === "conectado") {
+    return (
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>WhatsApp conectado</CardTitle>
+            <CardSubtitle>
+              Número terminado em {s.numero?.slice(-4)}. Os avisos chegam no chat com você mesmo.
+            </CardSubtitle>
+          </div>
+          <Badge>Ligado</Badge>
+        </CardHeader>
+        <CardBody>
+          {confirmarSaida ? (
+            <div className="flex flex-col gap-3">
+              <p className="text-sm text-[var(--color-text-primary)]">
+                O Teo para de ler e responder. A memória fica guardada: conectando o mesmo número de novo, ele continua de onde parou.
+              </p>
+              <div className="flex gap-2">
+                <Button variant="danger" size="sm" loading={enviando} onClick={desconectar}>
+                  Desconectar
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setConfirmarSaida(false)}>
+                  Cancelar
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button variant="secondary" size="sm" onClick={() => setConfirmarSaida(true)}>
+              Desconectar o WhatsApp
+            </Button>
+          )}
+        </CardBody>
+      </Card>
+    );
+  }
+
+  if (s.estado === "pareando" && (codigo || qr)) {
+    return (
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>{qr ? "Leia o QR code no celular" : "Digite o código no celular"}</CardTitle>
+            <CardSubtitle>
+              {qr
+                ? "No WhatsApp: Configurações › Aparelhos conectados › Conectar aparelho, e aponte a câmera."
+                : "No WhatsApp: Configurações › Aparelhos conectados › Conectar aparelho › Conectar com número de telefone."}
+            </CardSubtitle>
+          </div>
+          <Badge>Esperando</Badge>
+        </CardHeader>
+        <CardBody>
+          {qr ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={qr} alt="QR code para conectar o WhatsApp" className="mx-auto h-64 w-64 rounded-lg bg-white p-2" />
+          ) : (
+            <p className="text-center font-[family-name:var(--font-data)] text-3xl tracking-[.2em] text-[var(--color-text-primary)]">{formatarCodigo(codigo)}</p>
+          )}
+          <p className="mt-3 text-center text-sm text-[var(--color-text-secondary)]">Esta tela atualiza sozinha quando o celular confirmar.</p>
+          <div className="mt-3 flex justify-center">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setCodigo("");
+                setQr("");
+              }}
+            >
+              Voltar
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>{s.estado === "parado" ? "WhatsApp desconectado" : "Conectar o seu WhatsApp"}</CardTitle>
+          <CardSubtitle>O Teo entra como mais um aparelho conectado, como o WhatsApp Web.</CardSubtitle>
+        </div>
+        {s.estado === "parado" ? <Badge>Desligado</Badge> : null}
+      </CardHeader>
+      <CardBody>
+        {!s.whatsappPronto ? (
+          <Aviso tipo="erro">A conexão com o WhatsApp ainda não está ligada no servidor. Volte em instantes.</Aviso>
+        ) : (
+          <form onSubmit={parear} className="flex flex-col gap-3" noValidate>
+            <div className="flex gap-1 rounded-lg bg-[var(--color-surface-hover)] p-1 text-sm">
+              {(["codigo", "qr"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setModo(m)}
+                  className={`flex-1 rounded-md px-3 py-1.5 ${modo === m ? "bg-[var(--color-surface)] font-medium text-[var(--color-text-primary)] shadow-sm" : "text-[var(--color-text-secondary)]"}`}
+                >
+                  {m === "codigo" ? "Código no celular" : "QR code"}
+                </button>
+              ))}
+            </div>
+            <Input
+              label="Seu número de WhatsApp"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="(51) 99999-0000"
+              value={numero}
+              onChange={(e) => setNumero(e.target.value)}
+              helperText="É por ele que o Teo reconhece as mensagens que você manda para você mesmo."
+              fullWidth
+            />
+            {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
+            <Button type="submit" loading={enviando} disabled={!numero}>
+              {modo === "qr" ? "Mostrar o QR code" : "Gerar o código"}
+            </Button>
+          </form>
+        )}
+      </CardBody>
+    </Card>
+  );
+}

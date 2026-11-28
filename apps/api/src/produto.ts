@@ -44,6 +44,10 @@ const cfg = z
     // App OAuth do Google da plataforma (agenda e Gmail de cada pessoa). Sem ele, o card some.
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
+    // App da Microsoft (o mesmo do KoreOS): Outlook, Contatos, OneDrive e To Do.
+    MICROSOFT_CLIENT_ID: z.string().optional(),
+    MICROSOFT_CLIENT_SECRET: z.string().optional(),
+    MICROSOFT_TENANT_ID: z.string().default("common"),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== "")));
 
@@ -75,7 +79,13 @@ const supervisor = criarSupervisor({
   urlDoBanco: cfg.DATABASE_URL,
   evolutionUrl: cfg.EVOLUTION_API_URL,
   hostInterno: cfg.HOST_INTERNO,
-  google: cfg.GOOGLE_CLIENT_ID && cfg.GOOGLE_CLIENT_SECRET ? { clientId: cfg.GOOGLE_CLIENT_ID, clientSecret: cfg.GOOGLE_CLIENT_SECRET } : undefined,
+  apps: {
+    google: cfg.GOOGLE_CLIENT_ID && cfg.GOOGLE_CLIENT_SECRET ? { clientId: cfg.GOOGLE_CLIENT_ID, clientSecret: cfg.GOOGLE_CLIENT_SECRET } : undefined,
+    microsoft:
+      cfg.MICROSOFT_CLIENT_ID && cfg.MICROSOFT_CLIENT_SECRET
+        ? { clientId: cfg.MICROSOFT_CLIENT_ID, clientSecret: cfg.MICROSOFT_CLIENT_SECRET, tenant: cfg.MICROSOFT_TENANT_ID }
+        : undefined,
+  },
   log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m), error: (o, m) => app.log.error(o, m) },
 });
 
@@ -94,8 +104,7 @@ function origemConfere(req: { headers: Record<string, unknown> }): boolean {
 function publico(a: Assistente | null, extra: Record<string, unknown> = {}) {
   if (!a) return { estado: "nenhum", whatsappPronto: Boolean(evolution), ...extra };
   const painel = a.estado === "novo" ? null : `/painel/${tokenPainelDe(cofre, a.id)}`;
-  const google = cfg.GOOGLE_CLIENT_ID ? { ligado: Boolean(a.google_refresh), email: a.google_email ?? null } : null;
-  return { estado: a.estado, numero: a.numero, whatsappPronto: Boolean(evolution), painel, google, ...extra };
+  return { estado: a.estado, numero: a.numero, whatsappPronto: Boolean(evolution), painel, ...extra };
 }
 
 app.get("/api/teo/assistente", async (req, reply) => {
@@ -132,7 +141,7 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
     await mudarEstado(db, a.id, "pareando", numero);
     // O processo já sobe agora: o histórico chega logo depois do código digitado.
     supervisor.parar(a.id);
-    supervisor.iniciar({ ...a, numero, estado: "pareando" });
+    await supervisor.iniciar({ ...a, numero, estado: "pareando" });
     return { ...publico({ ...a, numero, estado: "pareando" }), codigo };
   } catch (err) {
     req.log.error({ err: String(err).slice(0, 300), assistente: a.id }, "pareamento falhou");
@@ -201,18 +210,79 @@ async function painelDoAssistente(
   return reply.send(Buffer.from(await r.arrayBuffer()));
 }
 
-// ─── Google da pessoa (F4): agenda e Gmail ───────────────────────────────────────
+// ─── Conexões com Google e Microsoft (tela Conexões) ─────────────────────────────
 
-const ESCOPOS_GOOGLE = [
-  "openid",
-  "email",
-  "https://www.googleapis.com/auth/calendar.events",
-  "https://www.googleapis.com/auth/calendar.freebusy",
-  "https://www.googleapis.com/auth/gmail.readonly",
-  "https://www.googleapis.com/auth/gmail.compose",
-];
-const voltaDoGoogle = `${origem}/api/teo/google/volta`;
-const COOKIE_ESTADO = origem.startsWith("https://") ? "__Host-teo.google_estado" : "teo.google_estado";
+interface Provedor {
+  nome: string;
+  autorizar: string;
+  token: string;
+  revogar?: (refresh: string) => Promise<unknown>;
+  clientId: string;
+  clientSecret: string;
+  escopos: string[];
+  extras: Record<string, string>;
+}
+
+/**
+ * Escopos: o que um usuário comum tem de cada suíte. Google: Gmail (ler, organizar,
+ * rascunhos), Agenda, Drive, Docs, Planilhas, Apresentações, Contatos e Tarefas.
+ * Microsoft: Outlook (e-mail e agenda), Contatos, OneDrive e To Do. Enviar e-mail fica
+ * nas travas do assistente (só para endereço que o dono digitou), não no escopo.
+ */
+const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
+  google:
+    cfg.GOOGLE_CLIENT_ID && cfg.GOOGLE_CLIENT_SECRET
+      ? {
+          nome: "Google",
+          autorizar: "https://accounts.google.com/o/oauth2/v2/auth",
+          token: "https://oauth2.googleapis.com/token",
+          revogar: (refresh) => fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refresh)}`, { method: "POST" }),
+          clientId: cfg.GOOGLE_CLIENT_ID,
+          clientSecret: cfg.GOOGLE_CLIENT_SECRET,
+          escopos: [
+            "openid",
+            "email",
+            "https://www.googleapis.com/auth/gmail.modify",
+            "https://www.googleapis.com/auth/gmail.compose",
+            "https://www.googleapis.com/auth/calendar",
+            "https://www.googleapis.com/auth/drive",
+            "https://www.googleapis.com/auth/documents",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/presentations",
+            "https://www.googleapis.com/auth/contacts",
+            "https://www.googleapis.com/auth/tasks",
+          ],
+          // consent: garante o refresh token mesmo para quem já autorizou antes.
+          extras: { access_type: "offline", prompt: "consent", include_granted_scopes: "false" },
+        }
+      : null,
+  microsoft:
+    cfg.MICROSOFT_CLIENT_ID && cfg.MICROSOFT_CLIENT_SECRET
+      ? {
+          nome: "Microsoft",
+          autorizar: `https://login.microsoftonline.com/${cfg.MICROSOFT_TENANT_ID}/oauth2/v2.0/authorize`,
+          token: `https://login.microsoftonline.com/${cfg.MICROSOFT_TENANT_ID}/oauth2/v2.0/token`,
+          clientId: cfg.MICROSOFT_CLIENT_ID,
+          clientSecret: cfg.MICROSOFT_CLIENT_SECRET,
+          escopos: [
+            "openid",
+            "email",
+            "offline_access",
+            "User.Read",
+            "Mail.ReadWrite",
+            "Mail.Send",
+            "Calendars.ReadWrite",
+            "Contacts.ReadWrite",
+            "Files.ReadWrite.All",
+            "Tasks.ReadWrite",
+          ],
+          extras: { prompt: "select_account", response_mode: "query" },
+        }
+      : null,
+};
+
+const COOKIE_ESTADO = origem.startsWith("https://") ? "__Host-teo.oauth_estado" : "teo.oauth_estado";
+const seguro = origem.startsWith("https://") ? "; Secure" : "";
 
 function lerCookie(req: { headers: Record<string, unknown> }, nome: string): string | null {
   for (const parte of String(req.headers.cookie ?? "").split(";")) {
@@ -222,76 +292,241 @@ function lerCookie(req: { headers: Record<string, unknown> }, nome: string): str
   return null;
 }
 
-app.get("/api/teo/google/conectar", async (req, reply) => {
+function provedorDe(nome: string): ["google" | "microsoft", Provedor] | null {
+  if (nome !== "google" && nome !== "microsoft") return null;
+  const p = PROVEDORES[nome];
+  return p ? [nome, p] : null;
+}
+
+/** Reinicia o processo da pessoa para ele ler as conexões novas do ambiente. */
+async function reiniciarAssistente(userId: string) {
+  const a = await assistenteDoUsuario(db, userId);
+  if (!a) return;
+  supervisor.parar(a.id);
+  await supervisor.iniciar(a);
+}
+
+/** O que a tela Conexões mostra de cada serviço. */
+app.get("/api/teo/conexoes", async (req, reply) => {
   const user = await usuarioDa(req);
-  if (!user) return reply.redirect("/entrar?volta=%2Finicio", 303);
-  if (!cfg.GOOGLE_CLIENT_ID) return reply.code(404).send();
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  reply.header("Cache-Control", "no-store");
   const a = await assistenteDoUsuario(db, user.id);
-  if (!a || a.estado === "novo") return reply.redirect("/inicio", 303);
+  const ligadas = a ? await db.query<{ provedor: string; conta: string | null; escopos: string[]; conectado_em: Date }>(
+    "SELECT provedor, conta, escopos, conectado_em FROM conexoes WHERE assistente_id = $1",
+    [a.id],
+  ) : { rows: [] };
+  const extras = a?.env_extra ? (JSON.parse(cofre.decifrar(a.env_extra)) as Record<string, string>) : {};
+  const de = (nome: "google" | "microsoft") => {
+    const l = ligadas.rows.find((x) => x.provedor === nome);
+    return { disponivel: Boolean(PROVEDORES[nome]), ligado: Boolean(l), conta: l?.conta ?? null, escopos: l?.escopos ?? [], desde: l?.conectado_em ?? null };
+  };
+  return {
+    whatsapp: publico(a),
+    google: de("google"),
+    microsoft: de("microsoft"),
+    koreos: { ligado: Boolean(extras.KOREOS_MCP_TOKEN) },
+    telegram: { ligado: Boolean(extras.TELEGRAM_BOT_TOKEN && extras.TELEGRAM_CHAT_ID) },
+  };
+});
+
+app.get<{ Params: { provedor: string } }>("/api/teo/conexoes/:provedor/ligar", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.redirect("/entrar?volta=%2Fconexoes", 303);
+  const achado = provedorDe(req.params.provedor);
+  if (!achado) return reply.code(404).send();
+  const [nome, p] = achado;
+  const a = await assistenteDoUsuario(db, user.id);
+  if (!a || a.estado === "novo") return reply.redirect("/conexoes?erro=whatsapp", 303);
   // O estado amarra a volta a este navegador (CSRF do OAuth): cookie só do host, 10 min.
-  const estado = randomBytes(24).toString("base64url");
-  reply.header(
-    "Set-Cookie",
-    `${COOKIE_ESTADO}=${estado}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${origem.startsWith("https://") ? "; Secure" : ""}`,
-  );
-  const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  const estado = `${nome}.${randomBytes(24).toString("base64url")}`;
+  reply.header("Set-Cookie", `${COOKIE_ESTADO}=${estado}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${seguro}`);
+  const u = new URL(p.autorizar);
   u.search = new URLSearchParams({
-    client_id: cfg.GOOGLE_CLIENT_ID,
-    redirect_uri: voltaDoGoogle,
+    client_id: p.clientId,
+    redirect_uri: `${origem}/api/teo/conexoes/${nome}/volta`,
     response_type: "code",
-    access_type: "offline",
-    // consent: garante o refresh token mesmo para quem já tinha autorizado antes.
-    prompt: "consent",
-    scope: ESCOPOS_GOOGLE.join(" "),
+    scope: p.escopos.join(" "),
     state: estado,
+    ...p.extras,
   }).toString();
   return reply.redirect(u.toString(), 303);
 });
 
-app.get<{ Querystring: { code?: string; state?: string; error?: string } }>("/api/teo/google/volta", async (req, reply) => {
+app.get<{ Params: { provedor: string }; Querystring: { code?: string; state?: string; error?: string } }>(
+  "/api/teo/conexoes/:provedor/volta",
+  async (req, reply) => {
+    const user = await usuarioDa(req);
+    if (!user) return reply.redirect("/entrar?volta=%2Fconexoes", 303);
+    const achado = provedorDe(req.params.provedor);
+    if (!achado) return reply.code(404).send();
+    const [nome, p] = achado;
+    const estado = lerCookie(req, COOKIE_ESTADO);
+    reply.header("Set-Cookie", `${COOKIE_ESTADO}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${seguro}`);
+    if (req.query.error) return reply.redirect(`/conexoes?${nome}=cancelado`, 303);
+    if (!estado || estado !== req.query.state || !estado.startsWith(`${nome}.`) || !req.query.code) {
+      return reply.redirect(`/conexoes?${nome}=erro`, 303);
+    }
+    const a = await assistenteDoUsuario(db, user.id);
+    if (!a) return reply.redirect("/conexoes", 303);
+    const r = await fetch(p.token, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code: req.query.code,
+        client_id: p.clientId,
+        client_secret: p.clientSecret,
+        redirect_uri: `${origem}/api/teo/conexoes/${nome}/volta`,
+        grant_type: "authorization_code",
+      }),
+    }).catch(() => null);
+    const t = (await r?.json().catch(() => null)) as { refresh_token?: string; id_token?: string; scope?: string } | null;
+    if (!r?.ok || !t?.refresh_token) {
+      req.log.warn({ status: r?.status, provedor: nome, assistente: a.id }, "troca do código OAuth falhou");
+      return reply.redirect(`/conexoes?${nome}=erro`, 303);
+    }
+    // A conta vem no id_token, que o provedor acabou de entregar por canal direto.
+    let conta: string | null = null;
+    try {
+      const c = JSON.parse(Buffer.from(String(t.id_token).split(".")[1] ?? "", "base64url").toString("utf8"));
+      conta = c.email ?? c.preferred_username ?? null;
+    } catch {
+      /* fica sem a conta */
+    }
+    const escopos = String(t.scope ?? "").split(/\s+/).filter(Boolean);
+    await db.query(
+      `INSERT INTO conexoes (assistente_id, provedor, refresh, conta, escopos) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (assistente_id, provedor) DO UPDATE SET refresh = EXCLUDED.refresh, conta = EXCLUDED.conta,
+         escopos = EXCLUDED.escopos, conectado_em = now()`,
+      [a.id, nome, cofre.cifrar(t.refresh_token), conta, escopos],
+    );
+    await reiniciarAssistente(user.id);
+    return reply.redirect(`/conexoes?${nome}=ok`, 303);
+  },
+);
+
+app.post<{ Params: { provedor: string } }>("/api/teo/conexoes/:provedor/desligar", async (req, reply) => {
   const user = await usuarioDa(req);
-  if (!user) return reply.redirect("/entrar?volta=%2Finicio", 303);
-  const estado = lerCookie(req, COOKIE_ESTADO);
-  reply.header("Set-Cookie", `${COOKIE_ESTADO}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${origem.startsWith("https://") ? "; Secure" : ""}`);
-  if (req.query.error) return reply.redirect("/inicio?google=cancelado", 303);
-  if (!estado || estado !== req.query.state || !req.query.code || !cfg.GOOGLE_CLIENT_ID || !cfg.GOOGLE_CLIENT_SECRET) {
-    return reply.redirect("/inicio?google=erro", 303);
-  }
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   const a = await assistenteDoUsuario(db, user.id);
-  if (!a) return reply.redirect("/inicio", 303);
-  const r = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      code: req.query.code,
-      client_id: cfg.GOOGLE_CLIENT_ID,
-      client_secret: cfg.GOOGLE_CLIENT_SECRET,
-      redirect_uri: voltaDoGoogle,
-      grant_type: "authorization_code",
-    }),
-  }).catch(() => null);
-  const t = (await r?.json().catch(() => null)) as { refresh_token?: string; id_token?: string } | null;
-  if (!r?.ok || !t?.refresh_token) {
-    req.log.warn({ status: r?.status, assistente: a.id }, "troca do código do Google falhou");
-    return reply.redirect("/inicio?google=erro", 303);
-  }
-  // O e-mail vem no id_token (o Google acabou de entregá-lo por canal direto, sem precisar validar a assinatura).
-  let email: string | null = null;
-  try {
-    email = JSON.parse(Buffer.from(String(t.id_token).split(".")[1] ?? "", "base64url").toString("utf8")).email ?? null;
-  } catch {
-    /* fica sem e-mail */
-  }
-  await db.query("UPDATE assistentes SET google_refresh = $2, google_email = $3, atualizado_em = now() WHERE id = $1", [
+  if (!a) return { ok: true };
+  const r = await db.query<{ refresh: string }>("DELETE FROM conexoes WHERE assistente_id = $1 AND provedor = $2 RETURNING refresh", [
     a.id,
-    cofre.cifrar(t.refresh_token),
-    email,
+    req.params.provedor,
   ]);
-  // O processo lê o Google do ambiente: reinicia já ligado.
+  // Revoga no provedor também, para o acesso não continuar valendo fora do Teo.
+  const p = provedorDe(req.params.provedor)?.[1];
+  const refresh = r.rows[0]?.refresh;
+  if (p?.revogar && refresh) await p.revogar(cofre.decifrar(refresh)).catch(() => null);
+  await reiniciarAssistente(user.id);
+  return { ok: true };
+});
+
+// ─── WhatsApp: QR code e desconectar ─────────────────────────────────────────────
+
+app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  if (!evolution) return reply.code(503).send({ erro: "A conexão com o WhatsApp ainda não está ligada no servidor." });
+  // O número continua necessário: é por ele que o assistente reconhece o chat do dono.
+  const numero = normalizarNumero(req.body?.numero);
+  if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
+  const a = await criarAssistente(db, cofre, user.id, user.name);
+  if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
+  try {
+    const token = cofre.decifrar(a.token_instancia);
+    await evolution.criarInstancia(a.instancia, token);
+    await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
+    const qr = await evolution.qr(token);
+    await mudarEstado(db, a.id, "pareando", numero);
+    supervisor.parar(a.id);
+    await supervisor.iniciar({ ...a, numero, estado: "pareando" });
+    return { ...publico({ ...a, numero, estado: "pareando" }), qr };
+  } catch (err) {
+    req.log.error({ err: String(err).slice(0, 300), assistente: a.id }, "QR falhou");
+    return reply.code(502).send({ erro: "O WhatsApp não respondeu agora. Tente de novo em instantes." });
+  }
+});
+
+app.post("/api/teo/assistente/desconectar", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const a = await assistenteDoUsuario(db, user.id);
+  if (!a) return { ok: true };
   supervisor.parar(a.id);
-  const fresco = await assistenteDoUsuario(db, user.id);
-  if (fresco) supervisor.iniciar(fresco);
-  return reply.redirect("/inicio?google=ok", 303);
+  if (evolution) await evolution.sair(cofre.decifrar(a.token_instancia)).catch(() => null);
+  await mudarEstado(db, a.id, "parado");
+  // A memória fica: reconectar o mesmo número continua de onde parou.
+  return publico({ ...a, estado: "parado" });
+});
+
+// ─── Agentes (MCP): quem está conectado, revogar e chave pessoal ─────────────────
+
+app.get("/api/teo/agentes", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  const a = await assistenteDoUsuario(db, user.id);
+  reply.header("Cache-Control", "no-store");
+  if (!a) return { endereco: `${origem}/mcp`, conexoes: [] };
+  const r = await db.query<{ id: string; rotulo: string; criado_em: Date; usado_em: Date | null; chave: boolean }>(
+    `SELECT id::text, rotulo, criado_em, usado_em, client_id = 'teo-chave-pessoal' AS chave FROM mcp_tokens
+     WHERE assistente_id = $1 AND revogado_em IS NULL AND (refresh_expira_em > now() OR client_id = 'teo-chave-pessoal')
+     ORDER BY criado_em DESC`,
+    [a.id],
+  );
+  return { endereco: `${origem}/mcp`, conexoes: r.rows };
+});
+
+app.post<{ Body: { id?: string } }>("/api/teo/agentes/revogar", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const a = await assistenteDoUsuario(db, user.id);
+  if (!a || !/^\d+$/.test(String(req.body?.id ?? ""))) return reply.code(400).send({ erro: "Conexão inválida." });
+  await db.query("UPDATE mcp_tokens SET revogado_em = now() WHERE id = $1 AND assistente_id = $2 AND revogado_em IS NULL", [
+    req.body!.id,
+    a.id,
+  ]);
+  return { ok: true };
+});
+
+app.post<{ Body: { rotulo?: string } }>("/api/teo/agentes/chave", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const a = await assistenteDoUsuario(db, user.id);
+  if (!a || a.estado === "novo") return reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
+  const rotulo = String(req.body?.rotulo ?? "").trim().slice(0, 80) || "Chave pessoal";
+  reply.header("Cache-Control", "no-store");
+  // Mostrada uma vez só: o banco guarda o hash.
+  return { chave: await oauth.criarChavePessoal(a.id, rotulo) };
+});
+
+// ─── KoreOS: o token MCP do KoreOS da pessoa, para o assistente consultar ─────────
+
+app.post<{ Body: { token?: string } }>("/api/teo/conexoes/koreos", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const a = await assistenteDoUsuario(db, user.id);
+  if (!a) return reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
+  const token = String(req.body?.token ?? "").trim();
+  if (token && !/^kore_mcp_[A-Za-z0-9_-]{20,}$/.test(token)) {
+    return reply.code(400).send({ erro: "Esse não parece um token MCP do KoreOS (kore_mcp_…)." });
+  }
+  const extras = a.env_extra ? (JSON.parse(cofre.decifrar(a.env_extra)) as Record<string, string>) : {};
+  if (token) {
+    extras.KOREOS_MCP_TOKEN = token;
+    extras.KOREOS_MCP_URL = extras.KOREOS_MCP_URL || "https://api.koreos.pro/api/mcp/server";
+  } else {
+    delete extras.KOREOS_MCP_TOKEN;
+  }
+  await db.query("UPDATE assistentes SET env_extra = $2, atualizado_em = now() WHERE id = $1", [a.id, cofre.cifrar(JSON.stringify(extras))]);
+  await reiniciarAssistente(user.id);
+  return { ok: true, koreos: Boolean(token) };
 });
 
 // ─── MCP com OAuth: claude.ai e Claude Code de qualquer lugar (F4) ──────────────────
