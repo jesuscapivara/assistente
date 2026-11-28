@@ -81,11 +81,12 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
   // Escreveu de novo: o adiamento ("adia B sábado") perde o sentido, volta para a lista.
   else await deps.db.query("UPDATE contatos SET adiado_ate = NULL WHERE jid = $1 AND adiado_ate IS NOT NULL", [chatJid]);
 
-  if (m.tipo === "audio" && deps.aoAudio) {
+  // Áudio e foto só em conversa individual ou grupo acompanhado: nos outros grupos seria
+  // custo sem retorno (a leitura desses grupos só olha o que cita o dono). O áudio do dono
+  // também entra: é onde ele promete e combina.
+  if (m.tipo === "audio" && (!m.grupo || contato.acompanhado) && deps.aoAudio) {
     void deps.aoAudio(m).catch((err) => deps.log?.({ err: String(err), id: m.id }, "transcrição falhou"));
   }
-  // Foto de contato, em conversa individual ou grupo acompanhado: nos outros grupos seria
-  // custo sem retorno.
   if (m.tipo === "imagem" && (!m.grupo || contato.acompanhado) && !m.deMim && deps.aoImagem) {
     void deps.aoImagem(m).catch((err) => deps.log?.({ err: String(err), id: m.id }, "leitura da foto falhou"));
   }
