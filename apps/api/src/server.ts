@@ -14,7 +14,11 @@ function tokenConfere(recebido: string, esperado: string): boolean {
 export const LIMITE_ANEXO = 64 * 1024 * 1024;
 
 export function ocultarToken(url: string): string {
-  return url.replace(/^\/(webhook|painel|midia)\/[^/?#]+/, "/$1/***");
+  return url
+    .replace(/^\/(webhook|painel|midia)\/[^/?#]+/, "/$1/***")
+    // O link de redefinir senha do login leva o token no caminho e, na volta, na consulta.
+    .replace(/^\/api\/auth\/reset-password\/[^/?#]+/, "/api/auth/reset-password/***")
+    .replace(/([?&]token=)[^&#]+/g, "$1***");
 }
 
 export interface OpcoesPainel {
@@ -41,6 +45,8 @@ export function criarServidor(opts: {
     /** Guarda um arquivo para anexar a um rascunho; devolve o id do anexo. */
     receber?(a: { dados: Buffer; nome: string }): Promise<{ id: number; nome: string; mimetype: string }>;
   };
+  /** Login do KoreOS Teo (Better Auth). Sem ele, /api/auth não existe. */
+  auth?: { handler(req: Request): Promise<Response>; urlPublica: string };
 }): FastifyInstance {
   const app = Fastify({
     logger: {
@@ -95,6 +101,41 @@ export function criarServidor(opts: {
       // `voltaSegura` só deixa passar a consulta das abas, nunca outro endereço.
       const volta = voltaSegura(req.body?.volta);
       return reply.redirect(`/painel/${req.params.token}${volta ? `?${volta}` : ""}`, 303);
+    });
+  }
+
+  const auth = opts.auth;
+  if (auth) {
+    // O Better Auth fala Fetch (Request/Response); o Fastify, não. A URL é montada sobre
+    // a URL pública, e não sobre o Host recebido, para um Host forjado não mudar os links.
+    const origem = new URL(auth.urlPublica).origin;
+    app.route({
+      method: ["GET", "POST"],
+      url: "/api/auth/*",
+      handler: async (req, reply) => {
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(req.headers)) {
+          if (v === undefined) continue;
+          for (const item of Array.isArray(v) ? v : [String(v)]) headers.append(k, item);
+        }
+        const temCorpo = req.method !== "GET" && req.body !== undefined && req.body !== null;
+        const resposta = await auth.handler(
+          new Request(new URL(req.url, origem), {
+            method: req.method,
+            headers,
+            body: temCorpo ? (typeof req.body === "string" ? req.body : JSON.stringify(req.body)) : undefined,
+          }),
+        );
+        reply.code(resposta.status);
+        // Set-Cookie vem um por cookie: o forEach do Headers juntaria tudo numa linha só.
+        const cookies = resposta.headers.getSetCookie();
+        resposta.headers.forEach((valor, chave) => {
+          if (chave.toLowerCase() !== "set-cookie") reply.header(chave, valor);
+        });
+        if (cookies.length) reply.header("set-cookie", cookies);
+        reply.header("Cache-Control", "no-store");
+        return reply.send(resposta.body ? await resposta.text() : null);
+      },
     });
   }
 

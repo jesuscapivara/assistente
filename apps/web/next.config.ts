@@ -1,0 +1,22 @@
+import path from "node:path";
+import type { NextConfig } from "next";
+
+// O login mora na API (Better Auth em /api/auth). O web repassa essas chamadas para ela,
+// e o navegador só fala com um endereço: cookie do próprio host, sem CORS.
+// API_INTERNA é lida no build: no Docker, http://api:3100; no dev, a API local.
+const API_INTERNA =
+  process.env.API_INTERNA ?? (process.env.NODE_ENV === "production" ? "http://api:3100" : "http://localhost:3100");
+
+// `ui` é código-fonte (JSX e TS) do workspace, sem build próprio: o Next compila.
+// `standalone` gera a pasta mínima para a imagem Docker; a raiz do rastreio é a do
+// repo, por causa dos workspaces (o servidor sai em .next/standalone/apps/web).
+const config: NextConfig = {
+  transpilePackages: ["ui"],
+  output: "standalone",
+  outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
+  async rewrites() {
+    return [{ source: "/api/auth/:caminho*", destination: `${API_INTERNA}/api/auth/:caminho*` }];
+  },
+};
+
+export default config;

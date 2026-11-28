@@ -1,0 +1,22 @@
+# Bloco do KoreOS Teo. Na VM do beta (187.127.36.127), as portas 80/443 já são do Caddy
+# em /root/borda, que também serve o Academy: este bloco vai para o Caddyfile de lá, e o
+# serviço `caddy` do docker-compose.yml daqui não sobe nessa VM.
+# DOMINIO vem do .env (teo.koreos.pro no beta).
+{
+	email {$EMAIL_TLS}
+}
+
+{$DOMINIO} {
+	encode zstd gzip
+
+	# API: só o que precisa ser público. O webhook da Evolution chega pela rede
+	# interna do Docker e o painel antigo (/painel/<token>) não sai daqui.
+	@api path /mcp /mcp/* /oauth/* /.well-known/* /arquivo /arquivo/*
+	handle @api {
+		reverse_proxy api:3100
+	}
+
+	handle {
+		reverse_proxy web:3200
+	}
+}

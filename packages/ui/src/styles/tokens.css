@@ -1,0 +1,692 @@
+@import "tailwindcss";
+/* Só `src/**`: evita extrair classes de comentários/raiz do frontend e CSS inválido (ex.: var() vazio). */
+@source "../**/*.{js,jsx,ts,tsx,mjs}";
+
+/* dark: segue o mesmo sinal que ThemeContext (data-theme no <html>), não só prefers-color-scheme */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Visual Kore (S2): `kore:` aplica a classe só dentro de data-visual="kore".
+   Componente base ganha o Kore com estas classes; o clássico fica intacto. */
+@custom-variant kore (&:where([data-visual="kore"], [data-visual="kore"] *));
+
+/* ============================================
+   TOKENS PRIMITIVOS
+   ============================================ */
+:root {
+  /* Brand (escala estática Kore — fallback antes do ThemeContext) */
+  --kore-brand-50:  #ECFDF5;
+  --kore-brand-100: #D1FAE5;
+  --kore-brand-200: #A7F3D0;
+  --kore-brand-400: #34D399;
+  --kore-brand-500: #10B981;
+  --kore-brand-600: #059669;
+  --kore-brand-700: #047857;
+  --kore-brand-900: #064E3B;
+
+  /* Slate (neutrals) */
+  --kore-slate-50:  #F8FAFC;
+  --kore-slate-100: #F1F5F9;
+  --kore-slate-200: #E2E8F0;
+  --kore-slate-300: #CBD5E1;
+  --kore-slate-400: #94A3B8;
+  --kore-slate-500: #64748B;
+  --kore-slate-600: #475569;
+  --kore-slate-700: #334155;
+  --kore-slate-800: #1e1f27;
+  --kore-slate-900: #1e1f27;
+  --kore-slate-950: #1e1f27;
+
+  /* Status */
+  --kore-success: #10B981;
+  --kore-warning: #F59E0B;
+  --kore-danger:  #EF4444;
+  --kore-info:    #3B82F6;
+
+  /* ============================================
+     TOKENS SEMÂNTICOS — LIGHT (padrão)
+     ============================================ */
+  --color-primary:        var(--kore-primary, var(--kore-brand-600));
+  --color-primary-hover:  var(--kore-primary-dark, var(--kore-brand-700));
+  --color-primary-light:  color-mix(in srgb, var(--color-primary) 15%, white);
+  --color-primary-dark:   var(--kore-primary-dark, var(--kore-brand-900));
+  --color-on-primary:     #FFFFFF;
+
+  --color-bg:             var(--kore-slate-50);
+  --color-bg-elevated:    #FFFFFF;
+  --color-surface:        #FFFFFF;
+  --color-surface-hover:  var(--kore-slate-50);
+
+  --color-border:         var(--kore-slate-200);
+  --color-border-strong:  var(--kore-slate-300);
+  /* Divisor interno (entre linhas de um card). Existia no código sem existir aqui:
+     variável ausente caía na cor do texto e desenhava borda preta no CRM. */
+  --color-border-subtle:  var(--kore-slate-100);
+
+  --color-text-primary:   var(--kore-slate-900);
+  --color-text-secondary: var(--kore-slate-500);
+  --color-text-tertiary:  var(--kore-slate-400);
+  --color-text-inverse:   #FFFFFF;
+
+  /* Sidebar — light: fundo branco; dark redefine em [data-theme="dark"] */
+  --color-sidebar-bg:              #FFFFFF;
+  --color-sidebar-text:            var(--kore-slate-600);
+  --color-sidebar-heading:         var(--kore-slate-900);
+  /* Seleção estilo Apple: tinta translúcida do accent + texto/ícone no accent (não bloco sólido) */
+  --color-sidebar-text-on-active:  var(--color-primary);
+  --color-sidebar-text-hover:      var(--kore-slate-900);
+  --color-sidebar-active-bg:       color-mix(in srgb, var(--color-primary) 12%, transparent);
+  --color-sidebar-hover-bg:        color-mix(in srgb, var(--color-primary) 7%, transparent);
+  --color-sidebar-border:          var(--kore-slate-200);
+  --color-sidebar-section:         var(--kore-slate-500);
+  --color-sidebar-menu-bg:         var(--kore-slate-50);
+  --color-sidebar-menu-border:     var(--kore-slate-200);
+  --color-sidebar-menu-hover-bg:   color-mix(in srgb, var(--color-primary) 8%, var(--kore-slate-100));
+  --color-sidebar-menu-hover-text: var(--kore-slate-900);
+  --color-sidebar-muted:           var(--kore-slate-500);
+  /* alias legado */
+  --color-sidebar-text-active:     var(--color-sidebar-text-on-active);
+
+  /* Topbar */
+  --color-topbar-bg:     #FFFFFF;
+  --color-topbar-border: var(--kore-slate-200);
+
+  /* Typography */
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  /* Escala semântica (evita text-[11px] / text-[13px] soltos) */
+  --font-size-caption: 0.6875rem; /* 11px */
+  --font-size-body-sm: 0.8125rem; /* 13px */
+  --font-size-micro: 0.625rem; /* 10px — badges, sidebar, calendário */
+  --font-size-body-md: 1.0625rem; /* 17px — avatares, destaque compacto */
+
+  /* Layout — grelhas dashboard / financeiro / propostas */
+  --layout-max-w-shell: 1400px;
+  --layout-max-w-shell-sm: 1200px;
+  /**
+   * Largura de viewport a partir da qual uma tabela larga (7+ colunas com coluna de ações)
+   * cabe ao lado do shell sem apertar: sidebar 250px + `--layout-max-w-shell` 1400px +
+   * padding do <main> 2×24px ≈ 1698px.
+   *
+   * Abaixo disto a área de conteúdo encolhe abaixo dos 1400px e a tabela passa a depender
+   * de scroll horizontal interno — que o utilizador não vê, e as colunas da direita (ações)
+   * somem na prática. Use este valor para trocar tabela por cards, não `md`.
+   */
+  --layout-w-table-fits: 1700px;
+  /* Formulários e detalhe (admin, cliente, wizard) */
+  --layout-max-w-form-lg: 1000px;
+  --layout-max-w-form: 960px;
+  --layout-max-w-form-sm: 860px;
+  --layout-max-w-readable: 800px;
+  /* Modais, cards centrais, passos de wizard */
+  --layout-max-w-modal: 480px;
+  --layout-max-w-modal-lg: 520px;
+  --layout-max-w-modal-mid: 500px;
+  --layout-max-w-modal-xl: 540px;
+  --layout-max-w-card: 560px;
+  --layout-max-w-wizard: 680px;
+  --layout-max-w-wizard-lg: 720px;
+  /* Mensagens, campos, diálogos, marketing */
+  --layout-max-w-message: 320px;
+  --layout-max-w-field: 400px;
+  --layout-max-w-dialog: 440px;
+  --layout-max-w-section: 700px;
+  --layout-max-w-article: 760px;
+  --layout-max-w-portal: 900px;
+  --layout-max-w-marketing: 1100px;
+  --layout-min-w-panel: 320px;
+  /* Alturas mínimas — gráficos, vazios, textarea */
+  --layout-min-h-chart: 300px;
+  --layout-min-h-chart-sm: 320px;
+  --layout-min-h-textarea: 72px;
+
+  /* Spacing */
+  --space-1:  0.25rem;
+  --space-2:  0.5rem;
+  --space-3:  0.75rem;
+  --space-4:  1rem;
+  --space-5:  1.25rem;
+  --space-6:  1.5rem;
+  --space-8:  2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* Border Radius */
+  --radius-sm:   0.25rem;   /* 4px */
+  --radius-md:   0.375rem;  /* 6px */
+  --radius-lg:   0.5rem;    /* 8px */
+  --radius-xl:   0.75rem;   /* 12px */
+  --radius-2xl:  1rem;      /* 16px */
+  --radius-panel: 0.625rem;  /* 10px — alertas, CTAs compactos */
+  --radius-tile: 0.875rem;   /* 14px — cartões densos, avatares quadrados */
+  --radius-full: 9999px;
+
+  /* Shadows — LIGHT */
+  --shadow-xs: 0 1px 2px rgba(0,0,0,0.04);
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
+  --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -1px rgba(0,0,0,0.04);
+  --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.07), 0 4px 6px -2px rgba(0,0,0,0.04);
+  --shadow-xl: 0 20px 25px -5px rgba(0,0,0,0.07), 0 10px 10px -5px rgba(0,0,0,0.03);
+
+  /* Transitions */
+  --duration-fast:  150ms;
+  --duration-base:  250ms;
+  --duration-slow:  350ms;
+  --ease-out:       cubic-bezier(0, 0, 0.2, 1);
+  --ease-in-out:    cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* Gráficos financeiros (Recharts) — hex só aqui; JSX usa var(--finance-chart-*) */
+  --finance-chart-grid:       var(--kore-slate-200);
+  --finance-chart-axis:       var(--kore-slate-200);
+  --finance-chart-tick:       var(--kore-slate-500);
+  --finance-chart-tick-muted: var(--kore-slate-400);
+  --finance-chart-tooltip-bg: var(--color-surface);
+  --finance-chart-tooltip-border: var(--color-border);
+  --finance-chart-receita-realizada: #059669;
+  --finance-chart-receita-confirmada: #34d399;
+  --finance-chart-receita-estimada: #a7f3d0;
+  --finance-chart-despesa-realizada: #e11d48;
+  --finance-chart-despesa-confirmada: #fb7185;
+  --finance-chart-despesa-estimada: #fecdd3;
+  --finance-chart-ref-line-1: var(--kore-warning);
+  --finance-chart-ref-line-2: var(--kore-danger);
+  --finance-chart-pie-stroke: var(--color-border);
+
+  /* Relatórios / DRE — superfícies de alerta (hex só em CSS) */
+  --finance-report-loading-fg: #0284c7;
+  --finance-report-info-bg: #eff6ff;
+  --finance-report-kpi-good-bg: #f0fdf4;
+  --finance-report-kpi-bad-bg: #fef2f2;
+  --finance-report-kpi-good-border: #bbf7d0;
+  --finance-report-kpi-bad-border: #fecaca;
+  --finance-report-kpi-good-text: #15803d;
+  --finance-report-kpi-bad-text: #b91c1c;
+  --finance-report-kpi-good-accent: #86efac;
+  --finance-report-kpi-bad-accent: #fca5a5;
+  --finance-report-risk-bg: #fef2f2;
+  --finance-report-risk-border: #fecaca;
+  --finance-report-risk-text: #991b1b;
+  --finance-report-warn-bg: #fffbeb;
+  --finance-report-warn-border: #fde68a;
+  --finance-report-warn-text: #92400e;
+  --finance-report-hint-bg: #eff6ff;
+  --finance-report-hint-border: #bfdbfe;
+  --finance-report-hint-text: #1e40af;
+  --finance-report-purple-bg: #f5f3ff;
+  --finance-report-purple-border: #ddd6fe;
+  --finance-report-purple-text: #4c1d95;
+  --finance-report-success-bg: #f0fdf4;
+  --finance-report-success-border: #bbf7d0;
+  --finance-report-success-text: #166534;
+
+  /* Impostos — legenda por tipo (cores só em CSS) */
+  --finance-tax-das: #7c3aed;
+  --finance-tax-irpj: #1d4ed8;
+  --finance-tax-csll: #0369a1;
+  --finance-tax-pis: #065f46;
+  --finance-tax-cofins: #064e3b;
+  --finance-tax-iss: #92400e;
+  --finance-tax-inss: #7f1d1d;
+  --finance-tax-cbs: #0c4a6e;
+  --finance-tax-ibs: #134e4a;
+  --finance-tax-irpf: #1e3a5f;
+  --finance-tax-outros: #374151;
+  --finance-tax-info-bg: #f0f9ff;
+  --finance-tax-info-border: #bae6fd;
+  --finance-tax-info-text: #0369a1;
+
+  /* Alert — ui/Alert.tsx (light: texto escuro sobre mistura no fundo da página) */
+  --alert-info-bg: color-mix(in srgb, var(--kore-info) 10%, var(--color-bg));
+  --alert-info-fg: #1e3a8a;
+  --alert-info-border: color-mix(in srgb, var(--kore-info) 26%, transparent);
+  --alert-success-bg: color-mix(in srgb, var(--kore-success) 10%, var(--color-bg));
+  --alert-success-fg: #14532d;
+  --alert-success-border: color-mix(in srgb, var(--kore-success) 26%, transparent);
+  --alert-warning-bg: color-mix(in srgb, var(--kore-warning) 12%, var(--color-bg));
+  --alert-warning-fg: #92400e;
+  --alert-warning-border: color-mix(in srgb, var(--kore-warning) 30%, transparent);
+  --alert-error-bg: color-mix(in srgb, var(--kore-danger) 10%, var(--color-bg));
+  --alert-error-fg: #991b1b;
+  --alert-error-border: color-mix(in srgb, var(--kore-danger) 26%, transparent);
+
+  /*
+   * As cores das barras do Gantt vivem em `components/erp/erp-gantt.css`, no
+   * `:root` do topo — não aqui. Duas razões: a legenda fica fora de
+   * `.erp-gantt-root` e precisa das mesmas variáveis, e este arquivo é a
+   * entrada do Tailwind, que o servidor de desenvolvimento não reconstrói a
+   * quente — declarações novas aqui não chegam ao navegador até um restart.
+   */
+
+  /* ERP Gantt — caminho crítico (Fase 68) */
+  --color-erp-critical: var(--kore-danger);
+  --color-erp-critical-muted: color-mix(in srgb, var(--color-erp-critical) 10%, var(--color-bg));
+  /* ERP — baseline / slippage (Fase 69) */
+  --color-erp-baseline: var(--kore-info);
+  --color-erp-baseline-muted: color-mix(in srgb, var(--color-erp-baseline) 18%, var(--color-bg));
+  /* Compatibilização BIM — cor de disciplina e do visualizador.
+     Hex puro de propósito: o Three.js lê estes valores por getComputedStyle e
+     não entende color-mix. JSX usa var(--bim-*). */
+  --bim-disc-arq: #b8a58c;
+  --bim-disc-est: #8e949c;
+  --bim-disc-met: #5f6b7a;
+  --bim-disc-hid: #2f7fe0;
+  --bim-disc-ele: #e0a019;
+  --bim-disc-inc: #dc3b3b;
+  --bim-disc-mec: #12a57a;
+  --bim-disc-out: #9a5cd6;
+  --bim-viewer-bg: #eceef2;
+  --bim-select: #1f6fe5;
+  /* Conflito: lado A e lado B no foco (o resto vira fantasma). */
+  --bim-clash-a: #dc2626;
+  --bim-clash-b: #2563eb;
+  /* Bolinhas dos conflitos no 3D, por status (o conflito escolhido não tem bolinha). */
+  --bim-clash-marker-open: #dc2626;
+  --bim-clash-marker-accepted: #94a3b8;
+  --bim-clash-marker-resolved: #16a34a;
+  --bim-measure: #16a34a;
+  --bim-measure-gizmo: #3b82f6;
+  --bim-measure-snap: #f59e0b;
+  --bim-measure-label-bg: #0f172a;
+  --bim-measure-label-fg: #f1f5f9;
+  /* Faixa de baseline no Gantt — segue tema da org */
+  --color-erp-baseline-bar: color-mix(in srgb, var(--color-primary) 65%, white);
+}
+
+/* ============================================
+   DARK THEME
+   ============================================ */
+/* Dark — alinhado ao tema Paces (galaxy): fundo #17181e, cards #1e1f27, bordas #2c2d38 */
+[data-theme="dark"] {
+  /*
+   * Sem isto, inputs nativos (number, date, select) do Chromium pintam texto
+   * escuro sobre fundo escuro: o `color` do CSS não manda no controlo nativo
+   * quando o documento fica em color-scheme light. O ThemeContext só troca
+   * data-theme; o browser precisa do color-scheme para acompanhar.
+   */
+  color-scheme: dark;
+
+  --color-primary-light:  color-mix(in srgb, var(--color-primary) 20%, transparent);
+  --color-on-primary:     #FFFFFF;
+
+  --color-bg:             #17181e;
+  --color-bg-elevated:    #1e1f27;
+  --color-surface:        #1e1f27;
+  --color-surface-hover:  #252630;
+
+  --color-border:         #2c2d38;
+  --color-border-strong:  #293036;
+  --color-border-subtle:  #24252e;
+
+  --color-text-primary:   #e8edf2;
+  --color-text-secondary: #8391a2;
+  --color-text-tertiary:  #5a6a7a;
+
+  /* Sidebar / shell — mesma família Paces dark; ativo segue a paleta da org */
+  --color-sidebar-bg:              #1e1f27;
+  --color-sidebar-text:            #8495ab;
+  --color-sidebar-heading:         #e8edf2;
+  /* Seleção estilo Apple no dark: tinta translúcida + texto/ícone em accent clareado p/ contraste */
+  --color-sidebar-text-on-active:  color-mix(in srgb, var(--color-primary) 42%, #ffffff);
+  --color-sidebar-text-hover:      #e8edf2;
+  --color-sidebar-active-bg:       color-mix(in srgb, var(--color-primary) 28%, transparent);
+  --color-sidebar-hover-bg:        color-mix(in srgb, var(--color-primary) 16%, transparent);
+  --color-sidebar-border:          #2c2d38;
+  --color-sidebar-section:         #5a6a7a;
+  --color-sidebar-menu-bg:         color-mix(in srgb, var(--color-primary) 6%, #252630);
+  --color-sidebar-menu-border:     rgba(255, 255, 255, 0.1);
+  --color-sidebar-menu-hover-bg:   rgba(255, 255, 255, 0.1);
+  --color-sidebar-menu-hover-text: #ffffff;
+  --color-sidebar-muted:           rgba(255, 255, 255, 0.45);
+  --color-sidebar-text-active:     var(--color-sidebar-text-on-active);
+
+  --color-topbar-bg:     #1e1f27;
+  --color-topbar-border: #2c2d38;
+
+  /* Shadows — dark Paces (mais suaves que slate puro) */
+  --shadow-xs: 0px 0px 8px rgba(0, 0, 0, 0.25);
+  --shadow-sm: 0px 1px 4px 0px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0px 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0px 8px 24px rgba(0, 0, 0, 0.45);
+
+  --finance-chart-grid:       #2c2d38;
+  --finance-chart-axis:       #2c2d38;
+  --finance-chart-tick:       var(--color-text-tertiary);
+  --finance-chart-tick-muted: var(--color-text-secondary);
+  --finance-chart-tooltip-bg: var(--color-surface);
+  --finance-chart-tooltip-border: var(--color-border);
+
+  /* Alert — dark (legível; evita texto --color-text-primary sobre fundo claro) */
+  --alert-info-bg: color-mix(in srgb, #3b82f6 14%, var(--color-surface));
+  --alert-info-fg: #93c5fd;
+  --alert-info-border: color-mix(in srgb, #3b82f6 32%, transparent);
+  --alert-success-bg: color-mix(in srgb, #22c55e 12%, var(--color-surface));
+  --alert-success-fg: #86efac;
+  --alert-success-border: color-mix(in srgb, #22c55e 32%, transparent);
+  --alert-warning-bg: color-mix(in srgb, #f59e0b 12%, var(--color-surface));
+  --alert-warning-fg: #fcd34d;
+  --alert-warning-border: color-mix(in srgb, #f59e0b 32%, transparent);
+  --alert-error-bg: color-mix(in srgb, #ef4444 12%, var(--color-surface));
+  --alert-error-fg: #fca5a5;
+  --alert-error-border: color-mix(in srgb, #ef4444 32%, transparent);
+
+  --color-erp-critical: #f87171;
+  --color-erp-critical-muted: color-mix(in srgb, var(--color-erp-critical) 14%, var(--color-bg));
+  --color-erp-baseline: #60a5fa;
+  --color-erp-baseline-muted: color-mix(in srgb, var(--color-erp-baseline) 20%, var(--color-bg));
+  --color-erp-baseline-bar: #c4b5fd;
+  --bim-disc-arq: #cdbca4;
+  --bim-disc-est: #a4aab2;
+  --bim-disc-met: #8190a3;
+  --bim-disc-hid: #5b9cf0;
+  --bim-disc-ele: #f0b94a;
+  --bim-disc-inc: #f06a6a;
+  --bim-disc-mec: #3cc79b;
+  --bim-disc-out: #b78ae6;
+  --bim-viewer-bg: #14151b;
+  --bim-select: #5b9cf0;
+  --bim-clash-a: #f05252;
+  --bim-clash-b: #5b9cf0;
+  --bim-clash-marker-open: #f05252;
+  --bim-clash-marker-accepted: #64748b;
+  --bim-clash-marker-resolved: #34d399;
+  --bim-measure: #34d399;
+  --bim-measure-gizmo: #60a5fa;
+  --bim-measure-snap: #fbbf24;
+  --bim-measure-label-bg: #f1f5f9;
+  --bim-measure-label-fg: #0f172a;
+}
+
+/* ============================================
+   ALIASES DE COMPATIBILIDADE — mana-* antigos
+   Remover progressivamente nas Fases 2-5
+   ============================================ */
+:root {
+  --mana-terracota-primary: var(--color-primary);
+  --mana-terracota-light:   var(--color-primary-hover);
+  --mana-terracota-dark:    var(--color-primary-dark);
+  --mana-white:             #FFFFFF;
+  --mana-beige-light:       var(--color-bg);
+  --mana-beige:             var(--color-border);
+  --mana-gray-100:          var(--kore-slate-100);
+  --mana-gray-200:          var(--kore-slate-200);
+  --mana-gray-300:          var(--kore-slate-300);
+  --mana-gray-400:          var(--kore-slate-400);
+  --mana-gray-500:          var(--kore-slate-500);
+  --mana-gray-600:          var(--kore-slate-600);
+  --mana-gray-700:          var(--kore-slate-700);
+  --mana-gray-800:          var(--kore-slate-800);
+  --mana-gray-900:          var(--kore-slate-900);
+  --mana-black:             var(--kore-slate-950);
+  --mana-text-primary:      var(--color-text-primary);
+  --mana-text-secondary:    var(--color-text-secondary);
+  --mana-text-tertiary:     var(--color-text-tertiary);
+  --mana-text-muted:        var(--color-text-tertiary);
+  --mana-text-inverse:      var(--color-text-inverse);
+  --mana-text-accent:       var(--color-primary);
+  --mana-primary:           var(--color-primary);
+  --mana-primary-light:     var(--color-primary-light);
+  --mana-surface:           var(--color-surface);
+  --mana-surface-hover:     var(--color-surface-hover);
+  --mana-surface-elevated:  var(--color-bg-elevated);
+  --mana-border-subtle:     var(--color-border);
+  --mana-border-strong:     var(--color-border-strong);
+  --mana-font-display:      var(--font-sans);
+  --mana-font-body:         var(--font-sans);
+  --mana-shadow-sm:         var(--shadow-sm);
+  --mana-shadow-md:         var(--shadow-md);
+  --mana-shadow-lg:         var(--shadow-lg);
+  --mana-shadow-xl:         var(--shadow-xl);
+  --mana-radius-sm:         var(--radius-sm);
+  --mana-radius-md:         var(--radius-md);
+  --mana-radius-lg:         var(--radius-lg);
+  --mana-radius-xl:         var(--radius-xl);
+  --mana-radius-full:       var(--radius-full);
+  --mana-duration-fast:     var(--duration-fast);
+  --mana-duration-base:     var(--duration-base);
+  --mana-duration-slow:     var(--duration-slow);
+  --mana-ease-out:          var(--ease-out);
+  --mana-ease-in-out:       var(--ease-in-out);
+  --mana-space-1:  var(--space-1);
+  --mana-space-2:  var(--space-2);
+  --mana-space-3:  var(--space-3);
+  --mana-space-4:  var(--space-4);
+  --mana-space-5:  var(--space-5);
+  --mana-space-6:  var(--space-6);
+  --mana-space-8:  var(--space-8);
+  --mana-space-10: var(--space-10);
+  --mana-space-12: var(--space-12);
+  --mana-green-success: var(--kore-success);
+  --mana-red-error:     var(--kore-danger);
+  --mana-amber-warning: var(--kore-warning);
+  --mana-blue-action:   var(--kore-info);
+}
+
+/*
+ * Dark — aliases mana-* definidos em :root acima usam cinzas claros fixos.
+ * Sem este bloco, selects/cards do globals.css (módulo financeiro) ficam brancos.
+ */
+[data-theme="dark"] {
+  --mana-white:        var(--color-surface);
+  --mana-beige-light:  var(--color-bg);
+  --mana-beige:        var(--color-border);
+  --mana-gray-100:     var(--color-surface-hover);
+  --mana-gray-200:     var(--color-border);
+  --mana-gray-300:     #3e3f4a;
+  --mana-gray-400:     #5c6578;
+  --mana-gray-500:     #7c8a9e;
+  --mana-gray-600:     #94a3b8;
+  --mana-gray-700:     #a8b4c4;
+  --mana-gray-800:     #252630;
+  --mana-gray-900:     #1a1b22;
+  --mana-black:        #0a0a0c;
+
+  /* DRE / relatórios — caixas pastéis → misturadas na superfície escura */
+  --finance-report-loading-fg: #38bdf8;
+  --finance-report-info-bg: color-mix(in srgb, #38bdf8 14%, var(--color-surface));
+  --finance-report-kpi-good-bg: color-mix(in srgb, #22c55e 14%, var(--color-surface));
+  --finance-report-kpi-bad-bg: color-mix(in srgb, #ef4444 14%, var(--color-surface));
+  --finance-report-kpi-good-border: color-mix(in srgb, #22c55e 38%, transparent);
+  --finance-report-kpi-bad-border: color-mix(in srgb, #ef4444 38%, transparent);
+  --finance-report-kpi-good-text: #86efac;
+  --finance-report-kpi-bad-text: #fca5a5;
+  --finance-report-kpi-good-accent: #4ade80;
+  --finance-report-kpi-bad-accent: #f87171;
+  --finance-report-risk-bg: color-mix(in srgb, #ef4444 12%, var(--color-surface));
+  --finance-report-risk-border: color-mix(in srgb, #ef4444 32%, transparent);
+  --finance-report-risk-text: #fecaca;
+  --finance-report-warn-bg: color-mix(in srgb, #f59e0b 12%, var(--color-surface));
+  --finance-report-warn-border: color-mix(in srgb, #f59e0b 32%, transparent);
+  --finance-report-warn-text: #fcd34d;
+  --finance-report-hint-bg: color-mix(in srgb, #3b82f6 12%, var(--color-surface));
+  --finance-report-hint-border: color-mix(in srgb, #3b82f6 32%, transparent);
+  --finance-report-hint-text: #93c5fd;
+  --finance-report-purple-bg: color-mix(in srgb, #8b5cf6 12%, var(--color-surface));
+  --finance-report-purple-border: color-mix(in srgb, #8b5cf6 28%, transparent);
+  --finance-report-purple-text: #c4b5fd;
+  --finance-report-success-bg: color-mix(in srgb, #22c55e 10%, var(--color-surface));
+  --finance-report-success-border: color-mix(in srgb, #22c55e 28%, transparent);
+  --finance-report-success-text: #86efac;
+
+  /* Impostos — faixa informativa */
+  --finance-tax-info-bg: color-mix(in srgb, #0ea5e9 12%, var(--color-surface));
+  --finance-tax-info-border: color-mix(in srgb, #38bdf8 35%, transparent);
+  --finance-tax-info-text: #7dd3fc;
+}
+
+/* ============================================
+   TAILWIND @theme — expõe tokens como classes utilitárias
+   ============================================ */
+@theme {
+  --color-primary:         var(--color-primary);
+  --color-primary-hover:   var(--color-primary-hover);
+  --color-primary-light:   var(--color-primary-light);
+  --color-bg:              var(--color-bg);
+  --color-bg-elevated:     var(--color-bg-elevated);
+  --color-surface:         var(--color-surface);
+  --color-surface-hover:   var(--color-surface-hover);
+  --color-border:          var(--color-border);
+  --color-border-strong:   var(--color-border-strong);
+  --color-border-subtle:   var(--color-border-subtle);
+  --color-text-primary:    var(--color-text-primary);
+  --color-text-secondary:  var(--color-text-secondary);
+  --color-text-tertiary:   var(--color-text-tertiary);
+  --color-text-inverse:    var(--color-text-inverse);
+  --color-on-primary:      var(--color-on-primary);
+  --color-sidebar-bg:      var(--color-sidebar-bg);
+  --color-sidebar-text:    var(--color-sidebar-text);
+  --color-sidebar-active:  var(--color-sidebar-active-bg);
+  --color-sidebar-hover:   var(--color-sidebar-hover-bg);
+  --color-topbar-bg:       var(--color-topbar-bg);
+  --color-topbar-border:   var(--color-topbar-border);
+  --color-success:         var(--kore-success);
+  --color-warning:         var(--kore-warning);
+  --color-danger:          var(--kore-danger);
+  --color-info:            var(--kore-info);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --text-caption: var(--font-size-caption);
+  --text-body-sm: var(--font-size-body-sm);
+  --text-body-md: var(--font-size-body-md);
+  --text-micro: var(--font-size-micro);
+
+  --max-w-shell: var(--layout-max-w-shell);
+  --max-w-shell-sm: var(--layout-max-w-shell-sm);
+
+  /**
+   * Breakpoint `wide:` — tabela larga cabe ao lado do shell. Ver `--layout-w-table-fits`.
+   * Precisa do valor literal: o Tailwind lê `--breakpoint-*` em tempo de build e não
+   * resolve `var()` para gerar a media query.
+   */
+  --breakpoint-wide: 1700px;
+  --max-w-form-lg: var(--layout-max-w-form-lg);
+  --max-w-form: var(--layout-max-w-form);
+  --max-w-form-sm: var(--layout-max-w-form-sm);
+  --max-w-readable: var(--layout-max-w-readable);
+  --max-w-modal: var(--layout-max-w-modal);
+  --max-w-modal-lg: var(--layout-max-w-modal-lg);
+  --max-w-modal-mid: var(--layout-max-w-modal-mid);
+  --max-w-modal-xl: var(--layout-max-w-modal-xl);
+  --max-w-card: var(--layout-max-w-card);
+  --max-w-wizard: var(--layout-max-w-wizard);
+  --max-w-wizard-lg: var(--layout-max-w-wizard-lg);
+  --max-w-message: var(--layout-max-w-message);
+  --max-w-field: var(--layout-max-w-field);
+  --max-w-dialog: var(--layout-max-w-dialog);
+  --max-w-section: var(--layout-max-w-section);
+  --max-w-article: var(--layout-max-w-article);
+  --max-w-portal: var(--layout-max-w-portal);
+  --max-w-marketing: var(--layout-max-w-marketing);
+  --min-w-panel: var(--layout-min-w-panel);
+  --min-h-chart: var(--layout-min-h-chart);
+  --min-h-chart-sm: var(--layout-min-h-chart-sm);
+  --min-h-textarea: var(--layout-min-h-textarea);
+
+  --radius-sm:   var(--radius-sm);
+  --radius-md:   var(--radius-md);
+  --radius-lg:   var(--radius-lg);
+  --radius-xl:   var(--radius-xl);
+  --radius-2xl:  var(--radius-2xl);
+  --radius-panel: var(--radius-panel);
+  --radius-tile: var(--radius-tile);
+
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-xl);
+}
+
+/* ============================================
+   BASE STYLES
+   ============================================ */
+/* NOTA: o reset de margin/padding/box-sizing é feito pelo preflight do Tailwind
+   em @layer base. Definir aqui como CSS não-layered derrubaria todos os
+   utilities de padding/margin (unlayered > @layer utilities na cascade CSS). */
+
+html {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text-primary);
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ============================================
+   SCROLLBARS CUSTOMIZADAS
+   ============================================ */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border-radius: var(--radius-full);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--kore-slate-400);
+}
+
+/* ============================================
+   SELEÇÃO DE TEXTO
+   ============================================ */
+::selection {
+  background-color: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+/*
+ * WhatsApp do projeto (redesenho de 28/09/2026): a janela da conversa imita o
+ * WhatsApp de verdade, nos dois temas. Cores só aqui; os componentes usam as variáveis.
+ */
+:root {
+  --wa-wallpaper: #efeae2;
+  --wa-wallpaper-dot: rgba(0, 0, 0, 0.045);
+  --wa-bar: #f0f2f5;
+  --wa-bubble-in: #ffffff;
+  --wa-bubble-out: #d9fdd3;
+  --wa-text: #111b21;
+  --wa-meta: #667781;
+  --wa-accent: #00a884;
+  --wa-accent-strong: #008069;
+  --wa-check: #53bdeb;
+  --wa-pill: #ffffff;
+  --wa-notice: #fff5c4;
+  --wa-notice-text: #54656f;
+  --wa-input: #ffffff;
+  --wa-name-l: 36%;
+  --wa-shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13);
+}
+
+[data-theme="dark"] {
+  --wa-wallpaper: #0b141a;
+  --wa-wallpaper-dot: rgba(255, 255, 255, 0.035);
+  --wa-bar: #202c33;
+  --wa-bubble-in: #202c33;
+  --wa-bubble-out: #005c4b;
+  --wa-text: #e9edef;
+  --wa-meta: #8696a0;
+  --wa-accent: #00a884;
+  --wa-accent-strong: #06cf9c;
+  --wa-check: #53bdeb;
+  --wa-pill: #182229;
+  --wa-notice: #182229;
+  --wa-notice-text: #ffd279;
+  --wa-input: #2a3942;
+  --wa-name-l: 68%;
+  --wa-shadow: 0 1px 0.5px rgba(0, 0, 0, 0.35);
+}

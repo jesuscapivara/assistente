@@ -76,6 +76,17 @@ const Esquema = z.object({
   // Painel web (opcional). Sem token, a rota não existe.
   PAINEL_TOKEN: z.string().min(24).optional(),
 
+  // Login do KoreOS Teo (opcional, F1). Sem BETTER_AUTH_SECRET, /api/auth não existe e o
+  // assistente segue como antes. URL_PUBLICA é o endereço que a pessoa abre
+  // (https://teo.koreos.pro): base dos links de e-mail e única origem aceita no login.
+  BETTER_AUTH_SECRET: z.string().min(32).optional(),
+  URL_PUBLICA: z.string().url().optional(),
+  // Beta fechado: e-mails ou @dominio separados por vírgula. Vazio = ninguém se cadastra.
+  CADASTRO_PERMITIDO: z.string().default(""),
+  // E-mail de recuperação de senha pela API do Resend. Sem chave, o pedido falha com aviso.
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_REMETENTE: z.string().default("KoreOS Teo <teo@mail.koreos.pro>"),
+
   // MCP de leitura em /mcp (opcional), para as sessões do Claude Code do dono: vai no
   // cabeçalho `Authorization: Bearer <token>`. Sem token, a rota não existe.
   MCP_TOKEN: z.string().min(32).optional(),

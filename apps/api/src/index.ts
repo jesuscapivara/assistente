@@ -5,6 +5,8 @@ import { expediente, googleLigado, jidsDoDono, lerConfig, urlInterna } from "./c
 import { estudar } from "./conhecer.js";
 import { mimeDaMidia, mimePeloNome, nomeDoArquivo } from "./arquivos.js";
 import { textoDoPdf } from "./documento.js";
+import { criarAuth } from "./auth.js";
+import { emailPeloResend, semEmail } from "./email.js";
 import { registrarUso } from "./consumo.js";
 import { depsDaPauta, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
 import { corrigirLeitura } from "./corrigir.js";
@@ -200,8 +202,23 @@ function agendarEstudoDoHistorico(n: number): void {
   }, 3 * 60_000);
 }
 
+// Login do KoreOS Teo (F1): só com segredo e endereço público configurados.
+const urlPublica = cfg.URL_PUBLICA;
+const auth =
+  cfg.BETTER_AUTH_SECRET && urlPublica
+    ? criarAuth({
+        db,
+        segredo: cfg.BETTER_AUTH_SECRET,
+        urlPublica,
+        cadastroPermitido: cfg.CADASTRO_PERMITIDO.split(",").filter((s) => s.trim()),
+        enviarEmail: cfg.RESEND_API_KEY ? emailPeloResend(cfg.RESEND_API_KEY, cfg.EMAIL_REMETENTE) : semEmail,
+        log: { warn: (o, m) => app.log.warn(o, m), error: (o, m) => app.log.error(o, m) },
+      })
+    : undefined;
+
 const app = criarServidor({
   webhookToken: cfg.WEBHOOK_TOKEN,
+  auth: auth && urlPublica ? { handler: auth.handler, urlPublica } : undefined,
   aoEvento: (payload) =>
     ingerir(payload, {
       db,

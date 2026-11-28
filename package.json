@@ -1,45 +1,25 @@
 {
   "name": "assistente",
   "version": "1.23.1",
-  "description": "Assistente pessoal ligado ao WhatsApp do Lucas",
+  "private": true,
+  "type": "module",
+  "description": "Assistente pessoal ligado ao WhatsApp: API, app web e componentes visuais",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json && cp -r src/migrations dist/",
-    "start": "node dist/index.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
-    "test": "vitest run",
-    "conectar": "node scripts/conectar.mjs"
+    "dev": "npm run dev -w api",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test --workspaces --if-present"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/jesuscapivara/assistente.git"
   },
   "license": "UNLICENSED",
-  "bugs": {
-    "url": "https://github.com/jesuscapivara/assistente/issues"
-  },
-  "homepage": "https://github.com/jesuscapivara/assistente#readme",
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.1.0",
-    "@fontsource/fraunces": "^5.3.0",
-    "@fontsource/inter": "^5.3.0",
-    "@resvg/resvg-js": "^2.6.2",
-    "fastify": "^5.12.7",
-    "pg": "^8.23.1",
-    "satori": "^0.18.4",
-    "telegram": "^2.26.22",
-    "unpdf": "1.9.1",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.5",
-    "@types/pg": "^8.23.1",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.5"
-  },
-  "private": true,
-  "type": "module",
   "engines": {
     "node": ">=22"
   }

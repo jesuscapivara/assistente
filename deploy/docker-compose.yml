@@ -1,0 +1,223 @@
+# KoreOS Teo (docs/planos/PLANO-PRODUTO-MULTI-TENANT.md). Tudo numa VM no começo.
+#
+# Perfis (desligados por padrão):
+#   caddy     o Caddy próprio, para uma VM só do Teo. Na VM do beta as portas 80/443 já
+#             são do Caddy em /root/borda, que entra na rede `teo-borda` e serve o Teo.
+#   whatsapp  a Evolution GO, que só ganha uso na F3.
+#
+# Uso, de dentro de deploy/:
+#   cp .env.example .env && cp evolution.env.example evolution.env   (preencher)
+#   docker compose up -d                       # VM do beta
+#   docker compose --profile caddy up -d       # VM só do Teo
+#
+# Nada é publicado no host além das portas do Caddy.
+
+name: teo
+
+services:
+  caddy:
+    profiles: [caddy]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMINIO: ${DOMINIO:?defina DOMINIO no .env}
+      EMAIL_TLS: ${EMAIL_TLS:?defina EMAIL_TLS no .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web, api]
+    logging: &log
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    networks: [borda]
+
+  web:
+    image: teo-web:${VERSAO:-local}
+    build: { context: .., dockerfile: apps/web/Dockerfile }
+    restart: unless-stopped
+    env_file: .env
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:3200/saude"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *log
+    networks: [borda]
+
+  api:
+    image: teo-api:${VERSAO:-local}
+    build: { context: .., dockerfile: apps/api/Dockerfile }
+    # O ponto de entrada do produto (src/produto.ts), não o assistente de um dono só.
+    command: ["node", "dist/produto.js"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://assistente:${POSTGRES_PASSWORD}@db:5432/assistente
+      EVOLUTION_API_URL: http://evolution:8080
+      URL_INTERNA: http://api:3100
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:3100/saude"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *log
+    networks: [borda, interna]
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: assistente
+      POSTGRES_DB: assistente
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    volumes:
+      - dados:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U assistente"]
+      interval: 5s
+      retries: 10
+    logging: *log
+    networks: [interna]
+
+  # ─── Evolution GO ──────────────────────────────────────────────────────────
+  # Mesma imagem e mesmos limites do KoreOS (koreos-infra/docker-compose.evolution.yml),
+  # que já passaram por incidentes: teto de conexões no Postgres dela (vazamento de
+  # clientes ociosos, 07/08/2026) e memória mínima de 1 GB (OOM em checkpoint).
+  evolution-db:
+    profiles: [whatsapp]
+    image: postgres:15-alpine
+    restart: unless-stopped
+    env_file: evolution.env
+    environment:
+      POSTGRES_DB: postgres
+    volumes:
+      - evolution_db:/var/lib/postgresql/data
+      - ./evolution/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    mem_limit: 1024m
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=80
+      - -c
+      - superuser_reserved_connections=5
+      - -c
+      - idle_session_timeout=300s
+      - -c
+      - idle_in_transaction_session_timeout=60s
+    healthcheck:
+      # pg_isready sozinho fica verde com o pool cheio: conta as conexões também.
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U $${POSTGRES_USER} -d postgres && test $$(psql -U $${POSTGRES_USER} -d postgres -tAc 'SELECT count(*) FROM pg_stat_activity') -lt 64",
+        ]
+      interval: 15s
+      timeout: 8s
+      retries: 6
+      start_period: 20s
+    logging: *log
+    networks: [interna]
+
+  evolution:
+    profiles: [whatsapp]
+    image: ${EVOLUTION_IMAGE:-evoapicloud/evolution-go:0.7.2}
+    restart: unless-stopped
+    env_file: evolution.env
+    environment:
+      SERVER_PORT: "8080"
+      CLIENT_NAME: assistente
+      OS_NAME: Linux
+      DATABASE_SAVE_MESSAGES: "false"
+      CONNECT_ON_STARTUP: "true"
+      WEBHOOK_FILES: "false"
+      WADEBUG: INFO
+      LOGTYPE: console
+    depends_on:
+      evolution-db: { condition: service_healthy }
+    volumes:
+      - evolution_dados:/app/dbdata
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/manager"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging: *log
+    networks: [interna]
+
+  # ─── Backup ────────────────────────────────────────────────────────────────
+  # Dump diário (03:30 no fuso do dono) do banco do assistente e dos bancos da
+  # Evolution (sem eles, todo número teria de ser pareado de novo). Fica 14 dias na
+  # VM e vai para o bucket (S3, R2 ou outro compatível) pelo rclone, onde fica 30 dias.
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: ${FUSO:-America/Sao_Paulo}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      # O rclone lê o destino destas variáveis: remoto "destino" do tipo s3.
+      RCLONE_CONFIG_DESTINO_TYPE: s3
+      RCLONE_CONFIG_DESTINO_PROVIDER: ${BACKUP_S3_PROVEDOR:-Other}
+      RCLONE_CONFIG_DESTINO_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      RCLONE_CONFIG_DESTINO_ACCESS_KEY_ID: ${BACKUP_S3_CHAVE:-}
+      RCLONE_CONFIG_DESTINO_SECRET_ACCESS_KEY: ${BACKUP_S3_SEGREDO:-}
+    depends_on:
+      db: { condition: service_healthy }
+    volumes:
+      - ./backups:/backups
+      - ./evolution.env:/run/evolution.env:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        apk add --no-cache rclone >/dev/null
+        cat > /usr/local/bin/dump <<'FIM'
+        #!/bin/sh
+        set -e
+        dia=$$(date +%Y-%m-%d_%H%M)
+        pg_dump -h db -U assistente assistente | gzip > /backups/assistente-$$dia.sql.gz.tmp
+        mv /backups/assistente-$$dia.sql.gz.tmp /backups/assistente-$$dia.sql.gz
+        . /run/evolution.env
+        # Os bancos da Evolution só existem com o perfil whatsapp ligado.
+        getent hosts evolution-db >/dev/null && for b in evogo_auth evogo_users; do
+          PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -h evolution-db -U "$$POSTGRES_USER" $$b | gzip > /backups/$$b-$$dia.sql.gz.tmp
+          mv /backups/$$b-$$dia.sql.gz.tmp /backups/$$b-$$dia.sql.gz
+        done
+        find /backups -name '*.sql.gz' -mtime +14 -delete
+        if [ -n "$$BACKUP_S3_BUCKET" ]; then
+          rclone copy /backups "destino:$$BACKUP_S3_BUCKET" --include '*.sql.gz'
+          rclone delete "destino:$$BACKUP_S3_BUCKET" --min-age 30d
+          echo "backup ok (VM e bucket): $$dia"
+        else
+          echo "backup ok (só na VM, BACKUP_S3_BUCKET vazio): $$dia"
+        fi
+        FIM
+        chmod +x /usr/local/bin/dump
+        dump
+        echo '30 3 * * * /usr/local/bin/dump' | crontab -
+        exec crond -f -l 8
+    logging: *log
+    networks: [interna]
+
+volumes:
+  dados:
+  evolution_db:
+  evolution_dados:
+  caddy_data:
+  caddy_config:
+
+networks:
+  # borda: o que o Caddy alcança. Nome fixo para o Caddy da VM (/root/borda) se ligar.
+  # interna: bancos e Evolution, que o Caddy não alcança.
+  borda:
+    name: teo-borda
+  interna:

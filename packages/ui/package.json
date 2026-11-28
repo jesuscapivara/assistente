@@ -1,0 +1,25 @@
+{
+  "name": "ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Componentes e tokens do visual Kore, copiados do frontend do KoreOS (ro7/vm/frontend) em 28/11/2026",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
+    "./lib/*": "./src/lib/*.ts",
+    "./styles/*": "./src/styles/*"
+  },
+  "peerDependencies": {
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "dependencies": {
+    "@radix-ui/react-slot": "^1.2.4",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.576.0",
+    "tailwind-merge": "^3.5.0"
+  }
+}

@@ -1,0 +1,27 @@
+import type { Metadata } from "next";
+import { DM_Mono, Figtree, Outfit } from "next/font/google";
+import "./globals.css";
+
+// Nome decidido em 28/11/2026. No dia a dia o assistente é "o Teo".
+const NOME = "KoreOS Teo";
+
+// Fontes do visual Kore, iguais às do frontend do KoreOS (src/app/layout.tsx de lá):
+// Figtree no texto, Outfit nos títulos e números, DM Mono nos dados. O kore.css lê as
+// variáveis --font-figtree, --font-outfit e --font-dm-mono.
+const figtree = Figtree({ subsets: ["latin", "latin-ext"], weight: ["400", "500", "600"], variable: "--font-figtree", display: "swap" });
+const outfit = Outfit({ subsets: ["latin", "latin-ext"], weight: ["300", "400", "500", "800"], variable: "--font-outfit", display: "swap", preload: false });
+const dmMono = DM_Mono({ subsets: ["latin", "latin-ext"], weight: ["400", "500"], variable: "--font-dm-mono", display: "swap", preload: false });
+
+export const metadata: Metadata = {
+  title: NOME,
+  description: "Seu assistente no WhatsApp",
+  robots: { index: false },
+};
+
+export default function Layout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="pt-BR" data-visual="kore" className={`${figtree.variable} ${outfit.variable} ${dmMono.variable}`}>
+      <body className="antialiased">{children}</body>
+    </html>
+  );
+}

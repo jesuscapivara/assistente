@@ -1,0 +1,6 @@
+/* tokens.css já importa o Tailwind. O @source faz o Tailwind enxergar as classes
+   usadas nos componentes do pacote `ui`, que fica fora desta pasta. */
+@import "ui/styles/tokens.css";
+@import "ui/styles/kore-cores-cruas.css";
+@import "ui/styles/kore.css";
+@source "../../../../packages/ui/src";

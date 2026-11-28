@@ -3,3 +3,9 @@ dist
 .env
 *.png
 backups/
+.next
+*.tsbuildinfo
+next-env.d.ts
+deploy/.env
+deploy/evolution.env
+deploy/backups/
