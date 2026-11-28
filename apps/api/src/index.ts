@@ -21,6 +21,7 @@ import { guardarImagem } from "./midia.js";
 import { cuidarDoItem, gravarPauta, pautaDoCartao } from "./pauta.js";
 import { criarGoogle } from "./google.js";
 import { criarIa } from "./ia.js";
+import { criarMicrosoft } from "./ferramentas_microsoft.js";
 import { comTeto, criarTetoDeIa } from "./teto_ia.js";
 import { ingerir } from "./ingestao.js";
 import { comandoDoPainel, paginaDoPainel } from "./painel.js";
@@ -170,6 +171,17 @@ const depsControle: DepsControle = {
   koreos,
   autonomiaPadrao: cfg.AUTONOMIA_PADRAO,
   googleEscopos: cfg.GOOGLE_ESCOPOS.split(/\s+/).filter(Boolean),
+  microsoft:
+    cfg.MICROSOFT_CLIENT_ID && cfg.MICROSOFT_CLIENT_SECRET && cfg.MICROSOFT_REFRESH_TOKEN
+      ? criarMicrosoft({
+          clientId: cfg.MICROSOFT_CLIENT_ID,
+          clientSecret: cfg.MICROSOFT_CLIENT_SECRET,
+          tenant: cfg.MICROSOFT_TENANT_ID,
+          refreshToken: cfg.MICROSOFT_REFRESH_TOKEN,
+          escopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean),
+        })
+      : undefined,
+  microsoftEscopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean),
 };
 const depsAutonomia = { ...base, evolution, padrao: cfg.AUTONOMIA_PADRAO, janelaMin: cfg.JANELA_VETO_MIN };
 

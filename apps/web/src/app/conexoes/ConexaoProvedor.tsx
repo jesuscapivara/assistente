@@ -6,26 +6,31 @@ import { Badge, Button, buttonVariants, Card, CardBody, CardHeader, CardSubtitle
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import type { ConexaoProvedor as Situacao } from "@/lib/tipos";
 
-/** Nome legível de cada escopo autorizado, para a pessoa ver o que liberou. */
-const ROTULOS: Array<[RegExp, string]> = [
-  [/gmail/i, "Gmail"],
-  [/calendar/i, "Agenda"],
-  [/drive/i, "Drive"],
-  [/documents/i, "Docs"],
-  [/spreadsheets/i, "Planilhas"],
-  [/presentations/i, "Apresentações"],
-  [/contacts/i, "Contatos"],
-  [/tasks/i, "Tarefas"],
-  [/^Mail\./i, "Outlook (e-mail)"],
-  [/^Calendars\./i, "Outlook (agenda)"],
-  [/^Contacts\./i, "Contatos"],
-  [/^Files\./i, "OneDrive"],
-  [/^Tasks\./i, "To Do"],
-];
+/** Nome legível de cada escopo autorizado, por provedor, para a pessoa ver o que liberou. */
+const ROTULOS: Record<"google" | "microsoft", Array<[RegExp, string]>> = {
+  google: [
+    [/auth\/gmail/, "Gmail"],
+    [/auth\/calendar/, "Agenda"],
+    [/auth\/drive/, "Drive"],
+    [/auth\/documents/, "Docs"],
+    [/auth\/spreadsheets/, "Planilhas"],
+    [/auth\/presentations/, "Apresentações"],
+    [/auth\/contacts/, "Contatos"],
+    [/auth\/tasks/, "Tarefas"],
+  ],
+  // A Microsoft devolve o escopo curto (Mail.Read) ou com o endereço do Graph na frente.
+  microsoft: [
+    [/(^|\/)Mail\./, "Outlook (e-mail)"],
+    [/(^|\/)Calendars\./, "Outlook (agenda)"],
+    [/(^|\/)Contacts\./, "Contatos"],
+    [/(^|\/)Files\./, "OneDrive"],
+    [/(^|\/)Tasks\./, "To Do"],
+  ],
+};
 
-function servicos(escopos: string[]): string[] {
+function servicos(provedor: "google" | "microsoft", escopos: string[]): string[] {
   const nomes = new Set<string>();
-  for (const e of escopos) for (const [re, nome] of ROTULOS) if (re.test(e.replace(/^https:\/\/www\.googleapis\.com\/auth\//, ""))) nomes.add(nome);
+  for (const e of escopos) for (const [re, nome] of ROTULOS[provedor]) if (re.test(e)) nomes.add(nome);
   return [...nomes];
 }
 
@@ -40,7 +45,7 @@ export function ConexaoProvedor(p: {
   const router = useRouter();
   const [desligando, setDesligando] = useState(false);
   const s = p.situacao;
-  const liberados = servicos(s.escopos);
+  const liberados = servicos(p.provedor, s.escopos);
 
   async function desligar() {
     setDesligando(true);

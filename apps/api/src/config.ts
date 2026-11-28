@@ -51,6 +51,12 @@ const Esquema = z.object({
   GOOGLE_REFRESH_TOKEN: z.string().optional(),
   // Escopos que a pessoa autorizou (o produto passa): ligam as ferramentas da suíte.
   GOOGLE_ESCOPOS: z.string().default(""),
+  // Microsoft da pessoa (o produto passa): Outlook, agenda, OneDrive, To Do, Contatos.
+  MICROSOFT_CLIENT_ID: z.string().optional(),
+  MICROSOFT_CLIENT_SECRET: z.string().optional(),
+  MICROSOFT_TENANT_ID: z.string().default("common"),
+  MICROSOFT_REFRESH_TOKEN: z.string().optional(),
+  MICROSOFT_ESCOPOS: z.string().default(""),
   // Horário em que dá para marcar coisas ("09-18"), para sugerir horários livres.
   EXPEDIENTE: z
     .string()
