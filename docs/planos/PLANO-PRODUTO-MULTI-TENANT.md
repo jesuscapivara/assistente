@@ -19,23 +19,23 @@ Marcar `[x]` com a prova, `[~]` com o que falta, `[-]` com a decisão, no mesmo 
 | F1.2 | App web (Next 16 + Tailwind 4) com o visual Kore em `packages/ui` | [x] 28/11: fontes Figtree, Outfit e DM Mono como no KoreOS; `/api/auth` repassado à API por rewrite (um endereço só); build e imagem Docker ok |
 | F1.3 | Cadastro, login, convite e recuperação de senha | [~] 28/11: entrar, cadastro (beta fechado por `CADASTRO_PERMITIDO`), esqueci a senha, redefinir e sair, testados na tela. O e-mail sai pelo Resend em `teo@mail.koreos.pro` (falta a chave na VM). Convite fica com a conta (organização) na F2 |
 | F1.4 | Tema por marca (tokens CSS), pronto para o white-label | [-] 28/11: white-label fora do escopo por ora; fica só o tema Kore |
-| F2.1 | `assistente_id` em todas as tabelas, com RLS no Postgres | [ ] |
-| F2.2 | Configuração por assistente no banco (sai do `.env`), segredos cifrados | [ ] |
-| F2.3 | Teste de isolamento: um assistente nunca lê dado de outro | [ ] |
-| F3.1 | Instância da Evolution por assistente (porta do `whatsappInstanceService`) | [ ] |
-| F3.2 | Conectar o número pela web (código de pareamento) | [ ] |
-| F3.3 | Fila de envio e guardrails do KoreOS (`whatsappOutboxService`, `whatsappSendPolicy`, `tetoDoWhatsapp`, `whatsappOrgRamp`) dentro do `executarEnvio` | [ ] |
-| F4.1 | MCP público com OAuth (porta do `mcpOAuthController`), escopos de leitura e de envio | [ ] |
-| F4.2 | Painel web (porta do painel v2 de 4 abas) com o login da conta | [ ] |
-| F4.3 | Telegram ligado pela web (`/start <código>`), um bot por marca | [ ] |
-| F4.4 | Google ligado pela web (OAuth por usuário) | [ ] |
-| F4.5 | Memórias por conversa no banco, servidas pelo MCP e pela web (aposenta os `.md` do `E:`) | [ ] |
-| F4.6 | Vigia de resposta no servidor (aposenta o `hook_vigia.py`) | [ ] |
-| F5.1 | Tarefas por assistente numa fila (resumo, extração, cobranças), no fuso de cada um | [ ] |
-| F5.2 | Teto de gasto de IA por assistente, com aviso e corte | [ ] |
-| F5.3 | Observabilidade (erros, filas, custo por assistente) | [ ] |
-| F5.4 | LGPD: termos, aviso do risco do WhatsApp, exportar e apagar conta, retenção | [ ] |
-| F5.5 | Cobrança e planos | [ ] |
+| F2.1 | `assistente_id` em todas as tabelas, com RLS no Postgres | [x] 28/11 (mudança de rota): em vez de `assistente_id` + RLS, um schema e um usuário do Postgres por assistente (`a_<id>`), e o `index.ts` de sempre rodando num processo por pessoa (`assistentes.ts`). Teste de isolamento: um assistente não lê o outro nem o login |
+| F2.2 | Configuração por assistente no banco (sai do `.env`), segredos cifrados | [x] 28/11: tabela `assistentes` (migrations-produto/015), segredos cifrados com AES-GCM (`cofre.ts`); o processo recebe só o ambiente dele |
+| F2.3 | Teste de isolamento: um assistente nunca lê dado de outro | [x] 28/11: `test/assistentes.test.ts` com Postgres |
+| F3.1 | Instância da Evolution por assistente (porta do `whatsappInstanceService`) | [x] 28/11: instância por assistente, criada pelo produto com a chave global |
+| F3.2 | Conectar o número pela web (código de pareamento) | [~] 28/11: tela pronta e Evolution GO com licença ativa na VM; falta o primeiro pareamento com celular |
+| F3.3 | Fila de envio e guardrails do KoreOS (`whatsappOutboxService`, `whatsappSendPolicy`, `tetoDoWhatsapp`, `whatsappOrgRamp`) dentro do `executarEnvio` | [x] 28/11: teto por hora com aquecimento (10/20/30) no `reservarEnvio` (`teto_envio.ts`); janela 21h-8h e grupo já existiam |
+| F4.1 | MCP público com OAuth (porta do `mcpOAuthController`), escopos de leitura e de envio | [x] 28/11: OAuth portado do KoreOS (`oauth.ts`), /mcp leva o token ao assistente da pessoa; descoberta e registro testados de fora. Falta ligar no claude.ai |
+| F4.2 | Painel web (porta do painel v2 de 4 abas) com o login da conta | [x] 28/11: o painel de 4 abas do próprio assistente, entregue pelo produto com o login (/painel/<token>) |
+| F4.3 | Telegram ligado pela web (`/start <código>`), um bot por marca | [-] 28/11: fora do beta; os avisos vão para o chat consigo mesmo no WhatsApp |
+| F4.4 | Google ligado pela web (OAuth por usuário) | [~] 28/11: código pronto (/api/teo/google/*); falta um app OAuth Web no Google Cloud com o retorno https://teo.koreos.pro/api/teo/google/volta e as chaves na VM |
+| F4.5 | Memórias por conversa no banco, servidas pelo MCP e pela web (aposenta os `.md` do `E:`) | [x] 28/11: as fichas e conversas já ficam no banco de cada assistente e saem pelo MCP; os .md do PC eram só do assistente de um dono só |
+| F4.6 | Vigia de resposta no servidor (aposenta o `hook_vigia.py`) | [-] 28/11: o vigia é do Claude Code local; no produto, os avisos de resposta já chegam pelo próprio assistente |
+| F5.1 | Tarefas por assistente numa fila (resumo, extração, cobranças), no fuso de cada um | [x] 28/11: cada assistente agenda as próprias tarefas no fuso dele (processo próprio) |
+| F5.2 | Teto de gasto de IA por assistente, com aviso e corte | [x] 28/11: `teto_ia.ts`, IA_TETO_DIARIO_USD=3 no beta, avisa o dono uma vez |
+| F5.3 | Observabilidade (erros, filas, custo por assistente) | [~] logs de cada assistente saem no log da API marcados com o id; sem painel de métricas ainda |
+| F5.4 | LGPD: termos, aviso do risco do WhatsApp, exportar e apagar conta, retenção | [~] 28/11: excluir a conta apaga schema, usuário, instância e login; faltam termos e aviso de risco no cadastro |
+| F5.5 | Cobrança e planos | [-] fora do beta |
 | F6.1 | Lucas migrado como o primeiro assistente (dados, fichas, perfil, lições) | [ ] |
 | F6.2 | Instância antiga na koreos-vps desligada | [ ] |
 | F6.3 | Beta fechado com 3 a 5 usuários | [ ] |
