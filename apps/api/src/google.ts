@@ -46,6 +46,14 @@ export interface Google {
   rascunhoEmail(r: NovoEmail): Promise<string>;
   /** Envia de fato, pela conta do dono. */
   enviarEmail(r: NovoEmail): Promise<string>;
+  /** Muda o horário de um evento; com convidados, o Google avisa a eles. */
+  remarcar(eventoId: string, inicio: Date, fim: Date): Promise<Evento>;
+  /** Cancela um evento; com convidados, o Google avisa a eles. */
+  cancelar(eventoId: string): Promise<void>;
+  /** Acrescenta um link do Meet a um evento que já existe. Devolve o link. */
+  adicionarMeet(eventoId: string): Promise<string>;
+  /** Cria uma sala do Meet avulsa (sem evento). Devolve o link. */
+  meetAvulso(): Promise<string>;
   /** Chamada autenticada a qualquer API do Google (Drive, Docs, Planilhas, Contatos, Tarefas). */
   api<T>(url: string, init?: RequestInit): Promise<T>;
   /** Como `api`, mas devolve o corpo em texto (exportar Docs e Planilhas). */
@@ -160,6 +168,47 @@ export function criarGoogle(
         body: JSON.stringify(corpo),
       });
       return j.hangoutLink ? `${j.id}|${j.hangoutLink}` : j.id;
+    },
+
+    async remarcar(eventoId, inicio, fim) {
+      const atual = await chamar<any>(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}`);
+      const avisar = (atual.attendees ?? []).length ? "all" : "none";
+      const j = await chamar<any>(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}?sendUpdates=${avisar}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          start: { dateTime: inicio.toISOString(), timeZone: cred.fuso },
+          end: { dateTime: fim.toISOString(), timeZone: cred.fuso },
+        }),
+      });
+      return lerEvento(j, cred.fuso);
+    },
+
+    async cancelar(eventoId) {
+      const atual = await chamar<any>(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}`);
+      const avisar = (atual.attendees ?? []).length ? "all" : "none";
+      await chamar(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}?sendUpdates=${avisar}`, { method: "DELETE" });
+    },
+
+    async adicionarMeet(eventoId) {
+      const j = await chamar<{ hangoutLink?: string }>(
+        `${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}?conferenceDataVersion=1&sendUpdates=none`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            conferenceData: {
+              createRequest: { requestId: `meet-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, conferenceSolutionKey: { type: "hangoutsMeet" } },
+            },
+          }),
+        },
+      );
+      if (!j.hangoutLink) throw new Error("o Google não devolveu o link do Meet");
+      return j.hangoutLink;
+    },
+
+    async meetAvulso() {
+      const j = await chamar<{ meetingUri?: string }>("https://meet.googleapis.com/v2/spaces", { method: "POST", body: "{}" });
+      if (!j.meetingUri) throw new Error("o Google não devolveu o link do Meet");
+      return j.meetingUri;
     },
 
     async convidar(eventoId, emails) {

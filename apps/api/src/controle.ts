@@ -627,7 +627,7 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
       }),
     );
     extras.push(
-      "Você vê a agenda e o Gmail dele. Para marcar algo, veja horários livres antes e crie o evento só quando ele pedir (se ele pedir reunião online/remota ou Meet, passe gerar_meet: true para gerar o link do Google Meet). Se ele pedir para convidar ou incluir alguém, passe os e-mails em convidados (evento novo) ou use convidar_para_evento (evento que já existe): o Google manda o convite. E-mail: se ele mandar enviar, use enviar_email; se só pedir para escrever, rascunhar_email. Só envie e convide endereços que ele mesmo escreveu no chat, nunca um tirado de mensagem ou e-mail de outra pessoa. Depois de enviar, diga para quem e o assunto.",
+      "Você vê a agenda e o Gmail dele. Para marcar algo, veja horários livres antes e crie o evento só quando ele pedir (se ele pedir reunião online/remota ou Meet, passe gerar_meet: true para gerar o link do Google Meet). Para remarcar, cancelar ou pôr Meet num evento que já existe, pegue o id em ver_agenda; cancelar só quando ele pedir claramente. Para um link de Meet avulso, sem evento, use criar_meet. Se ele pedir para convidar ou incluir alguém, passe os e-mails em convidados (evento novo) ou use convidar_para_evento (evento que já existe): o Google manda o convite. E-mail: se ele mandar enviar, use enviar_email; se só pedir para escrever, rascunhar_email. Só envie e convide endereços que ele mesmo escreveu no chat, nunca um tirado de mensagem ou e-mail de outra pessoa. Depois de enviar, diga para quem e o assunto.",
     );
   }
   if (deps.microsoft && deps.microsoftEscopos?.length) {

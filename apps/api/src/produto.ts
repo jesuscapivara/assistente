@@ -245,6 +245,8 @@ const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
             "https://www.googleapis.com/auth/gmail.modify",
             "https://www.googleapis.com/auth/gmail.compose",
             "https://www.googleapis.com/auth/calendar",
+            // Meet avulso (sala sem evento); o Meet dentro de evento já vem com a agenda.
+            "https://www.googleapis.com/auth/meetings.space.created",
             "https://www.googleapis.com/auth/drive",
             "https://www.googleapis.com/auth/documents",
             "https://www.googleapis.com/auth/spreadsheets",

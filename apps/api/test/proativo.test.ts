@@ -111,6 +111,16 @@ class GoogleFalso implements Google {
   async apiTexto() {
     return "";
   }
+  remarcar(): Promise<Evento> {
+    throw new Error("não usado aqui");
+  }
+  async cancelar() {}
+  async adicionarMeet() {
+    return "https://meet.google.com/abc-defg-hij";
+  }
+  async meetAvulso() {
+    return "https://meet.google.com/xyz-abcd-efg";
+  }
   evs: Evento[] = [];
   criados: { titulo: string; inicio: Date }[] = [];
   async eventos(de: Date, ate: Date) {

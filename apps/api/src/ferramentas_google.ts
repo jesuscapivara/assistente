@@ -111,6 +111,48 @@ export function ferramentasGoogle({ google, fuso, expediente, enderecosDoDono }:
       },
     }),
     betaZodTool({
+      name: "remarcar_evento",
+      description:
+        "Muda o horário de um evento da agenda (id do ver_agenda). Se houver convidados, o Google avisa a eles. Só quando ele pedir para remarcar ou mudar o horário.",
+      inputSchema: z.object({ evento_id: z.string(), inicio: z.string().describe("ISO 8601 com fuso"), fim: z.string().describe("ISO 8601 com fuso") }),
+      run: async ({ evento_id, inicio, fim }) => {
+        const e = await google.remarcar(evento_id, data(inicio), data(fim));
+        return `Remarcado: ${eventoEmTexto(e, fuso)}${e.convidados.length ? " (convidados avisados pelo Google)" : ""}`;
+      },
+    }),
+    betaZodTool({
+      name: "cancelar_evento",
+      description:
+        "Cancela um evento da agenda (id do ver_agenda). Se houver convidados, o Google avisa a eles. Só quando ele pedir com todas as letras para cancelar ou desmarcar aquele evento; na dúvida, pergunte antes.",
+      inputSchema: z.object({ evento_id: z.string() }),
+      run: async ({ evento_id }) => {
+        await google.cancelar(evento_id);
+        return "Evento cancelado.";
+      },
+    }),
+    betaZodTool({
+      name: "adicionar_meet",
+      description: "Põe um link do Google Meet num evento que já está na agenda (id do ver_agenda) e devolve o link.",
+      inputSchema: z.object({ evento_id: z.string() }),
+      run: async ({ evento_id }) => `Link do Meet no evento: ${await google.adicionarMeet(evento_id)}`,
+    }),
+    betaZodTool({
+      name: "criar_meet",
+      description: "Cria um link de reunião do Google Meet na hora, sem evento na agenda (para quando ele pedir 'um link de Meet' para agora).",
+      inputSchema: z.object({}),
+      run: async () => {
+        try {
+          return `Link do Meet: ${await google.meetAvulso()}`;
+        } catch (err) {
+          // Quem ligou o Google antes do Meet avulso entrar não autorizou esse escopo.
+          if (/403|insufficient|PERMISSION/i.test(String(err))) {
+            return "Sem permissão para criar Meet avulso nesta conta. Peça para ele ligar o Google de novo em Conexões; enquanto isso, dá para criar um evento com gerar_meet.";
+          }
+          throw err;
+        }
+      },
+    }),
+    betaZodTool({
       name: "convidar_para_evento",
       description:
         "Inclui convidados num evento que já está na agenda (id do ver_agenda). O Google manda o convite por e-mail a eles. Só quando ele pedir para incluir ou convidar alguém.",
