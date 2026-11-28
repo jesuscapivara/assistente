@@ -48,6 +48,13 @@ export default function Termos() {
         aprende com as correções.
       </p>
 
+      <h2>Assinatura</h2>
+      <p>
+        Fora do beta, o Teo é pago por mês, com teste grátis antes da primeira cobrança. O pagamento é feito pelo Asaas (Pix, boleto
+        ou cartão), e os dados de pagamento ficam com ele, não com o Teo. Você cancela quando quiser, e o Teo segue até o fim do período
+        pago. Sem pagamento depois do teste, o Teo para de ler e avisar, mas a sua memória fica guardada até você excluir a conta.
+      </p>
+
       <h2>Beta, limites e mudanças</h2>
       <p>
         Durante o beta o serviço pode mudar, ficar fora do ar ou ter limites de uso (como o gasto diário com IA). Avisaremos mudanças

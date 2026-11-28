@@ -4,6 +4,7 @@ import { Badge, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
 import { buttonVariants } from "ui/lib/button-variants";
 import { Cabecalho } from "@/componentes/Cabecalho";
 import { ExcluirConta } from "@/componentes/ExcluirConta";
+import { Assinatura } from "./Assinatura";
 import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Agentes, Conexoes } from "@/lib/tipos";
 
@@ -117,6 +118,7 @@ export default async function Inicio() {
             </div>
           </CardBody>
         </Card>
+        <Assinatura />
         <ExcluirConta />
       </div>
     </main>

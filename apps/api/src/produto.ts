@@ -28,6 +28,8 @@ import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
+import { criarCobranca } from "./cobranca.js";
+import { timingSafeEqual } from "node:crypto";
 import { gravarPastas, lerPastas, type Pastas } from "./arquivos_nuvem.js";
 import { pararVigia, vigiasAbertos } from "./vigia.js";
 import { configurarWebhook, webhookAtual } from "./webhook_saida.js";
@@ -61,6 +63,13 @@ const cfg = z
     VAPID_PUBLICA: z.string().optional(),
     VAPID_PRIVADA: z.string().optional(),
     VAPID_CONTATO: z.string().default("mailto:teo@mail.koreos.pro"),
+    // Cobrança (Asaas do KoreOS). Desligada (TEO_COBRANCA=0, o padrão do beta), todo mundo usa.
+    ASAAS_API_KEY: z.string().optional(),
+    ASAAS_API_URL: z.string().url().default("https://api.asaas.com/v3"),
+    ASAAS_WEBHOOK_TOKEN: z.string().optional(),
+    TEO_PRECO_CENTAVOS: z.coerce.number().int().min(100).default(3900),
+    TEO_TESTE_DIAS: z.coerce.number().int().min(0).default(14),
+    TEO_COBRANCA: z.enum(["0", "1"]).default("0"),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== "")));
 
@@ -648,6 +657,8 @@ const avisoDe401 = `Bearer resource_metadata="${origem}/.well-known/oauth-protec
 app.post("/mcp", async (req, reply) => {
   const acesso = await oauth.acessoDoToken(req.headers.authorization);
   const id = acesso?.assistente;
+  if (id && !(await acessoDoAssistente(id)))
+    return reply.code(402).send({ jsonrpc: "2.0", error: { code: -32000, message: `O teste grátis do Teo acabou. Assine em ${origem}/inicio para continuar.` }, id: null });
   if (!id) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
   const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
   if (!a || !supervisor.rodando(a.id)) {
@@ -842,6 +853,69 @@ app.post<{ Body: { url?: string } }>("/api/teo/ajustes/webhook", async (req, rep
   return { segredo: r.segredo };
 });
 
+// ─── Cobrança (Asaas do KoreOS) ───────────────────────────────────────────────────
+
+const cobranca = criarCobranca({
+  db,
+  apiKey: cfg.ASAAS_API_KEY,
+  apiUrl: cfg.ASAAS_API_URL,
+  precoCentavos: cfg.TEO_PRECO_CENTAVOS,
+  testeDias: cfg.TEO_TESTE_DIAS,
+  ligada: cfg.TEO_COBRANCA === "1",
+});
+
+async function acessoDoAssistente(id: string): Promise<boolean> {
+  const r = await db.query<{ user_id: string }>("SELECT user_id FROM assistentes WHERE id = $1", [id]);
+  return r.rows[0] ? cobranca.temAcesso(r.rows[0].user_id) : false;
+}
+
+app.get("/api/teo/assinatura", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  reply.header("Cache-Control", "no-store");
+  return cobranca.situacao(user.id);
+});
+
+app.post<{ Body: { documento?: string } }>("/api/teo/assinatura/assinar", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  if (!cfg.ASAAS_API_KEY) return reply.code(503).send({ erro: "A cobrança ainda não está ligada." });
+  try {
+    return { fatura: await cobranca.assinar({ id: user.id, nome: user.name, email: user.email }, String(req.body?.documento ?? "")) };
+  } catch (err) {
+    req.log.warn({ err: String(err).slice(0, 200) }, "assinatura falhou");
+    return reply.code(400).send({ erro: String((err as Error).message ?? err).replace(/^Asaas: /, "").slice(0, 200) });
+  }
+});
+
+app.post("/api/teo/assinatura/cancelar", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  await cobranca.cancelar(user.id);
+  return { ok: true };
+});
+
+// Webhook do Asaas (configurado na conta do KoreOS com o token ASAAS_WEBHOOK_TOKEN). Responde
+// 200 sempre que o token confere: o Asaas pausa a fila depois de erros seguidos.
+app.post<{ Body: Record<string, unknown> }>("/api/teo/asaas/webhook", async (req, reply) => {
+  const recebido = Buffer.from(String(req.headers["asaas-access-token"] ?? ""));
+  const esperado = Buffer.from(cfg.ASAAS_WEBHOOK_TOKEN ?? "");
+  if (!esperado.length || recebido.length !== esperado.length || !timingSafeEqual(recebido, esperado)) return reply.code(401).send();
+  try {
+    const r = await cobranca.webhook(req.body as never);
+    if (r) {
+      const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1", [r.usuario])).rows[0];
+      if (a && r.acesso && a.estado === "conectado" && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
+      req.log.info({ usuario: r.usuario, acesso: r.acesso }, "evento do Asaas aplicado");
+    }
+  } catch (err) {
+    req.log.warn({ err: String(err).slice(0, 200) }, "evento do Asaas falhou");
+  }
+  return { ok: true };
+});
+
 // ─── Central de avisos (Telegram do Teo, notificação do site, WhatsApp do KoreOS) ──────
 
 /** O que a pessoa mandou pelo Telegram ou pelo WhatsApp de avisos vai para o assistente dela. */
@@ -962,7 +1036,14 @@ async function vigiarConexoes() {
         app.log.warn({ assistente: a.id, logado: s.logado }, "WhatsApp caído; pedindo reconexão");
         await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
       }
-      if (!supervisor.rodando(a.id)) await supervisor.iniciar(a);
+      const pode = await cobranca.temAcesso(a.user_id);
+      if (!pode && supervisor.rodando(a.id)) {
+        // Teste acabou ou pagamento em atraso além da tolerância: o assistente para (a memória fica).
+        await central.entregar(a.id, { texto: `O seu teste grátis do Teo acabou. Para ele voltar a ler e avisar, assine em ${origem}/inicio.` }).catch(() => []);
+        supervisor.parar(a.id);
+        app.log.info({ assistente: a.id }, "assistente parado: sem assinatura");
+      }
+      if (pode && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
     } catch (err) {
       app.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "vigia do WhatsApp falhou");
     }
