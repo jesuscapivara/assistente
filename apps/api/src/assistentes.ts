@@ -30,6 +30,7 @@ export interface Assistente {
   estado: Estado;
   conectado_em?: Date | null;
   google_refresh?: string | null;
+  env_extra?: string | null;
   google_email?: string | null;
   atualizado_em?: Date | null;
 }
@@ -216,6 +217,37 @@ export function tokenPainelDe(cofre: Pick<Cofre, "derivar">, id: string): string
   return cofre.derivar(`painel:${id}`);
 }
 
+/**
+ * O que um assistente nunca recebe de env_extra: o que o isola dos outros e o liga ao
+ * produto. Uma variável extra com esse nome é ignorada.
+ */
+const PROTEGIDAS = new Set([
+  "PORT",
+  "DATABASE_URL",
+  "PGOPTIONS",
+  "EVOLUTION_API_URL",
+  "EVOLUTION_INSTANCE_TOKEN",
+  "EVOLUTION_GLOBAL_API_KEY",
+  "WEBHOOK_TOKEN",
+  "WEBHOOK_URL_PUBLICA",
+  "URL_INTERNA",
+  "DONO_NUMERO",
+  "MCP_TOKEN",
+  "PAINEL_TOKEN",
+  "TEO_PRODUTO",
+  "TEO_CONECTADO_EM",
+  "BETTER_AUTH_SECRET",
+  "RESEND_API_KEY",
+]);
+
+export function extrasPermitidos(extras: Record<string, unknown>): Record<string, string> {
+  const fora: Record<string, string> = {};
+  for (const [k, v] of Object.entries(extras)) {
+    if (/^[A-Z][A-Z0-9_]*$/.test(k) && !PROTEGIDAS.has(k) && v != null) fora[k] = String(v);
+  }
+  return fora;
+}
+
 export function webhookDe(a: Pick<Assistente, "porta">, host: string, token: string): string {
   return `http://${host}:${a.porta}/webhook/${token}`;
 }
@@ -228,8 +260,11 @@ export function ambienteDoAssistente(
   const env: Record<string, string> = {};
   for (const k of HERDADAS) if (base[k]) env[k] = base[k]!;
   const webhook = o.cofre.decifrar(a.webhook_token);
+  const extras = a.env_extra ? extrasPermitidos(JSON.parse(o.cofre.decifrar(a.env_extra)) as Record<string, unknown>) : {};
   return {
     ...env,
+    // Antes do resto: o que isola o assistente vem depois e não é sobrescrito.
+    ...extras,
     PORT: String(a.porta),
     DATABASE_URL: urlDoAssistente(o.urlDoBanco, a.esquema, o.cofre.decifrar(a.senha_db)),
     // Reforço do ALTER ROLE ... SET search_path: o processo só enxerga o schema dele.

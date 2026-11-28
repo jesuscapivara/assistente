@@ -375,6 +375,43 @@ app.post("/mcp", async (req, reply) => {
 });
 app.get("/mcp", async (_req, reply) => reply.code(405).header("Allow", "POST").send());
 
+// /arquivo: baixar e subir arquivos das conversas, com o mesmo token do /mcp (os scripts
+// do dono usam). Vai para o /arquivo do processo da pessoa.
+app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: 64 * 1024 * 1024 }, (_req, corpo, feito) => feito(null, corpo));
+
+async function arquivoDoAssistente(
+  req: { headers: Record<string, unknown>; method: string; url: string; body?: unknown; log: { warn(o: object, m: string): void } },
+  reply: import("fastify").FastifyReply,
+) {
+  const id = await oauth.assistenteDoToken(req.headers.authorization);
+  if (!id) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
+  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+  if (!a || !supervisor.rodando(a.id)) return reply.code(503).send({ error: "assistente desligado" });
+  const cabecalhos: Record<string, string> = { Authorization: `Bearer ${tokenMcpDe(cofre, a.id)}` };
+  for (const h of ["content-type", "x-nome-arquivo"]) {
+    const v = req.headers[h];
+    if (typeof v === "string") cabecalhos[h] = v;
+  }
+  const r = await fetch(`http://127.0.0.1:${a.porta}${req.url}`, {
+    method: req.method,
+    headers: cabecalhos,
+    body: req.method === "POST" && Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : undefined,
+    signal: AbortSignal.timeout(120_000),
+  }).catch((err) => {
+    req.log.warn({ err: String(err).slice(0, 200) }, "arquivo do assistente não respondeu");
+    return null;
+  });
+  if (!r) return reply.code(502).send();
+  reply.code(r.status);
+  for (const h of ["content-type", "content-disposition", "cache-control"]) {
+    const v = r.headers.get(h);
+    if (v) reply.header(h, v);
+  }
+  return reply.send(Buffer.from(await r.arrayBuffer()));
+}
+app.post("/arquivo", arquivoDoAssistente);
+app.get("/arquivo/:id", arquivoDoAssistente);
+
 app.log.info({ migracoes: aplicadas, email: Boolean(cfg.RESEND_API_KEY), whatsapp: Boolean(evolution) }, "KoreOS Teo no ar");
 await app.listen({ port: cfg.PORT, host: "0.0.0.0" });
 const n = await supervisor.iniciarTodos();

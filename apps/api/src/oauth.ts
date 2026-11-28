@@ -259,6 +259,25 @@ export function criarOAuth(db: Db) {
       await db.query(`UPDATE mcp_tokens SET revogado_em = now() WHERE ${coluna} = $1 AND revogado_em IS NULL`, [sha256(t)]);
     },
 
+    /**
+     * Chave pessoal (como o PAT do KoreOS): um token sem prazo, revogável, para os
+     * scripts e o Claude Code de quem prefere o cabeçalho Authorization ao OAuth.
+     * Mostrada uma vez; o banco guarda só o hash.
+     */
+    async criarChavePessoal(assistenteId: string, rotulo: string): Promise<string> {
+      await db.query(
+        `INSERT INTO mcp_clientes (client_id, metodo_auth, nome, redirect_uris)
+         VALUES ('teo-chave-pessoal', 'none', 'Chave pessoal', '{}') ON CONFLICT (client_id) DO NOTHING`,
+      );
+      const chave = `${PREFIXO_ACCESS}${aleatorio(32)}`;
+      await db.query(
+        `INSERT INTO mcp_tokens (assistente_id, client_id, rotulo, token_hash, expira_em, refresh_hash, refresh_expira_em)
+         VALUES ($1, 'teo-chave-pessoal', $2, $3, 'infinity', $4, now())`,
+        [assistenteId, rotulo.slice(0, 80), sha256(chave), sha256(`sem-refresh-${aleatorio(16)}`)],
+      );
+      return chave;
+    },
+
     /** O assistente dono de um access token válido, ou null. */
     async assistenteDoToken(authorization: unknown): Promise<string | null> {
       const m = /^Bearer\s+(\S+)$/i.exec(String(authorization ?? ""));
