@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Button, Checkbox, Input, PasswordInput, PasswordRequirements } from "ui";
+import { Button, Checkbox, Input, PasswordInput, PasswordRequirements, passwordMeetsPolicy } from "ui";
 import { Aviso, TelaDeAcesso } from "@/componentes/TelaDeAcesso";
 import { authCliente, mensagemDeErro } from "@/lib/auth-cliente";
 
@@ -19,6 +19,10 @@ export default function Cadastro() {
   async function cadastrar(e: React.FormEvent) {
     e.preventDefault();
     setErro("");
+    // O botão fica sempre aceso (apagado parecia quebrado): a conferência é aqui.
+    if (!nome.trim() || !email.trim() || !senha) return setErro("Preencha o nome, o e-mail e a senha.");
+    if (!passwordMeetsPolicy(senha)) return setErro("A senha ainda não cumpre os requisitos abaixo dela.");
+    if (!aceite) return setErro("Para criar a conta, aceite os termos e a política de privacidade.");
     setEnviando(true);
     const { error } = await authCliente.signUp.email({ name: nome.trim(), email: email.trim(), password: senha });
     setEnviando(false);
@@ -51,7 +55,7 @@ export default function Cadastro() {
           </span>
         </label>
         {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
-        <Button type="submit" variant="primary" className="w-full" loading={enviando} disabled={!nome || !email || !senha || !aceite}>
+        <Button type="submit" variant="primary" className="w-full" loading={enviando}>
           Criar conta
         </Button>
         <p className="m-0 text-center text-sm text-[var(--text-muted)]">

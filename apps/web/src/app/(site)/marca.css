@@ -235,6 +235,14 @@
   .rodape .grade{grid-template-columns:1fr 1fr}
   .rodape .grade>div:first-child{grid-column:1/-1}
 }
-@media (max-width:359px){
+/* No celular o botão lima do topo encostava no logo (QA de 28/11): fica só na gaveta e no
+   corpo da página, onde o primeiro botão já é o mesmo convite. */
+@media (max-width:520px){
   .topo .acoes .lima{display:none}
+}
+/* Entre o celular e o computador o menu apertava ("Como funciona" em duas linhas). */
+@media (min-width:861px) and (max-width:1100px){
+  .topo{padding:16px 28px;gap:12px}
+  .topo nav{gap:0;font-size:14px}
+  .topo nav a{padding:10px 7px;white-space:nowrap}
 }

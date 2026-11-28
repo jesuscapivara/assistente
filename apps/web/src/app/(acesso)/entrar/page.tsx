@@ -24,6 +24,8 @@ function Formulario() {
   async function entrar(e: React.FormEvent) {
     e.preventDefault();
     setErro("");
+    // O botão fica sempre aceso (apagado parecia quebrado): a conferência é aqui.
+    if (!email.trim() || !senha) return setErro("Preencha o e-mail e a senha.");
     setEnviando(true);
     const { error } = await authCliente.signIn.email({ email: email.trim(), password: senha });
     setEnviando(false);
@@ -43,7 +45,7 @@ function Formulario() {
         </Link>
       </div>
       {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
-      <Button type="submit" variant="primary" className="w-full" loading={enviando} disabled={!email || !senha}>
+      <Button type="submit" variant="primary" className="w-full" loading={enviando}>
         Entrar
       </Button>
       <p className="m-0 text-center text-sm text-[var(--text-muted)]">

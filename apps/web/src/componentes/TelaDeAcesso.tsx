@@ -1,5 +1,6 @@
 import { Alert } from "ui";
 import { LadoDaMarca } from "./entrada/LadoDaMarca";
+import { SempreClaro } from "./entrada/SempreClaro";
 
 /**
  * Moldura das telas de entrar, cadastro, senha e ligar agente. Copiada de
@@ -9,6 +10,7 @@ import { LadoDaMarca } from "./entrada/LadoDaMarca";
 export function TelaDeAcesso({ titulo, subtitulo, children }: { titulo: string; subtitulo?: string; children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-[var(--surface-raised)] text-[var(--text-strong)] lg:grid lg:grid-cols-[minmax(0,1fr)_480px]">
+      <SempreClaro />
       <LadoDaMarca />
       <main className="flex justify-center border-t border-[var(--line-subtle)] px-5 py-8 lg:items-center lg:border-l lg:border-t-0 lg:px-14">
         <div data-entrada-form className="flex w-full max-w-[380px] flex-col gap-5">

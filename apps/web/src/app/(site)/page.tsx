@@ -39,7 +39,7 @@ function Chamada({ segundo }: { segundo?: React.ReactNode }) {
       </div>
       <p className="miudo garante">
         Beta por convite:{" "}
-        <a href={`mailto:${EMAIL_CONVITE}?subject=Convite%20para%20o%20Teo`}>peça o seu acesso</a>. R$ 39/mês, {DIAS_GARANTIA}{" "}
+        <a href={`mailto:${EMAIL_CONVITE}?subject=Convite%20para%20o%20Teo`}>peça o seu acesso</a>. R$ 39/mês, {DIAS_GARANTIA}{" "}
         dias de garantia.
       </p>
     </>
@@ -230,7 +230,7 @@ export default async function Landing() {
               <li>
                 <h3>Conecte o WhatsApp</h3>
                 <p>
-                  Pelo QR code, como no WhatsApp Web. O Teo lê o histórico que já existe e monta a ficha de cada pessoa: quem é,
+                  Com um código ou QR code, como no WhatsApp Web. O Teo lê o histórico que já existe e monta a ficha de cada pessoa: quem é,
                   como você fala com ela e o que está em aberto.
                 </p>
               </li>
@@ -291,7 +291,7 @@ export default async function Landing() {
                 </div>
                 <div>
                   <h3>Arquivo no lugar certo</h3>
-                  <p>O que chega pelo WhatsApp vai para o seu Drive ou OneDrive, sem ficar guardado no servidor.</p>
+                  <p>Peça e o arquivo da conversa vai para a pasta certa do seu Drive ou OneDrive, ou ligue para ir sozinho. Nada fica guardado no servidor.</p>
                 </div>
               </div>
               <div>
@@ -386,7 +386,7 @@ export default async function Landing() {
                   <span className="n">05</span>
                   <p>
                     Seus dados <b>são seus.</b>
-                    <small>Não treinam IA. Você baixa tudo e exclui quando quiser. Arquivo fica no seu Drive ou OneDrive.</small>
+                    <small>Não usamos os seus dados para treinar IA. Você baixa tudo e exclui quando quiser. Arquivo fica no seu Drive ou OneDrive.</small>
                   </p>
                 </li>
               </ol>

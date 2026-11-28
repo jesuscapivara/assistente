@@ -37,7 +37,10 @@ export function LadoDaMarca() {
     >
       <SementesAoVento alvo={limao} juntar={false} />
       <div className="relative z-10">
-        <KoreBrandLogo size="sm" priority />
+        {/* O logo leva de volta à landing: quem caiu no login por engano tem por onde sair. */}
+        <a href="/" aria-label="KoreOS Teo, página inicial" className="inline-block">
+          <KoreBrandLogo size="sm" priority />
+        </a>
       </div>
       <p className="relative z-10 m-0 mt-5 max-w-[560px] font-[family-name:var(--font-display)] text-[32px] font-light leading-[0.98] tracking-[-0.035em] text-[var(--text-strong)] [text-wrap:balance] lg:my-auto lg:text-[58px]">
         Seu WhatsApp, lembrado e <b className="font-extrabold">respondido.</b>

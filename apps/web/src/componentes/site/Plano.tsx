@@ -19,7 +19,7 @@ export function Plano() {
       <div>
         <h3 id="plano-teo">Teo</h3>
         <div className="preco" style={{ marginTop: 14 }}>
-          R$ {PRECO_MENSAL}
+          R$ {PRECO_MENSAL}
           <small> /mês</small>
         </div>
         <p className="sup" style={{ marginTop: 10 }}>
@@ -34,7 +34,6 @@ export function Plano() {
       <Link className="btn lima" href="/cadastro">
         Quero o meu acesso →
       </Link>
-      <p className="sup">O agente de IA não está incluído: você usa o plano que já tem.</p>
     </article>
   );
 }
