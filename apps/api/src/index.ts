@@ -185,7 +185,12 @@ const depsControle: DepsControle = {
 };
 const depsAutonomia = { ...base, evolution, padrao: cfg.AUTONOMIA_PADRAO, janelaMin: cfg.JANELA_VETO_MIN };
 
-const opcoesTranscricao = { apiKey: cfg.OPENAI_API_KEY, modelo: cfg.MODELO_TRANSCRICAO, url: cfg.TRANSCRICAO_URL };
+const opcoesTranscricao = {
+  apiKey: cfg.OPENAI_API_KEY,
+  modelo: cfg.MODELO_TRANSCRICAO,
+  url: cfg.TRANSCRICAO_URL,
+  aoUsarReserva: (motivo: string) => app.log.info({ motivo }, "whisper local não respondeu a tempo: transcrição pela OpenAI"),
+};
 const transcreverAudio =
   cfg.TRANSCRICAO_URL || cfg.OPENAI_API_KEY
     ? async (bruto: Record<string, unknown>) => transcrever(await evolution.baixarMidia(bruto), opcoesTranscricao)
