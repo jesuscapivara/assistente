@@ -39,6 +39,13 @@ branch nela.
 - As travas do envio automático são conferidas no banco, no mesmo UPDATE que reserva o rascunho
   (`repo.reservarEnvio`): entre ler e enviar, o dono pode vetar, ajustar, pausar, baixar o nível,
   tirar a pessoa ou responder à mão. Não confira só em memória antes de enviar.
+- **Disparo em massa não sai, nem a pedido do dono** (pedido do Lucas, 28/11/2026): `apps/api/src/anti_disparo.ts`,
+  conferido em `executarEnvio` e no `preparar_mensagem` do MCP. Texto parecido para mais de 3 conversas em 24 h,
+  mais de 5 pessoas por dia que nunca escreveram e e-mail com mais de 10 destinatários são recusados. Não
+  afrouxe nem crie caminho de envio que passe por fora.
+- No KoreOS Teo (`TEO_AVISOS_URL`), o `avisar` entrega primeiro à central de avisos do produto
+  (`apps/api/src/central_avisos.ts`: Telegram do Teo, notificação do site, WhatsApp do KoreOS); só sem canal ligado
+  cai no chat consigo mesmo. Os comandos que chegam por esses canais voltam ao assistente por `/interno/comando`.
 - Tudo que o assistente escreve ao dono passa pela função `avisar`: pelo bot do Telegram,
   quando `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` existem (o WhatsApp não notifica mensagem
   da própria conta), ou pelo chat dele consigo mesmo, com 🤖, registrando o id em `enviadas`

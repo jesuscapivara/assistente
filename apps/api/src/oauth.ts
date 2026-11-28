@@ -45,7 +45,8 @@ export function metadadosDoRecurso(origem: string) {
     resource: `${origem}/mcp`,
     authorization_servers: [origem],
     bearer_methods_supported: ["header"],
-    scopes_supported: [ESCOPO],
+    // offline_access: o ChatGPT pede para receber refresh token (o Teo sempre entrega).
+    scopes_supported: [ESCOPO, "offline_access"],
     resource_name: "KoreOS Teo",
   };
 }
@@ -61,7 +62,8 @@ export function metadadosDoServidor(origem: string) {
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
-    scopes_supported: [ESCOPO],
+    // offline_access: o ChatGPT pede para receber refresh token (o Teo sempre entrega).
+    scopes_supported: [ESCOPO, "offline_access"],
   };
 }
 

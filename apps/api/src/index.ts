@@ -333,6 +333,7 @@ const app = criarServidor({
         google,
         microsoft: depsControle.microsoft,
         arquivos: arquivosMcp,
+        linkPublico: cfg.TEO_LINK_BASE ? new URL(cfg.TEO_LINK_BASE).origin : undefined,
         // Mesmo texto do resumo da manhã, sem modelo; não grava a pauta das letras.
         resumo: async () => (await montarResumo(base)).texto,
       }

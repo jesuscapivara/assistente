@@ -210,6 +210,20 @@ describe.skipIf(!URL_TESTE)("vigia na chegada das mensagens", () => {
     expect(acoes.rows).toEqual([{ ferramenta: "definir_importancia", permissao: "rascunhar" }]);
   });
 
+  it("search e fetch no formato do ChatGPT", async () => {
+    const deps = { db, dono: "Lucas", fuso: "America/Sao_Paulo", linkPublico: "https://teo.exemplo" };
+    const lista = (await tratarMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, deps, "ler")) as any;
+    const busca = lista.result.tools.find((t: any) => t.name === "search");
+    expect(busca.annotations.readOnlyHint).toBe(true);
+    expect(busca.outputSchema.properties.results).toBeTruthy();
+    const r = (await tratarMcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "search", arguments: { query: "conversa antiga" } } }, deps, "ler")) as any;
+    const { results } = JSON.parse(r.result.content[0].text);
+    expect(results[0]).toEqual({ id: `conversa:${BRUNO}`, title: expect.stringContaining("Bruno"), url: expect.stringMatching(/^https:\/\/teo\.exemplo\//) });
+    const f = (await tratarMcp({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "fetch", arguments: { id: results[0].id } } }, deps, "ler")) as any;
+    expect(f.result.structuredContent).toMatchObject({ id: results[0].id, title: "Conversa com Bruno" });
+    expect(f.result.structuredContent.text).toContain("conversa antiga 4");
+  });
+
   it("webhook recusa endereço interno e desliga com vazio", async () => {
     expect(await configurarWebhook(db, "https://localhost/x")).toEqual({ ok: false, motivo: "o endereço precisa ser público" });
     expect(await configurarWebhook(db, "")).toEqual({ ok: true, segredo: null });
