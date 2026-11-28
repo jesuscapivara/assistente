@@ -1,10 +1,11 @@
 import type { Db } from "./db.js";
 
 /**
- * Cobrança do KoreOS Teo (28/11/2026, decisão do Lucas: mensal fixo, Asaas do KoreOS).
- * Uma assinatura mensal por pessoa, com fatura em que ela escolhe Pix, boleto ou cartão no
- * próprio Asaas: dado de cartão nunca passa pelo Teo. A primeira cobrança vence no fim do
- * teste grátis. O acesso é liberado pelo webhook, nunca pela volta do navegador.
+ * Cobrança do KoreOS Teo (28/11/2026, decisão do Lucas: mensal fixo, Asaas do KoreOS, sem
+ * teste grátis e com garantia de reembolso de 7 dias, "igual o KoreOS, a diferença é só o
+ * tempo"). Uma assinatura mensal por pessoa, com fatura em que ela escolhe Pix, boleto ou
+ * cartão no próprio Asaas: dado de cartão nunca passa pelo Teo. A primeira cobrança vence no
+ * dia. O acesso é liberado pelo webhook, nunca pela volta do navegador.
  *
  * A conta do Asaas é a mesma do KoreOS: a referência `teo|<usuário>` separa o que é do Teo
  * (o webhook do KoreOS registra esses eventos como de organização desconhecida e segue).
@@ -15,7 +16,10 @@ export interface OpcoesCobranca {
   apiKey?: string;
   apiUrl: string;
   precoCentavos: number;
+  /** Teste grátis em dias (0 = sem teste, a decisão atual). */
   testeDias: number;
+  /** Garantia de reembolso, em dias desde o primeiro pagamento. */
+  garantiaDias: number;
   /** Desligada (beta), todo mundo usa; ligada, vale a regra do acesso. */
   ligada: boolean;
   fetcher?: typeof fetch;
@@ -30,7 +34,20 @@ export interface Situacao {
   fatura_url: string | null;
   preco_centavos: number;
   cobranca_ligada: boolean;
+  /** Até quando cancelar devolve o dinheiro (null antes do primeiro pagamento). */
+  garantia_ate: Date | null;
+  garantia_dias: number;
 }
+
+/** O que aconteceu no cancelamento. Boleto não aceita estorno: vira devolução manual por Pix. */
+export interface ResultadoCancelamento {
+  garantia: boolean;
+  estornadas: string[];
+  manual: { id: string; valor: number }[];
+}
+
+const PAGO = new Set(["CONFIRMED", "RECEIVED"]);
+const ESTORNAVEL = new Set(["CREDIT_CARD", "PIX"]);
 
 /** Dias de tolerância depois do vencimento, antes de cortar (Pix e boleto levam um tempo). */
 const TOLERANCIA_DIAS = 3;
@@ -59,10 +76,11 @@ export function criarCobranca(o: OpcoesCobranca) {
     return j as T;
   }
 
-  /** Garante a linha da pessoa: quem chega agora começa no teste grátis. */
+  /** Garante a linha da pessoa: sem teste, começa aguardando o primeiro pagamento. */
   async function linha(usuarioId: string) {
     await db.query(
-      `INSERT INTO assinaturas (usuario_id, status, teste_ate) VALUES ($1, 'teste', now() + make_interval(days => $2))
+      `INSERT INTO assinaturas (usuario_id, status, teste_ate)
+       VALUES ($1, CASE WHEN $2::int > 0 THEN 'teste' ELSE 'aguardando' END, CASE WHEN $2::int > 0 THEN now() + make_interval(days => $2::int) END)
        ON CONFLICT (usuario_id) DO NOTHING`,
       [usuarioId, o.testeDias],
     );
@@ -74,7 +92,10 @@ export function criarCobranca(o: OpcoesCobranca) {
       fatura_url: string | null;
       cliente_id: string | null;
       assinatura_id: string | null;
-    }>("SELECT isento, status, teste_ate, pago_ate, fatura_url, cliente_id, assinatura_id FROM assinaturas WHERE usuario_id = $1", [usuarioId]);
+      primeiro_pagamento_em: Date | null;
+    }>("SELECT isento, status, teste_ate, pago_ate, fatura_url, cliente_id, assinatura_id, primeiro_pagamento_em FROM assinaturas WHERE usuario_id = $1", [
+      usuarioId,
+    ]);
     return r.rows[0];
   }
 
@@ -96,6 +117,8 @@ export function criarCobranca(o: OpcoesCobranca) {
         fatura_url: l.status === "ativa" || l.status === "cancelada" ? null : l.fatura_url,
         preco_centavos: o.precoCentavos,
         cobranca_ligada: o.ligada,
+        garantia_ate: l.primeiro_pagamento_em ? new Date(new Date(l.primeiro_pagamento_em).getTime() + o.garantiaDias * 86400_000) : null,
+        garantia_dias: o.garantiaDias,
       };
     },
 
@@ -112,8 +135,9 @@ export function criarCobranca(o: OpcoesCobranca) {
       const cliente =
         l.cliente_id ??
         (await asaas<{ id: string }>("POST", "/customers", { name: u.nome || u.email, email: u.email, cpfCnpj: doc, externalReference: REFERENCIA(u.id), notificationDisabled: false })).id;
-      // A primeira cobrança vence no fim do teste (ou amanhã, se o teste já acabou).
-      const fimTeste = l.teste_ate && new Date(l.teste_ate) > new Date() ? new Date(l.teste_ate) : new Date(Date.now() + 86400_000);
+      // Sem teste, a primeira cobrança vence hoje (no fuso de Brasília); com teste, no fim dele.
+      const hoje = new Date(Date.now() - 3 * 3600_000);
+      const fimTeste = l.teste_ate && new Date(l.teste_ate) > new Date() ? new Date(l.teste_ate) : hoje;
       const assinatura = await asaas<{ id: string }>("POST", "/subscriptions", {
         customer: cliente,
         billingType: "UNDEFINED",
@@ -127,7 +151,7 @@ export function criarCobranca(o: OpcoesCobranca) {
       const fatura = cobrancas.data?.[0]?.invoiceUrl ?? null;
       await db.query(
         `UPDATE assinaturas SET cliente_id = $2, assinatura_id = $3, fatura_url = $4,
-           status = CASE WHEN status = 'teste' THEN 'teste' ELSE 'aguardando' END, atualizado_em = now()
+           status = CASE WHEN status = 'teste' THEN 'teste' WHEN status = 'ativa' THEN 'ativa' ELSE 'aguardando' END, atualizado_em = now()
          WHERE usuario_id = $1`,
         [u.id, cliente, assinatura.id, fatura],
       );
@@ -135,11 +159,43 @@ export function criarCobranca(o: OpcoesCobranca) {
       return fatura;
     },
 
-    /** Cancela a renovação: o acesso segue até o fim do período pago. */
-    async cancelar(usuarioId: string): Promise<void> {
+    /**
+     * Cancela. Dentro da garantia (como no KoreOS): encerra a assinatura, corta o acesso na
+     * hora e estorna o que foi pago no cartão e no Pix; boleto não aceita estorno e volta na
+     * lista `manual`, para a devolução por Pix. Fora dela: só encerra a renovação, e o
+     * acesso segue até o fim do período pago. A assinatura é encerrada antes do estorno, para
+     * o evento do estorno já achar a pessoa cancelada.
+     */
+    async cancelar(usuarioId: string): Promise<ResultadoCancelamento> {
       const l = await linha(usuarioId);
+      const desde = l.primeiro_pagamento_em ? new Date(l.primeiro_pagamento_em) : null;
+      const garantia = Boolean(desde && Date.now() - desde.getTime() <= o.garantiaDias * 86400_000);
       if (l.assinatura_id) await asaas("DELETE", `/subscriptions/${l.assinatura_id}`).catch(() => undefined);
-      await db.query("UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, fatura_url = NULL, atualizado_em = now() WHERE usuario_id = $1", [usuarioId]);
+      await db.query(
+        `UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, fatura_url = NULL,
+           pago_ate = CASE WHEN $2 THEN now() - interval '4 days' ELSE pago_ate END, atualizado_em = now()
+         WHERE usuario_id = $1`,
+        [usuarioId, garantia],
+      );
+      const r: ResultadoCancelamento = { garantia, estornadas: [], manual: [] };
+      if (!garantia || !l.assinatura_id || !desde) return r;
+      const pagas = await asaas<{ data?: { id: string; status: string; billingType: string; value: number }[] }>(
+        "GET",
+        `/subscriptions/${l.assinatura_id}/payments?limit=100`,
+      ).catch(() => ({ data: [] as { id: string; status: string; billingType: string; value: number }[] }));
+      for (const c of (pagas.data ?? []).filter((x) => PAGO.has(x.status))) {
+        if (!ESTORNAVEL.has(c.billingType)) {
+          r.manual.push({ id: c.id, valor: c.value });
+          continue;
+        }
+        try {
+          await asaas("POST", `/payments/${c.id}/refund`, { description: `Garantia de ${o.garantiaDias} dias do KoreOS Teo` });
+          r.estornadas.push(c.id);
+        } catch {
+          r.manual.push({ id: c.id, valor: c.value });
+        }
+      }
+      return r;
     },
 
     /**
@@ -167,8 +223,9 @@ export function criarCobranca(o: OpcoesCobranca) {
         const venc = new Date(`${pagamento.dueDate}T12:00:00Z`);
         const ate = new Date(Date.UTC(venc.getUTCFullYear(), venc.getUTCMonth() + 1, venc.getUTCDate(), 12));
         await db.query(
-          `UPDATE assinaturas SET status = 'ativa', pago_ate = GREATEST(COALESCE(pago_ate, $2), $2), fatura_url = NULL, atualizado_em = now()
-           WHERE usuario_id = $1`,
+          `UPDATE assinaturas SET status = 'ativa', pago_ate = GREATEST(COALESCE(pago_ate, $2), $2), fatura_url = NULL,
+             primeiro_pagamento_em = COALESCE(primeiro_pagamento_em, now()), atualizado_em = now()
+           WHERE usuario_id = $1 AND status <> 'cancelada'`,
           [usuario, ate],
         );
       } else if (tipo === "PAYMENT_OVERDUE") {

@@ -13,6 +13,8 @@ interface Situacao {
   fatura_url: string | null;
   preco_centavos: number;
   cobranca_ligada: boolean;
+  garantia_ate: string | null;
+  garantia_dias: number;
 }
 
 const data = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
@@ -46,8 +48,13 @@ export function Assinatura() {
     window.location.href = j.fatura;
   }
 
+  const naGarantia = Boolean(s.garantia_ate && new Date(s.garantia_ate) > new Date());
+
   async function cancelar() {
-    if (!confirm("Cancelar a assinatura? O Teo segue até o fim do período pago.")) return;
+    const aviso = naGarantia
+      ? `Cancelar dentro da garantia? O Teo para agora e devolvemos o que você pagou (cartão e Pix voltam pelo Asaas; boleto devolvemos por Pix).`
+      : "Cancelar a assinatura? O Teo segue até o fim do período pago, e nada mais é cobrado.";
+    if (!confirm(aviso)) return;
     await fetch("/api/teo/assinatura/cancelar", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     window.location.reload();
   }
@@ -55,9 +62,7 @@ export function Assinatura() {
   const titulo =
     s.status === "ativa"
       ? `Ativa até ${data(s.pago_ate)}`
-      : s.status === "teste" && s.acesso
-        ? `Teste grátis até ${data(s.teste_ate)}`
-        : s.status === "atrasada"
+      : s.status === "atrasada"
           ? "Pagamento em atraso"
           : s.status === "cancelada"
             ? s.acesso
@@ -71,13 +76,14 @@ export function Assinatura() {
         <div>
           <CardTitle>Assinatura</CardTitle>
           <CardSubtitle>
-            {reais(s.preco_centavos)} por mês. Pix, boleto ou cartão, pelo Asaas. Cancele quando quiser.
+            {reais(s.preco_centavos)} por mês, no Pix, boleto ou cartão, pelo Asaas. Garantia de {s.garantia_dias} dias: cancele nesse prazo e
+            devolvemos o valor.{naGarantia ? ` Sua garantia vai até ${data(s.garantia_ate)}.` : ""}
           </CardSubtitle>
         </div>
         <Badge variant={s.acesso ? "success" : "warning"}>{titulo}</Badge>
       </CardHeader>
       <CardBody>
-        {!s.acesso ? <Aviso tipo="erro">O Teo está parado. Assine para ele voltar a ler e avisar; a sua memória está guardada.</Aviso> : null}
+        {!s.acesso ? <Aviso tipo="erro">O Teo começa a ler e avisar assim que o primeiro pagamento for confirmado. Se ele parou, a sua memória está guardada.</Aviso> : null}
         {s.fatura_url ? (
           <a className="text-sm underline" href={s.fatura_url}>
             Abrir a fatura

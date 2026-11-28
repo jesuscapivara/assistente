@@ -29,6 +29,7 @@ import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
 import { criarCobranca } from "./cobranca.js";
+import { criarTelegram } from "./telegram.js";
 import { timingSafeEqual } from "node:crypto";
 import { gravarPastas, lerPastas, type Pastas } from "./arquivos_nuvem.js";
 import { pararVigia, vigiasAbertos } from "./vigia.js";
@@ -68,7 +69,11 @@ const cfg = z
     ASAAS_API_URL: z.string().url().default("https://api.asaas.com/v3"),
     ASAAS_WEBHOOK_TOKEN: z.string().optional(),
     TEO_PRECO_CENTAVOS: z.coerce.number().int().min(100).default(3900),
-    TEO_TESTE_DIAS: z.coerce.number().int().min(0).default(14),
+    // Sem teste grátis (decisão do Lucas): paga para usar, com garantia de reembolso.
+    TEO_TESTE_DIAS: z.coerce.number().int().min(0).default(0),
+    TEO_GARANTIA_DIAS: z.coerce.number().int().min(0).default(7),
+    // Chat da equipe no Telegram (o mesmo dos avisos de deploy do KoreOS): estorno manual.
+    TEO_EQUIPE_CHAT_ID: z.string().optional(),
     TEO_COBRANCA: z.enum(["0", "1"]).default("0"),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== "")));
@@ -861,6 +866,7 @@ const cobranca = criarCobranca({
   apiUrl: cfg.ASAAS_API_URL,
   precoCentavos: cfg.TEO_PRECO_CENTAVOS,
   testeDias: cfg.TEO_TESTE_DIAS,
+  garantiaDias: cfg.TEO_GARANTIA_DIAS,
   ligada: cfg.TEO_COBRANCA === "1",
 });
 
@@ -893,8 +899,19 @@ app.post("/api/teo/assinatura/cancelar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
-  await cobranca.cancelar(user.id);
-  return { ok: true };
+  const r = await cobranca.cancelar(user.id);
+  if (r.garantia) {
+    const a = await assistenteDoUsuario(db, user.id);
+    if (a) supervisor.parar(a.id);
+  }
+  // Boleto (ou estorno recusado) dentro da garantia: a equipe devolve por Pix.
+  if (r.manual.length) {
+    const texto = `💸 Teo: reembolso manual da garantia para ${user.email}: ${r.manual.map((m) => `${m.id} (R$ ${m.valor})`).join(", ")}. Devolver por Pix ou pelo painel do Asaas.`;
+    req.log.warn({ usuario: user.id, cobrancas: r.manual.map((m) => m.id) }, "reembolso manual pendente");
+    if (cfg.TEO_TELEGRAM_BOT_TOKEN && cfg.TEO_EQUIPE_CHAT_ID)
+      await criarTelegram(cfg.TEO_TELEGRAM_BOT_TOKEN, cfg.TEO_EQUIPE_CHAT_ID).enviarTexto(texto).catch(() => undefined);
+  }
+  return r;
 });
 
 // Webhook do Asaas (configurado na conta do KoreOS com o token ASAAS_WEBHOOK_TOKEN). Responde
