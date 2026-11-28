@@ -17,6 +17,14 @@ export default function Termos() {
         assume esse risco.
       </p>
 
+      <h2>O Teo exige o seu agente de IA</h2>
+      <p>
+        O Teo não tem um cérebro próprio para conversar com você. Ele guarda e organiza as suas conversas, avisa o que é importante e
+        executa o que você pedir; quem conversa, pesquisa e decide é o agente de IA que você ligar a ele pelo protocolo MCP (Claude,
+        ChatGPT, Gemini ou outro compatível), no plano que você já tem com esse fornecedor. Ligar um agente é obrigatório para usar o
+        Teo. A IA própria do Teo faz só o trabalho de fundo: ler as conversas novas, manter as fichas e preparar avisos e resumos.
+      </p>
+
       <h2>Nada sai sem você</h2>
       <p>
         Por padrão o Teo só envia o que você aprova. Você pode dar a ele mais autonomia com contatos específicos, e retira quando quiser.

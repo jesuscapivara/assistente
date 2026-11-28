@@ -9,6 +9,11 @@ Comandos na raiz: `npm run typecheck`, `npm test`, `npm run build` (todos os wor
 A VM atual (koreos-vps) continua na branch antiga, com o compose na raiz: não faça deploy desta
 branch nela.
 
+- **O cérebro é o agente de IA da pessoa, pelo MCP** (KoreOS Teo, decisão de 28/11/2026; ver a seção 1.1 do
+  plano do produto). A IA do servidor só faz trabalho de fundo com o modelo leve (ler conversas, fichas,
+  retrato, briefing, risco, foto, áudio, rascunho da autonomia). Funcionalidade nova que precise de
+  raciocínio, conversa ou pesquisa vira ferramenta do MCP em `apps/api/src/mcp.ts`, não chamada de modelo
+  no servidor. Não use a assinatura do Claude de ninguém como cérebro no servidor: os termos não permitem.
 - Código, comentários, commits e mensagens ao usuário em português. Comentário explica o porquê.
 - **Envio a contato só por `executarEnvio` (`apps/api/src/controle.ts`).** O Claude não recebe ferramenta
   de envio. Sai pelo `ok` do dono, ou pela autonomia que ele deu ao contato (`apps/api/src/autonomia.ts`):

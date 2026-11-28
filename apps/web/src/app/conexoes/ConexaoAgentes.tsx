@@ -65,10 +65,17 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>Claude, Claude Code e outros agentes</CardTitle>
-          <CardSubtitle>Com o Teo ligado, o agente lê as suas conversas e prepara mensagens. Nada sai sem o seu sim.</CardSubtitle>
+          <CardTitle>Seu agente de IA (obrigatório)</CardTitle>
+          <CardSubtitle>
+            O Teo é a memória e as mãos; o cérebro é o seu agente: Claude, ChatGPT, Gemini ou qualquer um compatível com MCP, no seu próprio
+            plano. É por ele que você conversa com o Teo, pergunta e pede. Nada sai sem o seu sim.
+          </CardSubtitle>
         </div>
-        {agentes.conexoes.length ? <Badge>{agentes.conexoes.length} ligado{agentes.conexoes.length > 1 ? "s" : ""}</Badge> : null}
+        {agentes.conexoes.length ? (
+          <Badge variant="success">{agentes.conexoes.length} ligado{agentes.conexoes.length > 1 ? "s" : ""}</Badge>
+        ) : (
+          <Badge variant="warning">Falta ligar</Badge>
+        )}
       </CardHeader>
       <CardBody>
         {!habilitado ? (
@@ -88,6 +95,11 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
                 </li>
                 <li>
                   <strong>Claude Code</strong>: rode o comando abaixo e, no Claude Code, <code>/mcp</code> para autorizar.
+                </li>
+                <li>
+                  <strong>ChatGPT, Gemini e outros</strong>: em qualquer app ou cliente que aceite servidor MCP remoto, cole o endereço e
+                  autorize nesta conta. Se ele pedir um cabeçalho <code>Authorization</code> em vez de autorização pelo navegador, use uma
+                  chave pessoal (abaixo).
                 </li>
               </ul>
               <div className="flex items-center gap-2">

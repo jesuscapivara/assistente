@@ -5,7 +5,7 @@ import { buttonVariants } from "ui/lib/button-variants";
 import { Cabecalho } from "@/componentes/Cabecalho";
 import { ExcluirConta } from "@/componentes/ExcluirConta";
 import { lerApi, lerSessao } from "@/lib/sessao";
-import type { Conexoes } from "@/lib/tipos";
+import type { Agentes, Conexoes } from "@/lib/tipos";
 
 export const dynamic = "force-dynamic";
 
@@ -13,12 +13,14 @@ export default async function Inicio() {
   const sessao = await lerSessao();
   if (!sessao) redirect("/entrar");
   const primeiroNome = sessao.user.name.trim().split(/\s+/)[0];
-  const c = await lerApi<Conexoes>("/api/teo/conexoes");
+  const [c, agentes] = await Promise.all([lerApi<Conexoes>("/api/teo/conexoes"), lerApi<Agentes>("/api/teo/agentes")]);
   const conectado = c?.whatsapp.estado === "conectado";
+  const temAgente = Boolean(agentes?.conexoes.length);
 
   const resumo = c
     ? [
         { nome: "WhatsApp", ligado: conectado },
+        { nome: "Agente de IA", ligado: temAgente },
         { nome: "Google", ligado: c.google.ligado },
         { nome: "Microsoft", ligado: c.microsoft.ligado },
         { nome: "KoreOS", ligado: c.koreos.ligado },
@@ -34,6 +36,31 @@ export default async function Inicio() {
         {conectado ? "O Teo está acompanhando as suas conversas." : "Sua conta está pronta. Falta ligar o Teo ao seu WhatsApp."}
       </p>
       <div className="flex flex-col gap-3">
+        {!conectado || !temAgente ? (
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Para o Teo funcionar</CardTitle>
+                <CardSubtitle>São duas conexões obrigatórias. O resto é opcional.</CardSubtitle>
+              </div>
+            </CardHeader>
+            <CardBody>
+              <ol className="flex flex-col gap-2 text-sm">
+                <li className="flex items-center justify-between gap-3">
+                  <span>1. Conectar o seu WhatsApp</span>
+                  <Badge variant={conectado ? "success" : "warning"}>{conectado ? "Feito" : "Falta"}</Badge>
+                </li>
+                <li className="flex items-center justify-between gap-3">
+                  <span>2. Ligar o seu agente de IA (Claude, ChatGPT, Gemini…): é ele quem conversa e pensa</span>
+                  <Badge variant={temAgente ? "success" : "warning"}>{temAgente ? "Feito" : "Falta"}</Badge>
+                </li>
+              </ol>
+              <Link href="/conexoes" className={`mt-3 ${buttonVariants({ variant: "primary", size: "sm" })}`}>
+                Ir para Conexões
+              </Link>
+            </CardBody>
+          </Card>
+        ) : null}
         <Card>
           <CardHeader>
             <div>
