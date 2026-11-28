@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Badge, Button, Input } from "ui";
 import { EmptyState, Panel, PanelBody } from "@/componentes/casca";
 import { Aviso } from "@/componentes/TelaDeAcesso";
-import { agir, haQuanto, horario, type DadosAgora } from "@/lib/app";
+import { agir, haQuanto, horario, pedacosWhatsapp, type DadosAgora } from "@/lib/app";
 
 /** Abre a conversa no WhatsApp do próprio aparelho (número do jid). */
 const noWhatsapp = (jid: string) => `https://wa.me/${jid.split("@")[0]}`;
@@ -47,7 +47,7 @@ export function Agora({ d }: { d: DadosAgora }) {
       ) : null}
 
       {d.rascunhos.length ? (
-        <Secao titulo="Para aprovar" contagem={d.rascunhos.length}>
+        <Secao titulo="Para aprovar" contagem={d.rascunhos.length} largo>
           {d.rascunhos.map((r) => (
             <Rascunho key={r.id} r={r} ocupado={ocupado} fazer={fazer} />
           ))}
@@ -55,19 +55,27 @@ export function Agora({ d }: { d: DadosAgora }) {
       ) : null}
 
       {d.respostas.length ? (
-        <Secao titulo="Responderam" contagem={d.respostas.length}>
-          {d.respostas.map((v) => (
-            <Cartao key={v.id}>
-              <Linha nome={v.nome} meta={haQuanto(v.respondido_em)} />
-              {v.motivo ? <p className="text-caption text-[var(--color-text-secondary)]">Você esperava: {v.motivo}</p> : null}
-              {v.texto ? <Citacao>{v.texto}</Citacao> : null}
-              <Acoes>
-                <a className="text-sm font-medium underline" href={noWhatsapp(v.jid)} target="_blank" rel="noreferrer">
-                  Abrir no WhatsApp
-                </a>
-              </Acoes>
-            </Cartao>
-          ))}
+        <Secao titulo="Responderam" contagem={d.respostas.length} largo>
+          <Cartao>
+            <ul className="flex flex-col divide-y divide-[var(--color-border)]">
+              {d.respostas.map((v) => (
+                <li key={v.id} className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">
+                  <Linha nome={v.nome} meta={haQuanto(v.respondido_em)} />
+                  {v.texto ? (
+                    <p className="line-clamp-2 text-sm text-[var(--color-text-primary)]">
+                      <Formatado texto={v.texto} />
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-x-3 text-caption text-[var(--color-text-secondary)]">
+                    {v.motivo ? <span>Você esperava: {v.motivo}</span> : null}
+                    <a className="font-medium text-[var(--color-text-primary)] underline" href={noWhatsapp(v.jid)} target="_blank" rel="noreferrer">
+                      Abrir no WhatsApp
+                    </a>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Cartao>
         </Secao>
       ) : null}
 
@@ -76,7 +84,7 @@ export function Agora({ d }: { d: DadosAgora }) {
           {d.esperando.map((e) => (
             <Cartao key={e.jid}>
               <Linha nome={e.nome} meta={haQuanto(e.quando)} />
-              <p className="text-sm text-[var(--color-text-secondary)]">{e.situacao || `"${e.ultima.slice(0, 160)}"`}</p>
+              <p className="line-clamp-3 text-sm text-[var(--color-text-secondary)]">{e.situacao || <Formatado texto={`"${e.ultima.slice(0, 160)}"`} />}</p>
               <Acoes>
                 <Button size="sm" loading={ocupado === `r${e.jid}`} onClick={() => fazer(`r${e.jid}`, { acao: "responder", jid: e.jid }, "Rascunho pronto: ele aparece aqui para aprovar.")}>
                   Preparar resposta
@@ -113,17 +121,24 @@ export function Agora({ d }: { d: DadosAgora }) {
       ) : null}
 
       {d.aguardo.length ? (
-        <Secao titulo="Você espera deles" contagem={d.aguardo.length}>
+        <Secao titulo="Você espera deles" contagem={d.aguardo.length} largo>
           <Cartao>
-            <ul className="flex flex-col gap-2 text-sm">
-              {d.aguardo.map((a) => (
-                <li key={a.jid} className="flex justify-between gap-3">
-                  <span>
-                    <strong>{a.nome}</strong> ficou de {a.o_que}
-                  </span>
-                  <span className="shrink-0 text-caption text-[var(--color-text-secondary)]">{haQuanto(a.desde)}</span>
-                </li>
-              ))}
+            <ul className="flex flex-col divide-y divide-[var(--color-border)] text-sm">
+              {d.aguardo.map((a) => {
+                // Mais de duas semanas: provavelmente esquecido dos dois lados; vale cobrar ou tirar.
+                const antigo = a.desde ? Date.now() - new Date(a.desde).getTime() > 14 * 86400_000 : false;
+                return (
+                  <li key={a.jid} className="flex items-start justify-between gap-3 py-2 first:pt-0 last:pb-0">
+                    <span className="min-w-0">
+                      <strong className="text-[var(--color-text-primary)]">{a.nome}</strong>
+                      <span className="block text-[var(--color-text-secondary)]">{a.o_que}</span>
+                    </span>
+                    <span className={`shrink-0 text-caption ${antigo ? "font-medium text-[var(--color-warning-text,#b45309)]" : "text-[var(--color-text-secondary)]"}`}>
+                      {haQuanto(a.desde)}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </Cartao>
         </Secao>
@@ -142,14 +157,26 @@ function Rascunho({
   fazer: (chave: string, campos: Record<string, string | number | undefined>, sucesso: string) => Promise<void>;
 }) {
   const [ajustando, setAjustando] = useState(false);
+  const [inteiro, setInteiro] = useState(false);
   const [instrucao, setInstrucao] = useState("");
   return (
     <Cartao>
       <Linha nome={`Para ${r.nome}`} meta={haQuanto(r.criado_em)} />
-      {r.ultima_dele ? <p className="text-caption text-[var(--color-text-secondary)]">Ele disse: “{r.ultima_dele.slice(0, 140)}”</p> : null}
+      {r.ultima_dele ? (
+        <p className="line-clamp-2 text-caption text-[var(--color-text-secondary)]">
+          Última mensagem: “<Formatado texto={r.ultima_dele.slice(0, 200)} />”
+        </p>
+      ) : null}
       <div className="rounded-xl bg-[var(--color-surface-hover)] px-3 py-2 text-sm whitespace-pre-wrap text-[var(--color-text-primary)]">
         {r.anexo ? <span className="mb-1 block text-caption">📎 {r.anexo}</span> : null}
-        {r.texto}
+        <div className={inteiro ? "" : "line-clamp-6"}>
+          <Formatado texto={r.texto} />
+        </div>
+        {r.texto.split("\n").length > 6 || r.texto.length > 420 ? (
+          <button className="mt-1 text-caption font-medium underline" onClick={() => setInteiro(!inteiro)}>
+            {inteiro ? "ver menos" : "ver tudo"}
+          </button>
+        ) : null}
       </div>
       {r.enviar_em ? (
         <p className="text-caption text-[var(--color-text-secondary)]">Sai sozinho {horario(r.enviar_em)}, se você não vetar.</p>
@@ -188,13 +215,22 @@ function Rascunho({
   );
 }
 
-function Secao({ titulo, contagem, children }: { titulo: string; contagem: number; children: React.ReactNode }) {
+/** Texto com a marcação do WhatsApp (*negrito*, _itálico_) e o áudio como 🎙️. */
+function Formatado({ texto }: { texto: string }) {
+  return (
+    <>
+      {pedacosWhatsapp(texto).map((p, i) => (p.b ? <strong key={i}>{p.t}</strong> : p.i ? <em key={i}>{p.t}</em> : <span key={i}>{p.t}</span>))}
+    </>
+  );
+}
+
+function Secao({ titulo, contagem, largo, children }: { titulo: string; contagem: number; largo?: boolean; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
       <h2 className="font-mono text-caption tracking-[.08em] text-[var(--color-text-secondary)] uppercase">
         {titulo} · {contagem}
       </h2>
-      <div className="grid gap-2 md:grid-cols-2">{children}</div>
+      <div className={largo ? "flex flex-col gap-2" : "grid gap-2 md:grid-cols-2"}>{children}</div>
     </section>
   );
 }
@@ -218,9 +254,6 @@ function Linha({ nome, meta }: { nome: string; meta: string }) {
   );
 }
 
-function Citacao({ children }: { children: React.ReactNode }) {
-  return <p className="border-l-2 border-[var(--color-border)] pl-3 text-sm text-[var(--color-text-primary)]">{children}</p>;
-}
 
 function Acoes({ children }: { children: React.ReactNode }) {
   return <div className="mt-1 flex flex-wrap items-center gap-2">{children}</div>;

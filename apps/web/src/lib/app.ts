@@ -89,3 +89,21 @@ export function haQuanto(iso: string | null, agora = Date.now()): string {
 export function horario(iso: string): string {
   return new Date(iso).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
+
+/**
+ * A marcação do WhatsApp (*negrito*, _itálico_) em pedaços para o React, e o "[áudio]"
+ * da transcrição virando 🎙️. Sem HTML: o texto é de terceiros e fica como texto.
+ */
+export function pedacosWhatsapp(texto: string): { t: string; b?: boolean; i?: boolean }[] {
+  const limpo = texto.replace(/^\[áudio\]\s*/i, "🎙️ ").replace(/\[foto: ([^\]]*)\]/g, "📷 $1");
+  const saida: { t: string; b?: boolean; i?: boolean }[] = [];
+  const re = /\*([^*\n]+)\*|_([^_\n]+)_/g;
+  let ultimo = 0;
+  for (let m = re.exec(limpo); m; m = re.exec(limpo)) {
+    if (m.index > ultimo) saida.push({ t: limpo.slice(ultimo, m.index) });
+    saida.push(m[1] !== undefined ? { t: m[1], b: true } : { t: m[2], i: true });
+    ultimo = m.index + m[0].length;
+  }
+  if (ultimo < limpo.length) saida.push({ t: limpo.slice(ultimo) });
+  return saida;
+}

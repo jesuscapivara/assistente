@@ -91,7 +91,7 @@ export function Ficha({ f }: { f: FichaPessoa }) {
       <Panel>
         <PanelHeader>
           <div>
-            <PanelTitle>Quem é</PanelTitle>
+            <PanelTitle>O que o Teo sabe</PanelTitle>
             <PanelSubtitle>O que o Teo entendeu das conversas. Corrija o que estiver errado.</PanelSubtitle>
           </div>
         </PanelHeader>
@@ -110,11 +110,11 @@ export function Ficha({ f }: { f: FichaPessoa }) {
             </label>
             <label className="flex flex-col gap-1 text-sm">
               Quem é
-              <textarea className={campo} rows={2} value={ficha.resumo} onChange={(e) => setFicha({ ...ficha, resumo: e.target.value })} />
+              <textarea className={`${campo} min-h-[5.5rem] [field-sizing:content]`} rows={3} value={ficha.resumo} onChange={(e) => setFicha({ ...ficha, resumo: e.target.value })} />
             </label>
             <label className="flex flex-col gap-1 text-sm">
               Como você fala com essa pessoa
-              <textarea className={campo} rows={2} value={ficha.tom} onChange={(e) => setFicha({ ...ficha, tom: e.target.value })} />
+              <textarea className={`${campo} min-h-[5.5rem] [field-sizing:content]`} rows={3} value={ficha.tom} onChange={(e) => setFicha({ ...ficha, tom: e.target.value })} />
               <span className="text-caption text-[var(--color-text-secondary)]">Entra em todo rascunho para ela. Apague apelido que você não usa.</span>
             </label>
             <div className="flex flex-col gap-1 text-sm">
