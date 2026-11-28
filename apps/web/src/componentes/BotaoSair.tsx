@@ -5,7 +5,8 @@ import { useState } from "react";
 import { Button } from "ui";
 import { authCliente } from "@/lib/auth-cliente";
 
-export function BotaoSair() {
+/** Sai da conta e volta para /entrar. `className` e `children` servem à casca (menu da conta). */
+export function BotaoSair({ className, children }: { className?: string; children?: React.ReactNode }) {
   const router = useRouter();
   const [saindo, setSaindo] = useState(false);
   return (
@@ -13,6 +14,7 @@ export function BotaoSair() {
       variant="ghost"
       size="sm"
       loading={saindo}
+      className={className}
       onClick={async () => {
         setSaindo(true);
         await authCliente.signOut();
@@ -20,7 +22,7 @@ export function BotaoSair() {
         router.refresh();
       }}
     >
-      Sair
+      {children ?? "Sair"}
     </Button>
   );
 }

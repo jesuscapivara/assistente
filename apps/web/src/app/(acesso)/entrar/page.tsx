@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { Button, Input } from "ui";
+import { Button, Input, PasswordInput } from "ui";
 import { Aviso, TelaDeAcesso } from "@/componentes/TelaDeAcesso";
 import { authCliente, mensagemDeErro } from "@/lib/auth-cliente";
 
@@ -36,26 +36,29 @@ function Formulario() {
     <form onSubmit={entrar} className="flex flex-col gap-4" noValidate>
       {redefinida ? <Aviso tipo="ok">Senha nova salva. Entre com ela.</Aviso> : null}
       <Input label="E-mail" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} fullWidth />
-      <Input label="Senha" type="password" autoComplete="current-password" required value={senha} onChange={(e) => setSenha(e.target.value)} fullWidth />
-      {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
-      <Button type="submit" loading={enviando} disabled={!email || !senha}>
-        Entrar
-      </Button>
-      <div className="flex justify-between text-sm">
-        <Link href="/esqueci-senha" className="text-[var(--color-text-secondary)] hover:underline">
-          Esqueci a senha
-        </Link>
-        <Link href="/cadastro" className="font-medium text-[var(--color-text-primary)] hover:underline">
-          Criar conta
+      <PasswordInput label="Senha" autoComplete="current-password" required value={senha} onChange={(e) => setSenha(e.target.value)} fullWidth />
+      <div className="-mt-1 flex justify-end">
+        <Link href="/esqueci-senha" className="text-xs font-medium text-[var(--accent-text)] no-underline hover:underline">
+          Esqueci minha senha
         </Link>
       </div>
+      {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
+      <Button type="submit" variant="primary" className="w-full" loading={enviando} disabled={!email || !senha}>
+        Entrar
+      </Button>
+      <p className="m-0 text-center text-sm text-[var(--text-muted)]">
+        Não tem conta?{" "}
+        <Link href="/cadastro" className="font-semibold text-[var(--accent-text)] no-underline hover:underline">
+          Criar conta
+        </Link>
+      </p>
     </form>
   );
 }
 
 export default function Entrar() {
   return (
-    <TelaDeAcesso titulo="Entrar" subtitulo="Seu assistente no WhatsApp.">
+    <TelaDeAcesso titulo="Entre no seu Teo" subtitulo="Seu assistente no WhatsApp.">
       <Suspense>
         <Formulario />
       </Suspense>

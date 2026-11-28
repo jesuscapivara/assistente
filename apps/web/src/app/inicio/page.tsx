@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Badge, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
 import { buttonVariants } from "ui/lib/button-variants";
-import { Cabecalho } from "@/componentes/Cabecalho";
+import { Casca, PageHeader } from "@/componentes/casca";
 import { ExcluirConta } from "@/componentes/ExcluirConta";
 import { Assinatura } from "./Assinatura";
 import { lerApi, lerSessao } from "@/lib/sessao";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Inicio() {
   const sessao = await lerSessao();
-  if (!sessao) redirect("/entrar");
+  if (!sessao) redirect("/entrar?volta=%2Finicio");
   const primeiroNome = sessao.user.name.trim().split(/\s+/)[0];
   const [c, agentes] = await Promise.all([lerApi<Conexoes>("/api/teo/conexoes"), lerApi<Agentes>("/api/teo/agentes")]);
   const conectado = c?.whatsapp.estado === "conectado";
@@ -30,12 +30,12 @@ export default async function Inicio() {
     : [];
 
   return (
-    <main className="mx-auto max-w-2xl p-6">
-      <Cabecalho atual="inicio" painel={c?.whatsapp.painel} />
-      <h1 className="text-2xl font-semibold text-[var(--color-text-primary)]">Oi, {primeiroNome}.</h1>
-      <p className="mt-1 mb-6 text-[var(--color-text-secondary)]">
-        {conectado ? "O Teo está acompanhando as suas conversas." : "Sua conta está pronta. Falta ligar o Teo ao seu WhatsApp."}
-      </p>
+    <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }}>
+      <div className="mx-auto max-w-2xl">
+      <PageHeader
+        titulo={`Oi, ${primeiroNome}.`}
+        descricao={conectado ? "O Teo está acompanhando as suas conversas." : "Sua conta está pronta. Falta ligar o Teo ao seu WhatsApp."}
+      />
       <div className="flex flex-col gap-3">
         {!conectado || !temAgente ? (
           <Card>
@@ -121,6 +121,7 @@ export default async function Inicio() {
         <Assinatura />
         <ExcluirConta />
       </div>
-    </main>
+      </div>
+    </Casca>
   );
 }

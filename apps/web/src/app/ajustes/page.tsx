@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
-import { Cabecalho } from "@/componentes/Cabecalho";
+import Link from "next/link";
+import { buttonVariants } from "ui/lib/button-variants";
+import { Casca, PageHeader } from "@/componentes/casca";
 import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Conexoes } from "@/lib/tipos";
 import { Ajustes, type DadosAjustes } from "./Ajustes";
@@ -15,11 +17,19 @@ export default async function PaginaAjustes() {
   if (!conexoes) redirect("/inicio");
 
   return (
-    <main className="mx-auto max-w-2xl p-6">
-      <Cabecalho atual="ajustes" painel={conexoes.whatsapp.painel} />
-      <h1 className="text-2xl font-semibold text-[var(--color-text-primary)]">Ajustes</h1>
-      <p className="mt-1 mb-6 text-[var(--color-text-secondary)]">O que o Teo vigia, quem fura o silêncio, onde guardar arquivos e o que o seu agente fez.</p>
-      {dados ? <Ajustes inicial={dados} /> : <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>}
-    </main>
+    <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }}>
+      <div className="mx-auto max-w-2xl">
+        <PageHeader
+          titulo="Ajustes"
+          descricao="O que o Teo vigia, quem fura o silêncio, onde guardar arquivos e o que o seu agente fez."
+          acoes={
+            <Link href="/conexoes" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+              Conexões
+            </Link>
+          }
+        />
+        {dados ? <Ajustes inicial={dados} /> : <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>}
+      </div>
+    </Casca>
   );
 }

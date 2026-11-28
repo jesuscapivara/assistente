@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Button, Checkbox, Input } from "ui";
+import { Button, Checkbox, Input, PasswordInput, PasswordRequirements } from "ui";
 import { Aviso, TelaDeAcesso } from "@/componentes/TelaDeAcesso";
 import { authCliente, mensagemDeErro } from "@/lib/auth-cliente";
 
@@ -32,16 +32,10 @@ export default function Cadastro() {
       <form onSubmit={cadastrar} className="flex flex-col gap-4" noValidate>
         <Input label="Seu nome" autoComplete="name" required value={nome} onChange={(e) => setNome(e.target.value)} fullWidth />
         <Input label="E-mail" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} fullWidth />
-        <Input
-          label="Senha"
-          type="password"
-          autoComplete="new-password"
-          required
-          value={senha}
-          onChange={(e) => setSenha(e.target.value)}
-          helperText="8 ou mais caracteres, com maiúscula, minúscula, número e símbolo."
-          fullWidth
-        />
+        <div className="flex flex-col gap-2">
+          <PasswordInput label="Senha" autoComplete="new-password" required value={senha} onChange={(e) => setSenha(e.target.value)} fullWidth />
+          <PasswordRequirements password={senha} />
+        </div>
         <label className="flex items-start gap-2 text-sm text-[var(--color-text-secondary)]">
           <Checkbox checked={aceite} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setAceite(e.target.checked)} />
           <span>
@@ -57,12 +51,12 @@ export default function Cadastro() {
           </span>
         </label>
         {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
-        <Button type="submit" loading={enviando} disabled={!nome || !email || !senha || !aceite}>
+        <Button type="submit" variant="primary" className="w-full" loading={enviando} disabled={!nome || !email || !senha || !aceite}>
           Criar conta
         </Button>
-        <p className="text-center text-sm text-[var(--color-text-secondary)]">
+        <p className="m-0 text-center text-sm text-[var(--text-muted)]">
           Já tem conta?{" "}
-          <Link href="/entrar" className="font-medium text-[var(--color-text-primary)] hover:underline">
+          <Link href="/entrar" className="font-semibold text-[var(--accent-text)] no-underline hover:underline">
             Entrar
           </Link>
         </p>

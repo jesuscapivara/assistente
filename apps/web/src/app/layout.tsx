@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DM_Mono, Figtree, Outfit } from "next/font/google";
 import "./globals.css";
+import { KORE_THEME_INIT_SCRIPT } from "@/lib/koreThemeInitScript";
 
 // Nome decidido em 28/11/2026. No dia a dia o assistente é "o Teo".
 const NOME = "KoreOS Teo";
@@ -23,7 +24,12 @@ export const metadata: Metadata = {
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR" data-visual="kore" className={`${figtree.variable} ${outfit.variable} ${dmMono.variable}`}>
+    // suppressHydrationWarning: o script abaixo põe o data-theme antes do React hidratar.
+    <html lang="pt-BR" data-visual="kore" suppressHydrationWarning className={`${figtree.variable} ${outfit.variable} ${dmMono.variable}`}>
+      <head>
+        {/* Tema antes da pintura (claro, escuro ou o do aparelho), como no KoreOS. */}
+        <script dangerouslySetInnerHTML={{ __html: KORE_THEME_INIT_SCRIPT }} />
+      </head>
       <body className="antialiased">{children}</body>
     </html>
   );

@@ -31,7 +31,7 @@ export default function EsqueciSenha() {
       {enviado ? (
         <div className="flex flex-col gap-4">
           <Aviso tipo="ok">Se houver uma conta com esse e-mail, o link chega em instantes. Ele vale por 1 hora.</Aviso>
-          <Link href="/entrar" className="text-center text-sm font-medium text-[var(--color-text-primary)] hover:underline">
+          <Link href="/entrar" className="text-center text-sm font-semibold text-[var(--accent-text)] no-underline hover:underline">
             Voltar para entrar
           </Link>
         </div>
@@ -39,10 +39,10 @@ export default function EsqueciSenha() {
         <form onSubmit={pedir} className="flex flex-col gap-4" noValidate>
           <Input label="E-mail" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} fullWidth />
           {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
-          <Button type="submit" loading={enviando} disabled={!email}>
+          <Button type="submit" variant="primary" className="w-full" loading={enviando} disabled={!email}>
             Mandar o link
           </Button>
-          <Link href="/entrar" className="text-center text-sm text-[var(--color-text-secondary)] hover:underline">
+          <Link href="/entrar" className="text-center text-sm text-[var(--text-muted)] hover:underline">
             Voltar
           </Link>
         </form>

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Cabecalho } from "@/componentes/Cabecalho";
+import { Casca, PageHeader } from "@/componentes/casca";
 import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Agentes, Conexoes } from "@/lib/tipos";
 import { ConexaoAgentes } from "./ConexaoAgentes";
@@ -26,10 +26,9 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
   const pronto = conexoes.whatsapp.estado === "conectado" || conexoes.whatsapp.estado === "pareando";
 
   return (
-    <main className="mx-auto max-w-2xl p-6">
-      <Cabecalho atual="conexoes" painel={conexoes.whatsapp.painel} />
-      <h1 className="text-2xl font-semibold text-[var(--color-text-primary)]">Conexões</h1>
-      <p className="mt-1 mb-6 text-[var(--color-text-secondary)]">O que o Teo alcança. Você liga e desliga cada uma quando quiser.</p>
+    <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }} titulo="Ajustes · Conexões">
+      <div className="mx-auto max-w-2xl">
+      <PageHeader sobretitulo="Ajustes" titulo="Conexões" descricao="O que o Teo alcança. Você liga e desliga cada uma quando quiser." />
 
       <div className="flex flex-col gap-3">
         <Secao titulo="WhatsApp">
@@ -65,7 +64,8 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
           <ConexaoKoreos ligado={conexoes.koreos.ligado} habilitado={pronto} />
         </Secao>
       </div>
-    </main>
+      </div>
+    </Casca>
   );
 }
 
