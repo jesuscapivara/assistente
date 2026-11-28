@@ -169,6 +169,7 @@ const depsControle: DepsControle = {
   sincronizarAgenda: cfg.AGENDA_SINCRONIZAR,
   koreos,
   autonomiaPadrao: cfg.AUTONOMIA_PADRAO,
+  googleEscopos: cfg.GOOGLE_ESCOPOS.split(/\s+/).filter(Boolean),
 };
 const depsAutonomia = { ...base, evolution, padrao: cfg.AUTONOMIA_PADRAO, janelaMin: cfg.JANELA_VETO_MIN };
 

@@ -49,6 +49,8 @@ const Esquema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_REFRESH_TOKEN: z.string().optional(),
+  // Escopos que a pessoa autorizou (o produto passa): ligam as ferramentas da suíte.
+  GOOGLE_ESCOPOS: z.string().default(""),
   // Horário em que dá para marcar coisas ("09-18"), para sugerir horários livres.
   EXPEDIENTE: z
     .string()

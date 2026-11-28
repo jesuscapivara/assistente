@@ -104,6 +104,13 @@ class WhatsFalso implements Evolution {
 }
 
 class GoogleFalso implements Google {
+  // A suíte (Drive, Docs…) não entra nestes testes.
+  async api<T>(): Promise<T> {
+    return {} as T;
+  }
+  async apiTexto() {
+    return "";
+  }
   evs: Evento[] = [];
   criados: { titulo: string; inicio: Date }[] = [];
   async eventos(de: Date, ate: Date) {

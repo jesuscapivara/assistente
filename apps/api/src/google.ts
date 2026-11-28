@@ -46,6 +46,10 @@ export interface Google {
   rascunhoEmail(r: NovoEmail): Promise<string>;
   /** Envia de fato, pela conta do dono. */
   enviarEmail(r: NovoEmail): Promise<string>;
+  /** Chamada autenticada a qualquer API do Google (Drive, Docs, Planilhas, Contatos, Tarefas). */
+  api<T>(url: string, init?: RequestInit): Promise<T>;
+  /** Como `api`, mas devolve o corpo em texto (exportar Docs e Planilhas). */
+  apiTexto(url: string): Promise<string>;
 }
 
 export interface NovoEmail {
@@ -98,10 +102,19 @@ export function criarGoogle(
     return (texto ? JSON.parse(texto) : {}) as T;
   }
 
+  async function chamarTexto(url: string): Promise<string> {
+    const res = await fetcher(url, { headers: { Authorization: `Bearer ${await acesso()}` }, signal: AbortSignal.timeout(30_000) });
+    const texto = await res.text();
+    if (!res.ok) throw new Error(`Google ${res.status}: ${texto.slice(0, 300)}`);
+    return texto;
+  }
+
   const CAL = "https://www.googleapis.com/calendar/v3";
   const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 
   return {
+    api: chamar,
+    apiTexto: chamarTexto,
     async eventos(de, ate) {
       const q = new URLSearchParams({
         timeMin: de.toISOString(),
