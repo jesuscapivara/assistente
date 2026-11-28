@@ -20,6 +20,8 @@ const config: NextConfig = {
       { source: "/api/teo/:caminho*", destination: `${API_INTERNA}/api/teo/:caminho*` },
       // O painel de 4 abas é o do próprio assistente, entregue pela API com o login.
       { source: "/painel/:caminho*", destination: `${API_INTERNA}/painel/:caminho*` },
+      // Links temporários de arquivo (baixar e a página de envio): no Caddy vão direto à API.
+      { source: "/t/:caminho*", destination: `${API_INTERNA}/t/:caminho*` },
     ];
   },
 };

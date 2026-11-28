@@ -58,6 +58,8 @@ export interface Google {
   api<T>(url: string, init?: RequestInit): Promise<T>;
   /** Como `api`, mas devolve o corpo em texto (exportar Docs e Planilhas). */
   apiTexto(url: string): Promise<string>;
+  /** A resposta crua, para subir e baixar arquivos (sem Content-Type nem limite de 20 s). */
+  bruto?(url: string, init?: RequestInit): Promise<Response>;
 }
 
 export interface NovoEmail {
@@ -123,6 +125,15 @@ export function criarGoogle(
   return {
     api: chamar,
     apiTexto: chamarTexto,
+    async bruto(url, init = {}) {
+      const res = await fetcher(url, {
+        ...init,
+        headers: { Authorization: `Bearer ${await acesso()}`, ...(init.headers ?? {}) },
+        signal: AbortSignal.timeout(180_000),
+      });
+      if (!res.ok) throw new Error(`Google ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      return res;
+    },
     async eventos(de, ate) {
       const q = new URLSearchParams({
         timeMin: de.toISOString(),

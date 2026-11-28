@@ -108,7 +108,13 @@ export default async function Inicio() {
 
         <Card>
           <CardBody>
-            <p className="text-sm text-[var(--color-text-secondary)]">Entrou como {sessao.user.email}.</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-[var(--color-text-secondary)]">Entrou como {sessao.user.email}.</p>
+              {/* Link comum: o navegador baixa o JSON com tudo o que o Teo guarda (LGPD). */}
+              <a href="/api/teo/conta/exportar" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+                Baixar meus dados
+              </a>
+            </div>
           </CardBody>
         </Card>
         <ExcluirConta />

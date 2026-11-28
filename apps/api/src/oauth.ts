@@ -21,6 +21,12 @@ const MAX_CONEXOES = 10;
 const PREFIXO_ACCESS = "teo_mcp_";
 const PREFIXO_REFRESH = "teo_mcprt_";
 
+/** O que a conexão do agente pode: ler, rascunhar ou enviar (o padrão, como era antes). */
+export type Permissao = "ler" | "rascunhar" | "enviar";
+export function permissaoValida(bruto: unknown): Permissao {
+  return bruto === "ler" || bruto === "rascunhar" ? bruto : "enviar";
+}
+
 export class ErroOAuth extends Error {
   constructor(
     readonly codigo: string,
@@ -187,8 +193,8 @@ export function criarOAuth(db: Db) {
       }
       const codigo = aleatorio(32);
       await db.query(
-        "INSERT INTO mcp_codigos (codigo_hash, assistente_id, client_id, redirect_uri, desafio, expira_em) VALUES ($1, $2, $3, $4, $5, $6)",
-        [sha256(codigo), assistenteId, c.client_id, redirectUri, String(p.code_challenge), new Date(Date.now() + CODIGO_MS)],
+        "INSERT INTO mcp_codigos (codigo_hash, assistente_id, client_id, redirect_uri, desafio, expira_em, permissao) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        [sha256(codigo), assistenteId, c.client_id, redirectUri, String(p.code_challenge), new Date(Date.now() + CODIGO_MS), permissaoValida(p.permissao)],
       );
       return comParametros(redirectUri, { code: codigo, state });
     },
@@ -202,9 +208,9 @@ export function criarOAuth(db: Db) {
 
       if (grant === "authorization_code") {
         // Uso único: marca como usado no mesmo comando que lê.
-        const r = await db.query<{ assistente_id: string; client_id: string; redirect_uri: string; desafio: string; expira_em: Date }>(
+        const r = await db.query<{ assistente_id: string; client_id: string; redirect_uri: string; desafio: string; expira_em: Date; permissao: string }>(
           `UPDATE mcp_codigos SET usado_em = now() WHERE codigo_hash = $1 AND usado_em IS NULL
-           RETURNING assistente_id, client_id, redirect_uri, desafio, expira_em`,
+           RETURNING assistente_id, client_id, redirect_uri, desafio, expira_em, permissao`,
           [sha256(String(corpo.code ?? ""))],
         );
         const linha = r.rows[0];
@@ -219,8 +225,8 @@ export function criarOAuth(db: Db) {
           [linha.assistente_id, MAX_CONEXOES - 1],
         );
         await db.query(
-          `INSERT INTO mcp_tokens (assistente_id, client_id, rotulo, token_hash, expira_em, refresh_hash, refresh_expira_em)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          `INSERT INTO mcp_tokens (assistente_id, client_id, rotulo, token_hash, expira_em, refresh_hash, refresh_expira_em, permissao)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
           [
             linha.assistente_id,
             c.client_id,
@@ -229,6 +235,7 @@ export function criarOAuth(db: Db) {
             new Date(Date.now() + ACCESS_S * 1000),
             sha256(refresh),
             new Date(Date.now() + REFRESH_MS),
+            linha.permissao,
           ],
         );
         return respostaDeToken(access, refresh);
@@ -264,30 +271,36 @@ export function criarOAuth(db: Db) {
      * scripts e o Claude Code de quem prefere o cabeçalho Authorization ao OAuth.
      * Mostrada uma vez; o banco guarda só o hash.
      */
-    async criarChavePessoal(assistenteId: string, rotulo: string): Promise<string> {
+    async criarChavePessoal(assistenteId: string, rotulo: string, permissao: unknown = "enviar"): Promise<string> {
       await db.query(
         `INSERT INTO mcp_clientes (client_id, metodo_auth, nome, redirect_uris)
          VALUES ('teo-chave-pessoal', 'none', 'Chave pessoal', '{}') ON CONFLICT (client_id) DO NOTHING`,
       );
       const chave = `${PREFIXO_ACCESS}${aleatorio(32)}`;
       await db.query(
-        `INSERT INTO mcp_tokens (assistente_id, client_id, rotulo, token_hash, expira_em, refresh_hash, refresh_expira_em)
-         VALUES ($1, 'teo-chave-pessoal', $2, $3, 'infinity', $4, now())`,
-        [assistenteId, rotulo.slice(0, 80), sha256(chave), sha256(`sem-refresh-${aleatorio(16)}`)],
+        `INSERT INTO mcp_tokens (assistente_id, client_id, rotulo, token_hash, expira_em, refresh_hash, refresh_expira_em, permissao)
+         VALUES ($1, 'teo-chave-pessoal', $2, $3, 'infinity', $4, now(), $5)`,
+        [assistenteId, rotulo.slice(0, 80), sha256(chave), sha256(`sem-refresh-${aleatorio(16)}`), permissaoValida(permissao)],
       );
       return chave;
     },
 
-    /** O assistente dono de um access token válido, ou null. */
-    async assistenteDoToken(authorization: unknown): Promise<string | null> {
+    /** O assistente dono de um access token válido e o que a conexão pode, ou null. */
+    async acessoDoToken(authorization: unknown): Promise<{ assistente: string; permissao: Permissao } | null> {
       const m = /^Bearer\s+(\S+)$/i.exec(String(authorization ?? ""));
       if (!m || !m[1]!.startsWith(PREFIXO_ACCESS)) return null;
-      const r = await db.query<{ assistente_id: string }>(
+      const r = await db.query<{ assistente_id: string; permissao: string }>(
         `UPDATE mcp_tokens SET usado_em = now() WHERE token_hash = $1 AND revogado_em IS NULL AND expira_em > now()
-         RETURNING assistente_id`,
+         RETURNING assistente_id, permissao`,
         [sha256(m[1]!)],
       );
-      return r.rows[0]?.assistente_id ?? null;
+      const t = r.rows[0];
+      return t ? { assistente: t.assistente_id, permissao: permissaoValida(t.permissao) } : null;
+    },
+
+    /** O assistente dono de um access token válido, ou null. */
+    async assistenteDoToken(authorization: unknown): Promise<string | null> {
+      return (await this.acessoDoToken(authorization))?.assistente ?? null;
     },
   };
 }

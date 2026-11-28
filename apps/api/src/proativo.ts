@@ -111,21 +111,106 @@ export async function fimDoDia(deps: DepsProativo, agora = new Date()): Promise<
 /** Quanto tempo sem conversa já é sumiço, por tipo de relação. */
 const SUMICO_DIAS: Record<string, number> = { cliente: 21, familia: 14, amigo: 30 };
 
-/** Pessoas importantes com quem o dono costumava falar e parou. */
-export async function radar(db: Db): Promise<{ nome: string; relacao: string; dias: number }[]> {
-  const r = await db.query<{ nome: string; relacao: string; ultima: Date; total: number }>(
-    `SELECT ${repo.NOME_SQL} AS nome, c.relacao,
-            max(m.enviada_em) AS ultima, count(*)::int AS total
-     FROM contatos c JOIN mensagens m ON m.chat_jid = c.jid
-     WHERE NOT c.excluido AND NOT c.grupo AND NOT c.sistema AND c.relacao IN ('cliente', 'familia', 'amigo')
-     GROUP BY c.jid, c.nome, c.nome_push, c.relacao
-     HAVING count(*) >= 10`,
+/**
+ * Com quem o dono costumava falar e parou: pela cadência que ele definiu para a pessoa
+ * ou, sem ela, pelo padrão da relação (cliente, família, amigo).
+ */
+export async function radar(db: Db, limite = 8): Promise<{ jid: string; nome: string; relacao: string; dias: number; cadencia: number; ultimo: string }[]> {
+  const r = await db.query<{ jid: string; nome: string; relacao: string | null; cadencia_dias: number | null; ultima: Date; ultimo: string }>(
+    `SELECT c.jid, ${repo.NOME_SQL} AS nome, c.relacao, c.cadencia_dias, u.enviada_em AS ultima, u.texto AS ultimo
+     FROM contatos c
+     JOIN LATERAL (SELECT enviada_em, texto FROM mensagens WHERE chat_jid = c.jid ORDER BY enviada_em DESC LIMIT 1) u ON TRUE
+     WHERE NOT c.excluido AND NOT c.grupo AND NOT c.sistema AND c.importancia <> 'silenciar'
+       AND (c.cadencia_dias IS NOT NULL OR (c.relacao IN ('cliente', 'familia', 'amigo')
+            AND (SELECT count(*) FROM mensagens x WHERE x.chat_jid = c.jid) >= 10))`,
   );
   return r.rows
-    .map((x) => ({ nome: x.nome, relacao: x.relacao, dias: Math.floor((Date.now() - new Date(x.ultima).getTime()) / 86400_000) }))
-    .filter((x) => x.dias >= SUMICO_DIAS[x.relacao])
+    .map((x) => ({
+      jid: x.jid,
+      nome: x.nome,
+      relacao: x.relacao ?? "",
+      cadencia: x.cadencia_dias ?? SUMICO_DIAS[x.relacao ?? ""] ?? 30,
+      dias: Math.floor((Date.now() - new Date(x.ultima).getTime()) / 86400_000),
+      ultimo: x.ultimo,
+    }))
+    .filter((x) => x.dias >= x.cadencia)
+    .sort((a, b) => b.dias / b.cadencia - a.dias / a.cadencia)
+    .slice(0, limite);
+}
+
+/**
+ * Aniversários do Google Contatos viram datas da ficha, pelo telefone (só quem já tem
+ * conversa no assistente). Roda na madrugada; sem o escopo de contatos, não faz nada.
+ */
+export async function importarAniversarios(db: Db, google: Google | undefined, log?: (o: object, t: string) => void): Promise<number> {
+  if (!google) return 0;
+  let token = "";
+  let gravados = 0;
+  try {
+    for (let pagina = 0; pagina < 20; pagina++) {
+      const q = new URLSearchParams({ personFields: "names,phoneNumbers,birthdays", pageSize: "1000", ...(token ? { pageToken: token } : {}) });
+      const r = await google.api<{
+        connections?: { phoneNumbers?: { canonicalForm?: string; value?: string }[]; birthdays?: { date?: { month?: number; day?: number } }[] }[];
+        nextPageToken?: string;
+      }>(`https://people.googleapis.com/v1/people/me/connections?${q}`);
+      for (const p of r.connections ?? []) {
+        const data = p.birthdays?.find((b) => b.date?.month && b.date?.day)?.date;
+        if (!data) continue;
+        for (const f of p.phoneNumbers ?? []) {
+          let num = (f.canonicalForm ?? f.value ?? "").replace(/\D/g, "");
+          if (num.length === 10 || num.length === 11) num = `55${num}`;
+          if (num.length < 12) continue;
+          const jid = await repo.resolverJid(db, `${num}@s.whatsapp.net`);
+          const existe = await db.query("SELECT 1 FROM contatos WHERE jid = $1 AND NOT excluido AND NOT grupo", [jid]);
+          if (!existe.rowCount) continue;
+          await repo.gravarDatas(db, jid, [{ descricao: "aniversário", mes: data.month!, dia: data.day! }]);
+          gravados++;
+          break;
+        }
+      }
+      if (!r.nextPageToken) break;
+      token = r.nextPageToken;
+    }
+  } catch (err) {
+    log?.({ err: String(err).slice(0, 200) }, "aniversários do Google falharam");
+  }
+  return gravados;
+}
+
+/** Padrões da semana, só com dados: com quem mais falou, o que atrasou, quem está demorando. */
+export async function padroesDaSemana(db: Db, agora = new Date()): Promise<{
+  mais_conversas: { nome: string; mensagens: number; do_dono: number }[];
+  atrasados: number;
+  compromissos_feitos: number;
+  aguardando_ha_mais_tempo: { nome: string; o_que: string; dias: number }[];
+  vigias_sem_resposta: number;
+}> {
+  const semana = new Date(agora.getTime() - 7 * 86400_000);
+  const mais = await db.query<{ nome: string; mensagens: number; do_dono: number }>(
+    `SELECT ${repo.NOME_SQL} AS nome, count(*)::int AS mensagens, count(*) FILTER (WHERE m.de_mim)::int AS do_dono
+     FROM mensagens m JOIN contatos c ON c.jid = m.chat_jid
+     WHERE m.enviada_em > $1 AND NOT c.excluido AND NOT c.sistema AND NOT c.promo
+     GROUP BY c.jid, c.nome, c.nome_push ORDER BY count(*) DESC LIMIT 10`,
+    [semana],
+  );
+  const atrasados = (await repo.compromissosAbertos(db, agora)).filter((k) => k.quando && k.responsavel !== "contato").length;
+  const feitos = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM compromissos WHERE status = 'feito' AND criado_em > $1", [semana]);
+  const aguardo = (await repo.aguardandoDeles(db))
+    .filter((c) => c.aguardando_desde)
+    .map((c) => ({ nome: repo.nomeDe(c), o_que: c.aguardando, dias: Math.floor((agora.getTime() - new Date(c.aguardando_desde!).getTime()) / 86400_000) }))
     .sort((a, b) => b.dias - a.dias)
     .slice(0, 8);
+  const vencidos = await db.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM vigias WHERE respondido_em IS NULL AND expira_em BETWEEN $1 AND $2",
+    [semana, agora],
+  );
+  return {
+    mais_conversas: mais.rows,
+    atrasados,
+    compromissos_feitos: feitos.rows[0].n,
+    aguardando_ha_mais_tempo: aguardo,
+    vigias_sem_resposta: vencidos.rows[0].n,
+  };
 }
 
 /** Domingo à tarde: a semana que passou e a que vem. */
@@ -142,6 +227,7 @@ export async function revisaoSemanal(deps: DepsProativo, agora = new Date()): Pr
   );
   const esperando = await repo.esperandoResposta(deps.db, 24);
   const sumidos = await radar(deps.db);
+  const padroes = await padroesDaSemana(deps.db, agora);
   const { dia } = relogio(agora, deps.fuso);
   const [ano, mes, d] = dia.split("-").map(Number);
   const datas = await repo.datasProximas(deps.db, { ano, mes, dia: d }, 7);
@@ -156,7 +242,9 @@ export async function revisaoSemanal(deps: DepsProativo, agora = new Date()): Pr
     `Respostas enviadas pelo assistente: ${enviados.rows[0].n}`,
     atrasados.length ? `Atrasados:\n${atrasados.map((k) => `#${k.id} ${k.descricao} (${k.contato_nome ?? "?"})`).join("\n")}` : "",
     esperando.length ? `Esperando resposta dele há mais de 1 dia:\n${esperando.map((e) => `${e.nome}: ${e.situacao || `"${e.ultima.slice(0, 80)}"`}`).join("\n")}` : "",
-    sumidos.length ? `Faz tempo que não fala com:\n${sumidos.map((x) => `${x.nome} (${x.relacao}, ${x.dias} dias)`).join("\n")}` : "",
+    sumidos.length ? `Faz tempo que não fala com:\n${sumidos.map((x) => `${x.nome} (${x.relacao || "cadência"}, ${x.dias} dias)`).join("\n")}` : "",
+    padroes.mais_conversas.length ? `Com quem mais falou:\n${padroes.mais_conversas.slice(0, 5).map((x) => `${x.nome} (${x.mensagens} mensagens)`).join("\n")}` : "",
+    padroes.vigias_sem_resposta ? `Mensagens enviadas que ficaram sem resposta: ${padroes.vigias_sem_resposta}` : "",
     datas.length ? `Datas da semana:\n${datas.map((x) => `${String(x.dia).padStart(2, "0")}/${String(x.mes).padStart(2, "0")} ${x.descricao} — ${x.nome}`).join("\n")}` : "",
     proxima ? `Agenda da próxima semana:\n${proxima}` : "",
   ]

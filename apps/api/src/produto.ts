@@ -149,6 +149,42 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
   }
 });
 
+// Baixar meus dados (LGPD, portabilidade): tudo o que o assistente guarda, em JSON aberto.
+// Lê direto do schema da pessoa; mídia não vai (fica no WhatsApp dela), só o texto.
+const TABELAS_EXPORTADAS: Record<string, string> = {
+  contatos: "SELECT jid, nome, nome_push, grupo, relacao, resumo, tom, assuntos_abertos, situacao, aguardando, aguardando_desde, memoria, importancia, cadencia_dias, autonomia, acompanhado FROM {s}.contatos WHERE NOT excluido",
+  mensagens: "SELECT m.chat_jid, m.remetente_nome, m.de_mim, m.tipo, m.texto, m.enviada_em FROM {s}.mensagens m JOIN {s}.contatos c ON c.jid = m.chat_jid WHERE NOT c.excluido ORDER BY m.chat_jid, m.enviada_em",
+  compromissos: "SELECT chat_jid, descricao, quando, responsavel, status, criado_em FROM {s}.compromissos ORDER BY criado_em",
+  datas: "SELECT chat_jid, descricao, mes, dia FROM {s}.datas",
+  rascunhos: "SELECT chat_jid, texto, status, criado_em, decidido_em FROM {s}.rascunhos ORDER BY criado_em",
+  vigias: "SELECT chat_jid, email_assunto, motivo, origem, criado_em, expira_em, respondido_em FROM {s}.vigias ORDER BY criado_em",
+  mudancas: "SELECT chat_jid, tipo, descricao, criado_em FROM {s}.mudancas ORDER BY criado_em",
+  perfil: "SELECT * FROM {s}.perfil",
+};
+
+app.get("/api/teo/conta/exportar", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  const a = await assistenteDoUsuario(db, user.id);
+  const dados: Record<string, unknown> = {
+    formato: "koreos-teo-exportacao-v1",
+    gerado_em: new Date().toISOString(),
+    conta: { email: user.email, nome: user.name },
+    whatsapp: a ? { numero: a.numero, estado: a.estado } : null,
+  };
+  if (a && /^a_[0-9a-f]{12}$/.test(a.esquema)) {
+    for (const [nome, sql] of Object.entries(TABELAS_EXPORTADAS)) {
+      // O nome do schema já foi validado ao criar (a_ + hex); a tabela pode não existir
+      // num assistente antigo, e uma que falte não derruba o resto.
+      dados[nome] = (await db.query(sql.replaceAll("{s}", a.esquema)).catch(() => ({ rows: [] }))).rows;
+    }
+  }
+  req.log.info({ assistente: a?.id ?? null }, "dados exportados a pedido da pessoa");
+  reply.header("Cache-Control", "no-store");
+  reply.header("Content-Disposition", `attachment; filename="koreos-teo-${new Date().toISOString().slice(0, 10)}.json"`);
+  return reply.type("application/json; charset=utf-8").send(JSON.stringify(dados, null, 1));
+});
+
 // Excluir a conta (LGPD): desliga, desconecta o WhatsApp e apaga tudo. Pede a palavra
 // EXCLUIR no corpo, para um clique sem querer não apagar meses de memória.
 app.post<{ Body: { confirmacao?: string } }>("/api/teo/conta/excluir", async (req, reply) => {
@@ -479,8 +515,8 @@ app.get("/api/teo/agentes", async (req, reply) => {
   const a = await assistenteDoUsuario(db, user.id);
   reply.header("Cache-Control", "no-store");
   if (!a) return { endereco: `${origem}/mcp`, conexoes: [] };
-  const r = await db.query<{ id: string; rotulo: string; criado_em: Date; usado_em: Date | null; chave: boolean }>(
-    `SELECT id::text, rotulo, criado_em, usado_em, client_id = 'teo-chave-pessoal' AS chave FROM mcp_tokens
+  const r = await db.query<{ id: string; rotulo: string; criado_em: Date; usado_em: Date | null; chave: boolean; permissao: string }>(
+    `SELECT id::text, rotulo, criado_em, usado_em, client_id = 'teo-chave-pessoal' AS chave, permissao FROM mcp_tokens
      WHERE assistente_id = $1 AND revogado_em IS NULL AND (refresh_expira_em > now() OR client_id = 'teo-chave-pessoal')
      ORDER BY criado_em DESC`,
     [a.id],
@@ -501,7 +537,7 @@ app.post<{ Body: { id?: string } }>("/api/teo/agentes/revogar", async (req, repl
   return { ok: true };
 });
 
-app.post<{ Body: { rotulo?: string } }>("/api/teo/agentes/chave", async (req, reply) => {
+app.post<{ Body: { rotulo?: string; permissao?: string } }>("/api/teo/agentes/chave", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
@@ -510,7 +546,7 @@ app.post<{ Body: { rotulo?: string } }>("/api/teo/agentes/chave", async (req, re
   const rotulo = String(req.body?.rotulo ?? "").trim().slice(0, 80) || "Chave pessoal";
   reply.header("Cache-Control", "no-store");
   // Mostrada uma vez só: o banco guarda o hash.
-  return { chave: await oauth.criarChavePessoal(a.id, rotulo) };
+  return { chave: await oauth.criarChavePessoal(a.id, rotulo, req.body?.permissao) };
 });
 
 // ─── KoreOS: o token MCP do KoreOS da pessoa, para o assistente consultar ─────────
@@ -597,7 +633,8 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/oauth/autorizar", async (r
 // /mcp: o token diz de quem é; a chamada vai para o MCP do processo daquela pessoa.
 const avisoDe401 = `Bearer resource_metadata="${origem}/.well-known/oauth-protected-resource"`;
 app.post("/mcp", async (req, reply) => {
-  const id = await oauth.assistenteDoToken(req.headers.authorization);
+  const acesso = await oauth.acessoDoToken(req.headers.authorization);
+  const id = acesso?.assistente;
   if (!id) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
   const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
   if (!a || !supervisor.rodando(a.id)) {
@@ -605,7 +642,13 @@ app.post("/mcp", async (req, reply) => {
   }
   const r = await fetch(`http://127.0.0.1:${a.porta}/mcp`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${tokenMcpDe(cofre, a.id)}` },
+    // A permissão que a pessoa deu a esta conexão: o assistente só lista o que ela permite.
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Authorization: `Bearer ${tokenMcpDe(cofre, a.id)}`,
+      "X-Teo-Permissao": acesso!.permissao,
+    },
     body: JSON.stringify(req.body ?? null),
     signal: AbortSignal.timeout(120_000),
   }).catch((err) => {
@@ -622,13 +665,46 @@ app.get("/mcp", async (_req, reply) => reply.code(405).header("Allow", "POST").s
 // do dono usam). Vai para o /arquivo do processo da pessoa.
 app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: 64 * 1024 * 1024 }, (_req, corpo, feito) => feito(null, corpo));
 
+// Links temporários de arquivo (/t/<assistente>/<token>): sem login nem token no cabeçalho,
+// para abrir no celular. Quem confere é o processo da pessoa, pela assinatura com prazo;
+// aqui só se acha o processo. Nada fica guardado no caminho.
+app.route<{ Params: { assistente: string; token: string } }>({
+  method: ["GET", "POST"],
+  url: "/t/:assistente/:token",
+  handler: async (req, reply) => {
+    if (!/^[0-9a-f]{12}$/.test(req.params.assistente)) return reply.code(404).send();
+    const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [req.params.assistente])).rows[0];
+    if (!a || !supervisor.rodando(a.id)) return reply.code(503).type("text/html; charset=utf-8").send("O assistente não está ligado agora.");
+    const cabecalhos: Record<string, string> = {};
+    for (const h of ["content-type", "x-nome-arquivo"]) {
+      const v = req.headers[h];
+      if (typeof v === "string") cabecalhos[h] = v;
+    }
+    const r = await fetch(`http://127.0.0.1:${a.porta}/arquivo/t/${encodeURIComponent(req.params.token)}`, {
+      method: req.method,
+      headers: cabecalhos,
+      body: req.method === "POST" && Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : undefined,
+      signal: AbortSignal.timeout(180_000),
+    }).catch(() => null);
+    if (!r) return reply.code(502).send();
+    reply.code(r.status);
+    for (const h of ["content-type", "content-disposition", "cache-control"]) {
+      const v = r.headers.get(h);
+      if (v) reply.header(h, v);
+    }
+    return reply.send(Buffer.from(await r.arrayBuffer()));
+  },
+});
+
 async function arquivoDoAssistente(
   req: { headers: Record<string, unknown>; method: string; url: string; body?: unknown; log: { warn(o: object, m: string): void } },
   reply: import("fastify").FastifyReply,
 ) {
-  const id = await oauth.assistenteDoToken(req.headers.authorization);
-  if (!id) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
-  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+  const acesso = await oauth.acessoDoToken(req.headers.authorization);
+  if (!acesso) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
+  // Subir arquivo é para mandar junto de uma mensagem: conexão só de leitura não sobe.
+  if (req.method === "POST" && acesso.permissao === "ler") return reply.code(403).send({ error: "esta conexão só pode ler" });
+  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [acesso.assistente])).rows[0];
   if (!a || !supervisor.rodando(a.id)) return reply.code(503).send({ error: "assistente desligado" });
   const cabecalhos: Record<string, string> = { Authorization: `Bearer ${tokenMcpDe(cofre, a.id)}` };
   for (const h of ["content-type", "x-nome-arquivo"]) {

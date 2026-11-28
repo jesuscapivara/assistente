@@ -6,6 +6,7 @@ import { ConexaoAgentes } from "./ConexaoAgentes";
 import { ConexaoKoreos } from "./ConexaoKoreos";
 import { ConexaoProvedor } from "./ConexaoProvedor";
 import { ConexaoWhatsApp } from "./ConexaoWhatsApp";
+import { ReceitasAgente } from "./ReceitasAgente";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,7 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
 
         <Secao titulo="Agentes de IA">
           <ConexaoAgentes inicial={agentes ?? { endereco: "", conexoes: [] }} habilitado={pronto} />
+          <ReceitasAgente />
         </Secao>
 
         <Secao titulo="Aplicativos">

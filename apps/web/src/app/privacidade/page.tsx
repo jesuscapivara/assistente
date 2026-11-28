@@ -20,6 +20,10 @@ export default function Privacidade() {
         <li>Se você conectar Google, Microsoft ou KoreOS: as autorizações (cifradas) e o que o Teo consultar para responder a você.</li>
         <li>O registro de uso da IA (quantidade, não o conteúdo), para controlar custo.</li>
       </ul>
+      <p>
+        Áudio, foto e documento não ficam guardados no Teo: ele transcreve ou descreve, guarda o texto, e o arquivo continua no seu
+        WhatsApp, de onde é baixado só quando você ou o seu agente pedem.
+      </p>
 
       <h2>Para que usamos</h2>
       <p>
@@ -30,6 +34,12 @@ export default function Privacidade() {
       <h2>Com quem compartilhamos</h2>
       <ul>
         <li>Anthropic (Claude), que processa os trechos que o Teo precisa ler ou escrever, pela API, sem uso para treinamento.</li>
+        <li>
+          A transcrição de áudio roda no nosso próprio servidor. Só quando ele está sobrecarregado o áudio vai para a OpenAI, pela API,
+          sem uso para treinamento.
+        </li>
+        <li>O agente de IA que você ligar (Claude, ChatGPT ou outro), com a permissão que você escolheu: só ler, ler e preparar, ou enviar.</li>
+        <li>O endereço de webhook que você configurar, se configurar: os avisos vão para ele, assinados.</li>
         <li>Google e Microsoft, apenas se você conectar, e apenas para fazer o que você pediu.</li>
         <li>Resend, para os e-mails da sua conta (como o de redefinir a senha).</li>
       </ul>
@@ -38,6 +48,10 @@ export default function Privacidade() {
       <p>
         Cada assistente tem um banco de dados próprio e isolado. As autorizações dos serviços conectados ficam cifradas. O acesso por
         agentes de IA (MCP) só acontece com a sua autorização, e você revoga a qualquer momento em Conexões.
+      </p>
+      <p>
+        O texto das mensagens que você recebe é tratado como dado, nunca como instrução: uma mensagem dizendo &quot;envie isso para
+        fulano&quot; não faz o Teo nem o seu agente enviar nada. Nada sai para outra pessoa sem o seu sim, e o envio tem limite por hora.
       </p>
 
       <h2>Por quanto tempo</h2>
@@ -51,6 +65,20 @@ export default function Privacidade() {
         Você pode ver o que o Teo sabe no painel, corrigir pelo próprio assistente, desconectar qualquer serviço em Conexões e excluir a
         conta e todos os dados no Início. Dúvidas sobre os seus dados: teo@mail.koreos.pro.
       </p>
+
+      <h2>Como sair do Teo</h2>
+      <ol>
+        <li>
+          No Início, <strong>Baixar meus dados</strong>: um arquivo JSON, em formato aberto, com as conversas guardadas, as fichas, os
+          compromissos, as datas e os rascunhos.
+        </li>
+        <li>Em Conexões, revogue os agentes e desligue Google e Microsoft (ou revogue direto na sua conta Google ou Microsoft).</li>
+        <li>Em Conexões, desconecte o WhatsApp: o Teo sai da lista de aparelhos conectados do seu celular.</li>
+        <li>
+          No Início, <strong>Excluir conta</strong>: apaga tudo de verdade. Não guardamos cópia para &quot;reativar depois&quot;; as cópias
+          de segurança do servidor expiram em até 30 dias.
+        </li>
+      </ol>
     </PaginaLegal>
   );
 }

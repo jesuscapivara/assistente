@@ -158,7 +158,8 @@ export async function extrairChat(deps: DepsExtracao, jid: string): Promise<void
 
   // Urgência não espera o resumo da manhã. Uma vez por mensagem, e só se a última
   // palavra for do outro: se o dono já respondeu, ele já viu.
-  if (r.urgente && !ultima.de_mim && (await repo.alertaNovo(db, `urgente:${ultima.id}`))) {
+  // Silenciado pelo dono fica fora; o importante já foi avisado na chegada (`vigia.ts`).
+  if (r.urgente && !ultima.de_mim && contato.importancia === "normal" && (await repo.alertaNovo(db, `urgente:${ultima.id}`))) {
     await deps.avisar(`⚡ *${nome}*${contato.grupo ? " (grupo)" : ""}: ${r.motivo_urgencia || "pede atenção"}\n> ${ultima.texto.slice(0, 300)}`);
   }
   // A reação ("que legal!") não entra na lista de pendências, mas a autonomia pode

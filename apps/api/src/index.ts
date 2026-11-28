@@ -25,7 +25,10 @@ import { criarMicrosoft } from "./ferramentas_microsoft.js";
 import { comTeto, criarTetoDeIa } from "./teto_ia.js";
 import { ingerir } from "./ingestao.js";
 import { comandoDoPainel, paginaDoPainel } from "./painel.js";
-import { briefings, cobrancas, fimDoDia, lembretesNaHora, revisaoSemanal } from "./proativo.js";
+import { briefings, cobrancas, fimDoDia, importarAniversarios, lembretesNaHora, revisaoSemanal } from "./proativo.js";
+import { aoChegarMensagem, emailsVigiados, importantesEsperando, vigiasVencidos } from "./vigia.js";
+import { cabeAnexo, lerPastas, limparAnexos } from "./arquivos_nuvem.js";
+import { salvarArquivoDaConversa } from "./mcp.js";
 import * as repo from "./repo.js";
 import { assuntoDe, coletarDia, diasEsperando, ficouParaTras, montarResumo, resumoEmTexto } from "./resumo.js";
 import { criarServidor } from "./server.js";
@@ -183,6 +186,15 @@ const depsControle: DepsControle = {
       : undefined,
   microsoftEscopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean),
 };
+/** Um arquivo das conversas, baixado do WhatsApp na hora (nada fica guardado no Teo). */
+async function baixarArquivo(id: string) {
+  const a = await repo.lerArquivo(db, id);
+  if (!a) return null;
+  const b = await evolution.baixarMidia(a.midia as Record<string, unknown>);
+  return { ...b, nome: nomeDoArquivo(a, b.mimetype || mimeDaMidia(a.midia)) };
+}
+const arquivosMcp = cfg.MCP_TOKEN ? { baixar: baixarArquivo, segredo: cfg.MCP_TOKEN, linkBase: cfg.TEO_LINK_BASE } : undefined;
+
 const depsAutonomia = { ...base, evolution, padrao: cfg.AUTONOMIA_PADRAO, janelaMin: cfg.JANELA_VETO_MIN };
 
 const opcoesTranscricao = {
@@ -276,6 +288,13 @@ const app = criarServidor({
         const aviso = await avaliarOferta(db, jid, grupo, texto, cfg.FUSO);
         if (aviso) await avisar(aviso);
       },
+      aoChegar: (contato, m) => aoChegarMensagem(base, contato, m),
+      // "Salvar sozinho" (definir_pastas_arquivos): vai direto do WhatsApp para a nuvem da pessoa.
+      aoArquivo: async (id) => {
+        if (!(await lerPastas(db)).automatico) return;
+        const r = await salvarArquivoDaConversa({ db, google, microsoft: depsControle.microsoft, arquivos: arquivosMcp ?? { baixar: baixarArquivo, segredo: "" } }, id);
+        if (typeof r === "string") log({ motivo: r, id }, "salvar sozinho não salvou");
+      },
       aoHistorico: async (n) => agendarEstudoDoHistorico(n),
       log,
     }),
@@ -286,6 +305,9 @@ const app = criarServidor({
         dono: cfg.DONO_NOME,
         fuso: cfg.FUSO,
         envio: { evolution, avisar },
+        google,
+        microsoft: depsControle.microsoft,
+        arquivos: arquivosMcp,
         // Mesmo texto do resumo da manhã, sem modelo; não grava a pauta das letras.
         resumo: async () => (await montarResumo(base)).texto,
       }
@@ -293,13 +315,11 @@ const app = criarServidor({
   arquivos: cfg.MCP_TOKEN
     ? {
         token: cfg.MCP_TOKEN,
-        baixar: async (id) => {
-          const a = await repo.lerArquivo(db, id);
-          if (!a) return null;
-          const b = await evolution.baixarMidia(a.midia as Record<string, unknown>);
-          return { ...b, nome: nomeDoArquivo(a, b.mimetype || mimeDaMidia(a.midia)) };
-        },
+        baixar: baixarArquivo,
         receber: async ({ dados, nome }) => {
+          // Temporário: some em 30 min ou quando a mensagem sai; e há teto de espaço.
+          const motivo = await cabeAnexo(db, dados.length);
+          if (motivo) throw new Error(motivo);
           const mimetype = mimePeloNome(nome);
           return { id: await repo.criarAnexo(db, { nome, mimetype, dados }), nome, mimetype };
         },
@@ -358,6 +378,7 @@ const diarias: TarefaDiaria[] = [
     hora: "04:00",
     rodar: async () => {
       await sincronizarNomes().catch((err) => log({ err: String(err) }, "agenda do celular falhou"));
+      await importarAniversarios(db, google, log);
       return estudar(base);
     },
   },
@@ -382,7 +403,15 @@ const pararAgenda = iniciarAgenda({
         },
       }),
   },
-  porMinuto: [() => enviarAgendados(depsAutonomia), () => briefings(base, cfg.BRIEFING_MIN), () => lembretesNaHora(base, cfg.LEMBRETE_MIN)],
+  porMinuto: [
+    () => enviarAgendados(depsAutonomia),
+    () => briefings(base, cfg.BRIEFING_MIN),
+    () => lembretesNaHora(base, cfg.LEMBRETE_MIN),
+    () => vigiasVencidos(base),
+    () => emailsVigiados(base),
+    () => importantesEsperando(base),
+    () => limparAnexos(db),
+  ],
   diarias,
 });
 

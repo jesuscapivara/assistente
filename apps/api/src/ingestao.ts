@@ -18,6 +18,13 @@ export interface DepsIngestao {
   aoDocumento?(msg: MensagemRecebida): Promise<void>;
   /** Mensagem de grupo de promoção: não é gravada, só comparada com os interesses do dono. */
   aoOferta?(chatJid: string, grupo: string, texto: string): Promise<void>;
+  /**
+   * Mensagem nova de outra pessoa numa conversa individual (o áudio, depois de transcrito):
+   * vigia de resposta, pessoa importante, golpe e mudanças na ficha (`vigia.ts`).
+   */
+  aoChegar?(contato: repo.Contato & { nome_push_antes?: string | null }, m: { id: string; texto: string }): Promise<void>;
+  /** Arquivo novo numa conversa individual ou grupo acompanhado: o "salvar sozinho" no Drive ou no OneDrive. */
+  aoArquivo?(id: string): Promise<void>;
   /** Histórico gravado: hora de conhecer as pessoas. */
   aoHistorico?(gravadas: number): Promise<void>;
   log?: (o: object, txt: string) => void;
@@ -84,14 +91,32 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
   // Áudio e foto só em conversa individual ou grupo acompanhado: nos outros grupos seria
   // custo sem retorno (a leitura desses grupos só olha o que cita o dono). O áudio do dono
   // também entra: é onde ele promete e combina.
+  const chegou =
+    !m.deMim && !m.grupo && !contato.sistema && deps.aoChegar
+      ? (t: string) => deps.aoChegar!(contato, { id: m.id, texto: t }).catch((err) => deps.log?.({ err: String(err), id: m.id }, "vigia falhou"))
+      : null;
   if (m.tipo === "audio" && (!m.grupo || contato.acompanhado) && deps.aoAudio) {
-    void deps.aoAudio(m).catch((err) => deps.log?.({ err: String(err), id: m.id }, "transcrição falhou"));
+    // O aviso do vigia espera a transcrição: "mandou um áudio" sozinho não ajuda o dono.
+    void deps
+      .aoAudio(m)
+      .catch((err) => deps.log?.({ err: String(err), id: m.id }, "transcrição falhou"))
+      .then(async () => {
+        if (!chegou) return;
+        const r = await deps.db.query<{ texto: string }>("SELECT texto FROM mensagens WHERE id = $1", [m.id]);
+        await chegou(r.rows[0]?.texto ?? texto);
+      });
+  } else if (chegou) {
+    const legenda = m.tipo === "texto" ? texto : `[${m.tipo}]${texto ? ` ${texto}` : ""}`;
+    void chegou(legenda);
   }
   if (m.tipo === "imagem" && (!m.grupo || contato.acompanhado) && !m.deMim && deps.aoImagem) {
     void deps.aoImagem(m).catch((err) => deps.log?.({ err: String(err), id: m.id }, "leitura da foto falhou"));
   }
   if (m.tipo === "documento" && ehPdf(texto) && deps.aoDocumento) {
     void deps.aoDocumento(m).catch((err) => deps.log?.({ err: String(err), id: m.id }, "leitura do PDF falhou"));
+  }
+  if (["documento", "imagem", "video", "audio"].includes(m.tipo) && (!m.grupo || contato.acompanhado) && deps.aoArquivo) {
+    void deps.aoArquivo(m.id).catch((err) => deps.log?.({ err: String(err).slice(0, 200), id: m.id }, "salvar arquivo falhou"));
   }
   return "gravado";
 }

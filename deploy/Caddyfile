@@ -11,7 +11,7 @@
 
 	# API: só o que precisa ser público. O webhook da Evolution chega pela rede
 	# interna do Docker e o painel antigo (/painel/<token>) não sai daqui.
-	@api path /mcp /mcp/* /oauth/* /.well-known/* /arquivo /arquivo/*
+	@api path /mcp /mcp/* /oauth/* /.well-known/* /arquivo /arquivo/* /t/*
 	handle @api {
 		reverse_proxy api:3100
 	}

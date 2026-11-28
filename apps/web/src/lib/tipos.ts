@@ -33,6 +33,8 @@ export interface ConexaoAgente {
   criado_em: string;
   usado_em: string | null;
   chave: boolean;
+  /** ler, rascunhar ou enviar: o que esta conexão pode fazer. */
+  permissao?: string;
 }
 
 export interface Agentes {

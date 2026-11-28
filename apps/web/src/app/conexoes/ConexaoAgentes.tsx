@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import type { Agentes } from "@/lib/tipos";
+import { PERMISSOES, rotuloDaPermissao, type Permissao } from "@/lib/permissoes";
 
 const data = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "nunca";
@@ -29,6 +30,7 @@ function Copiar({ texto }: { texto: string }) {
 export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habilitado: boolean }) {
   const [agentes, setAgentes] = useState(inicial);
   const [rotulo, setRotulo] = useState("");
+  const [permissao, setPermissao] = useState<Permissao>("enviar");
   const [chave, setChave] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -51,7 +53,7 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
     const r = await fetch("/api/teo/agentes/chave", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rotulo }),
+      body: JSON.stringify({ rotulo, permissao }),
     }).catch(() => null);
     setEnviando(false);
     const j = (await r?.json().catch(() => null)) as { chave?: string; erro?: string } | null;
@@ -118,7 +120,7 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
                         {c.rotulo} {c.chave ? <span className="text-[var(--color-text-secondary)]">· chave pessoal</span> : null}
                       </p>
                       <p className="text-caption text-[var(--color-text-secondary)]">
-                        desde {data(c.criado_em)} · último uso {data(c.usado_em)}
+                        {rotuloDaPermissao(c.permissao)} · desde {data(c.criado_em)} · último uso {data(c.usado_em)}
                       </p>
                     </div>
                     <Button variant="ghost" size="sm" onClick={() => revogar(c.id)}>
@@ -147,6 +149,20 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
                   <div className="flex-1">
                     <Input label="Para que é" placeholder="Meu notebook" value={rotulo} onChange={(e) => setRotulo(e.target.value)} fullWidth />
                   </div>
+                  <label className="flex flex-col gap-1 text-sm text-[var(--color-text-primary)]">
+                    Pode
+                    <select
+                      value={permissao}
+                      onChange={(e) => setPermissao(e.target.value as Permissao)}
+                      className="h-10 rounded-lg border border-[var(--color-border)] bg-transparent px-2 text-sm"
+                    >
+                      {PERMISSOES.map((p) => (
+                        <option key={p.valor} value={p.valor}>
+                          {p.titulo}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <Button type="submit" variant="secondary" loading={enviando}>
                     Criar chave
                   </Button>

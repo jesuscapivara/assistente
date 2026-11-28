@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
-import { tratarMcp, type DepsMcp } from "./mcp.js";
+import { lerPermissao, tratarMcp, type DepsMcp } from "./mcp.js";
+import { conferirLink } from "./arquivos_nuvem.js";
 import { lerArquivoGuardado } from "./midia.js";
 import { voltaSegura } from "./painel.js";
 
@@ -16,6 +17,9 @@ export const LIMITE_ANEXO = 64 * 1024 * 1024;
 export function ocultarToken(url: string): string {
   return url
     .replace(/^\/(webhook|painel|midia)\/[^/?#]+/, "/$1/***")
+    // Links temporários de arquivo: a assinatura no caminho vale como senha por 15 a 30 min.
+    .replace(/^\/arquivo\/t\/[^/?#]+/, "/arquivo/t/***")
+    .replace(/^\/t\/([^/?#]+)\/[^/?#]+/, "/t/$1/***")
     // O link de redefinir senha do login leva o token no caminho e, na volta, na consulta.
     .replace(/^\/api\/auth\/reset-password\/[^/?#]+/, "/api/auth/reset-password/***")
     .replace(/([?&]token=)[^&#]+/g, "$1***");
@@ -149,11 +153,14 @@ export function criarServidor(opts: {
         return reply.code(401).send({ error: "unauthorized" });
       }
       const corpo = req.body as any;
+      // O produto diz o que a conexão do agente pode (ler, rascunhar, enviar); o token já
+      // provou que quem chama é o produto ou o dono.
+      const permissao = lerPermissao(req.headers["x-teo-permissao"]);
       if (Array.isArray(corpo)) {
-        const respostas = (await Promise.all(corpo.map((p) => tratarMcp(p, mcp)))).filter(Boolean);
+        const respostas = (await Promise.all(corpo.map((p) => tratarMcp(p, mcp, permissao)))).filter(Boolean);
         return respostas.length ? reply.send(respostas) : reply.code(202).send();
       }
-      const r = await tratarMcp(corpo, mcp);
+      const r = await tratarMcp(corpo, mcp, permissao);
       return r ? reply.send(r) : reply.code(202).send();
     });
     // Sem sessão nem SSE: o GET (fluxo de eventos do servidor) não existe aqui.
@@ -182,7 +189,44 @@ export function criarServidor(opts: {
         return reply.code(400).send({ error: "X-Nome-Arquivo mal codificado" });
       }
       if (!nome) return reply.code(400).send({ error: "falta o cabeçalho X-Nome-Arquivo" });
-      return arquivos.receber({ dados, nome });
+      try {
+        return await arquivos.receber({ dados, nome });
+      } catch (err) {
+        return reply.code(413).send({ error: String((err as Error).message ?? err).slice(0, 200) });
+      }
+    });
+
+    // Links temporários assinados (KoreOS Teo): abrem no celular, sem token no cabeçalho.
+    // O produto repassa /t/<assistente>/<token> para cá. b = baixar, e = página de envio.
+    app.get<{ Params: { token: string } }>("/arquivo/t/:token", async (req, reply) => {
+      const l = conferirLink(arquivos.token, req.params.token);
+      if (!l) return reply.code(410).type("text/html; charset=utf-8").send(paginaSimples("Este link expirou. Peça um novo ao seu agente."));
+      if (l.tipo === "e") return reply.header("Cache-Control", "no-store").type("text/html; charset=utf-8").send(PAGINA_ENVIO);
+      const a = await arquivos.baixar(l.ref).catch(() => undefined);
+      if (a === null) return reply.code(404).type("text/html; charset=utf-8").send(paginaSimples("Arquivo não encontrado."));
+      if (!a) return reply.code(502).type("text/html; charset=utf-8").send(paginaSimples("O WhatsApp não entregou o arquivo (pode ter expirado no celular)."));
+      return reply
+        .header("Cache-Control", "no-store")
+        .header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(a.nome)}`)
+        .type(a.mimetype || "application/octet-stream")
+        .send(a.buffer);
+    });
+    app.post<{ Params: { token: string } }>("/arquivo/t/:token", async (req, reply) => {
+      const l = conferirLink(arquivos.token, req.params.token);
+      if (!l || l.tipo !== "e" || !arquivos.receber) return reply.code(410).send({ error: "link expirado" });
+      const dados = req.body;
+      if (!Buffer.isBuffer(dados) || !dados.length) return reply.code(400).send({ error: "arquivo vazio" });
+      let nome = "";
+      try {
+        nome = decodeURIComponent(String(req.headers["x-nome-arquivo"] ?? "")).trim().slice(0, 200);
+      } catch {
+        /* nome padrão abaixo */
+      }
+      try {
+        return await arquivos.receber({ dados, nome: nome || "arquivo" });
+      } catch (err) {
+        return reply.code(413).send({ error: String((err as Error).message ?? err).slice(0, 200) });
+      }
     });
     // Token no cabeçalho, como o MCP: no caminho iria para o log.
     app.get<{ Params: { id: string } }>("/arquivo/:id", async (req, reply) => {
@@ -203,3 +247,32 @@ export function criarServidor(opts: {
 
   return app;
 }
+
+function paginaSimples(texto: string): string {
+  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KoreOS Teo</title><body style="font-family:system-ui;max-width:28rem;margin:3rem auto;padding:0 1rem"><p>${texto}</p></body></html>`;
+}
+
+/**
+ * Página do link de envio: a pessoa escolhe o arquivo no celular e ele sobe para a mesma
+ * URL. Fica no Teo no máximo 30 min, esperando o sim do envio; depois some.
+ */
+const PAGINA_ENVIO = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Enviar arquivo · KoreOS Teo</title>
+<body style="font-family:system-ui;max-width:28rem;margin:3rem auto;padding:0 1rem">
+<h1 style="font-size:1.3rem">Enviar arquivo para o Teo</h1>
+<p>Escolha o arquivo (até 64 MB). Ele fica no Teo por no máximo 30 minutos, só até a mensagem sair, e depois é apagado.</p>
+<input id="f" type="file" multiple style="margin:1rem 0">
+<p id="s"></p>
+<script>
+document.getElementById("f").addEventListener("change", async (e) => {
+  const s = document.getElementById("s");
+  const ids = [];
+  for (const arq of e.target.files) {
+    s.textContent = "Enviando " + arq.name + "…";
+    const r = await fetch(location.href, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Nome-Arquivo": encodeURIComponent(arq.name) }, body: arq });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { s.textContent = "Não deu: " + (j.error || r.status); return; }
+    ids.push("#" + j.id + " (" + j.nome + ")");
+  }
+  s.innerHTML = "<strong>Recebido: " + ids.join(", ") + ".</strong><br>Volte ao seu agente e diga: anexe o arquivo " + ids.join(", ") + ".";
+});
+</script></body></html>`;

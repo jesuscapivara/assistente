@@ -19,6 +19,7 @@ import * as repo from "./repo.js";
 import { marcarPromoTelegramPeloNome } from "./telegram_conta.js";
 import { montarResumo } from "./resumo.js";
 import type { Evolution } from "./whatsapp/evolution.js";
+import { HORAS_VIGIA_ENVIO, vigiarConversa } from "./vigia.js";
 
 export interface DepsControle {
   db: Db;
@@ -414,6 +415,8 @@ export async function executarEnvio(
     if (mensagemId) await deps.db.query("UPDATE rascunhos SET mensagem_id = $2 WHERE id = $1", [r.id, mensagemId]);
     // Canal não vira conversa: o que se publica nele fica só no rascunho enviado.
     if (!reservado.canal) await gravarNaConversa(deps, r.id, reservado, mensagemId, anexo);
+    // O arquivo já está no WhatsApp: no Teo ele só existia para sair (a VM tem pouco disco).
+    if (reservado.anexo_id) await deps.db.query("DELETE FROM anexos WHERE id = $1", [reservado.anexo_id]).catch(() => undefined);
   } catch (err) {
     await deps.db.query("UPDATE rascunhos SET status = 'aguardando', decidido_em = NULL, enviar_em = NULL WHERE id = $1", [r.id]);
     // Sem resposta a tempo, a mensagem pode ter saído: o dono confere antes de repetir.
@@ -427,6 +430,10 @@ export async function executarEnvio(
   }
   const contato = await repo.lerContato(deps.db, reservado.chat_jid);
   const destino = contato ? repo.nomeDe(contato) : reservado.chat_jid;
+  // Saiu mensagem: a conversa fica vigiada e a resposta vira aviso na hora (`vigia.ts`).
+  if (contato && !contato.grupo && !reservado.canal) {
+    await vigiarConversa(deps.db, contato.jid, { origem: "envio", horas: HORAS_VIGIA_ENVIO }).catch(() => undefined);
+  }
   await deps.avisar(`${reservado.canal ? `Publicado no canal ${destino}` : `Enviado para ${destino}`} ✅${sufixo}`);
   return true;
 }

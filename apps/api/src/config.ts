@@ -103,6 +103,9 @@ const Esquema = z.object({
   // MCP de leitura em /mcp (opcional), para as sessões do Claude Code do dono: vai no
   // cabeçalho `Authorization: Bearer <token>`. Sem token, a rota não existe.
   MCP_TOKEN: z.string().min(32).optional(),
+  // KoreOS Teo: endereço público dos links temporários de arquivo deste assistente
+  // (https://teo.koreos.pro/t/<id>). Sem ele, arquivo só pelo /arquivo com o token.
+  TEO_LINK_BASE: z.string().url().optional(),
 
   // Resumo da manhã como imagem (o cartão), com o texto curto na legenda. A Evolution
   // busca a imagem em URL_INTERNA (o endereço do assistente na rede do Docker; sem ela,

@@ -16,6 +16,8 @@ const LIMITE_TEXTO = 20_000;
 export interface Microsoft {
   api<T>(caminho: string, init?: RequestInit): Promise<T>;
   apiTexto(caminho: string): Promise<string>;
+  /** A resposta crua, para subir e baixar arquivos do OneDrive. */
+  bruto?(caminho: string, init?: RequestInit): Promise<Response>;
 }
 
 export function criarMicrosoft(
@@ -64,6 +66,18 @@ export function criarMicrosoft(
     },
     async apiTexto(caminho: string) {
       return (await chamar(caminho)).text();
+    },
+    async bruto(caminho: string, init: RequestInit = {}) {
+      const url = caminho.startsWith("http") ? caminho : `${GRAPH}${caminho}`;
+      // O link de upload do OneDrive já vem autorizado: mandar o token nele dá 401.
+      const semToken = url.includes("uploadSession") || /^https:\/\/[^/]*\.(sharepoint|1drv)\./.test(url);
+      const res = await fetcher(url, {
+        ...init,
+        headers: { ...(semToken ? {} : { Authorization: `Bearer ${await acesso()}` }), ...(init.headers ?? {}) },
+        signal: AbortSignal.timeout(180_000),
+      });
+      if (!res.ok) throw new Error(`Microsoft ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      return res;
     },
   };
 }

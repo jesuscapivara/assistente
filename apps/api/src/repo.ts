@@ -29,10 +29,14 @@ export interface Contato {
    * Não guarda mensagem, não tem ficha nem pendência, e só sai pelo ok do dono.
    */
   canal: boolean;
+  /** importante: avisa a qualquer mensagem; silenciar: fora dos avisos de urgência. */
+  importancia: "importante" | "normal" | "silenciar";
+  /** De quantos em quantos dias o dono quer falar com a pessoa; null = padrão da relação. */
+  cadencia_dias: number | null;
 }
 
 const COLUNAS_CONTATO =
-  "jid, nome, nome_push, grupo, excluido, memoria, relacao, resumo, tom, assuntos_abertos, aguardando, autonomia, situacao, espera_resposta, sistema, sugestoes, promo, acompanhado, canal";
+  "jid, nome, nome_push, grupo, excluido, memoria, relacao, resumo, tom, assuntos_abertos, aguardando, autonomia, situacao, espera_resposta, sistema, sugestoes, promo, acompanhado, canal, importancia, cadencia_dias";
 
 export interface Mensagem {
   id: string;
@@ -86,12 +90,14 @@ export async function garantirContato(
   db: Db,
   jid: string,
   dados: { grupo: boolean; nomePush?: string | null },
-): Promise<Contato> {
-  const r = await db.query<Contato>(
-    `INSERT INTO contatos (jid, grupo, nome_push) VALUES ($1, $2, $3)
+): Promise<Contato & { nome_push_antes?: string | null }> {
+  // O nome de antes vem junto: trocar o nome no WhatsApp é uma das mudanças que o dono vê.
+  const r = await db.query<Contato & { nome_push_antes: string | null }>(
+    `WITH antes AS (SELECT nome_push FROM contatos WHERE jid = $1)
+     INSERT INTO contatos (jid, grupo, nome_push) VALUES ($1, $2, $3)
      ON CONFLICT (jid) DO UPDATE
        SET nome_push = COALESCE(EXCLUDED.nome_push, contatos.nome_push), atualizado_em = now()
-     RETURNING ${COLUNAS_CONTATO}`,
+     RETURNING ${COLUNAS_CONTATO}, (SELECT nome_push FROM antes) AS nome_push_antes`,
     [jid, dados.grupo, dados.nomePush ?? null],
   );
   return r.rows[0];
@@ -810,6 +816,8 @@ export function fichaEmTexto(c: Contato): string {
     c.sistema ? "É um sistema automático (notificações), não uma pessoa." : "",
     c.situacao ? `Onde a conversa está: ${c.situacao}` : "",
     c.aguardando ? `O dono está esperando dela: ${c.aguardando}` : "",
+    c.importancia === "importante" ? "Pessoa importante para o dono: avisa a qualquer mensagem." : c.importancia === "silenciar" ? "Silenciada pelo dono: fora dos avisos de urgência." : "",
+    c.cadencia_dias ? `O dono quer falar com ela a cada ${c.cadencia_dias} dias.` : "",
     c.memoria ? `Fatos:\n${c.memoria}` : "",
   ]
     .filter(Boolean)

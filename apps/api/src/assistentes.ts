@@ -262,6 +262,7 @@ const PROTEGIDAS = new Set([
   "DONO_NUMERO",
   "MCP_TOKEN",
   "PAINEL_TOKEN",
+  "TEO_LINK_BASE",
   "TEO_PRODUTO",
   "TEO_CONECTADO_EM",
   "BETTER_AUTH_SECRET",
@@ -314,6 +315,8 @@ export function ambienteDoAssistente(
     // Painel de 4 abas do assistente, entregue pelo produto com o login da pessoa.
     PAINEL_TOKEN: tokenPainelDe(o.cofre, a.id),
     TEO_PRODUTO: "1",
+    // Links de arquivo que abrem no celular: o produto repassa /t/<id>/* a este processo.
+    ...(base.URL_PUBLICA ? { TEO_LINK_BASE: `${base.URL_PUBLICA.replace(/\/+$/, "")}/t/${a.id}` } : {}),
     ...(o.apps?.google && google
       ? {
           GOOGLE_CLIENT_ID: o.apps.google.clientId,
