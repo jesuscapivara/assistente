@@ -3,6 +3,8 @@ import { eventoEmTexto } from "./ferramentas_google.js";
 import { agoraPorExtenso, dataCurta, linhas, relogio } from "./formato.js";
 import type { Evento, Google } from "./google.js";
 import type { Ia } from "./ia.js";
+import type { Microsoft } from "./ferramentas_microsoft.js";
+import { z } from "zod";
 import * as repo from "./repo.js";
 
 export interface DepsProativo {
@@ -12,6 +14,8 @@ export interface DepsProativo {
   fuso: string;
   avisar(texto: string): Promise<void>;
   google?: Google;
+  /** Agenda da Microsoft: resumo antes e acompanhamento depois da reunião. */
+  microsoft?: Microsoft;
   log?: (o: object, txt: string) => void;
 }
 
@@ -38,8 +42,8 @@ async function pessoasDoEvento(db: Db, e: Evento): Promise<repo.Contato[]> {
  * o que está pendente. Um por evento, `antecedenciaMin` antes.
  */
 export async function briefings(deps: DepsProativo, antecedenciaMin: number, agora = new Date()): Promise<number> {
-  if (!deps.google) return 0;
-  const eventos = (await deps.google.eventos(agora, new Date(agora.getTime() + antecedenciaMin * 60_000))).filter(
+  if (!deps.google && !deps.microsoft) return 0;
+  const eventos = (await eventosDasAgendas(deps, agora, new Date(agora.getTime() + antecedenciaMin * 60_000))).filter(
     (e) => !e.diaInteiro && e.inicio > agora,
   );
   let feitos = 0;
@@ -66,7 +70,7 @@ export async function briefings(deps: DepsProativo, antecedenciaMin: number, ago
     if (blocos.length) {
       texto = await deps.ia
         .escrever({
-          sistema: `Você prepara ${deps.dono} para uma reunião daqui a pouco, no WhatsApp. Curto: quem é, onde a conversa parou, o que ele prometeu, o que está pendente e um ponto de atenção. *Negrito* nos nomes. Só o que está nos dados.`,
+          sistema: `Você prepara ${deps.dono} para uma reunião daqui a pouco, no WhatsApp. Curto: quem é, onde a conversa parou, o que ele prometeu, o que está pendente, uma pauta sugerida (3 a 5 itens, da descrição e do que está em aberto) e o que ele deveria sair da reunião sabendo ou decidido. *Negrito* nos nomes. Só o que está nos dados; não invente assunto.`,
           conteudo: `Agora: ${agoraPorExtenso(agora, deps.fuso)}\nREUNIÃO: ${eventoEmTexto(e, deps.fuso)}\n${e.descricao ? `Descrição: ${e.descricao}\n` : ""}\n${blocos.join("\n\n")}`,
           esforco: "low",
           peso: "leve",
@@ -148,14 +152,19 @@ export async function importarAniversarios(db: Db, google: Google | undefined, l
   let gravados = 0;
   try {
     for (let pagina = 0; pagina < 20; pagina++) {
-      const q = new URLSearchParams({ personFields: "names,phoneNumbers,birthdays", pageSize: "1000", ...(token ? { pageToken: token } : {}) });
+      const q = new URLSearchParams({ personFields: "names,phoneNumbers,birthdays,emailAddresses", pageSize: "1000", ...(token ? { pageToken: token } : {}) });
       const r = await google.api<{
-        connections?: { phoneNumbers?: { canonicalForm?: string; value?: string }[]; birthdays?: { date?: { month?: number; day?: number } }[] }[];
+        connections?: {
+          phoneNumbers?: { canonicalForm?: string; value?: string }[];
+          birthdays?: { date?: { month?: number; day?: number } }[];
+          emailAddresses?: { value?: string }[];
+        }[];
         nextPageToken?: string;
       }>(`https://people.googleapis.com/v1/people/me/connections?${q}`);
       for (const p of r.connections ?? []) {
         const data = p.birthdays?.find((b) => b.date?.month && b.date?.day)?.date;
-        if (!data) continue;
+        const emails = (p.emailAddresses ?? []).map((e) => (e.value ?? "").trim().toLowerCase()).filter((e) => e.includes("@"));
+        if (!data && !emails.length) continue;
         for (const f of p.phoneNumbers ?? []) {
           let num = (f.canonicalForm ?? f.value ?? "").replace(/\D/g, "");
           if (num.length === 10 || num.length === 11) num = `55${num}`;
@@ -163,7 +172,10 @@ export async function importarAniversarios(db: Db, google: Google | undefined, l
           const jid = await repo.resolverJid(db, `${num}@s.whatsapp.net`);
           const existe = await db.query("SELECT 1 FROM contatos WHERE jid = $1 AND NOT excluido AND NOT grupo", [jid]);
           if (!existe.rowCount) continue;
-          await repo.gravarDatas(db, jid, [{ descricao: "aniversário", mes: data.month!, dia: data.day! }]);
+          if (data) await repo.gravarDatas(db, jid, [{ descricao: "aniversário", mes: data.month!, dia: data.day! }]);
+          // O e-mail da pessoa: é por ele que a pessoa importante também avisa por e-mail.
+          if (emails.length)
+            await db.query("UPDATE contatos SET emails = (SELECT array_agg(DISTINCT x) FROM unnest(emails || $2::text[]) x) WHERE jid = $1", [jid, emails]);
           gravados++;
           break;
         }
@@ -286,4 +298,125 @@ export async function lembretesNaHora(deps: Pick<DepsProativo, "db" | "fuso" | "
     feitos++;
   }
   return feitos;
+}
+
+/** Eventos do Google e do Microsoft juntos, no formato do Google. */
+export async function eventosDasAgendas(deps: Pick<DepsProativo, "google" | "microsoft">, de: Date, ate: Date): Promise<Evento[]> {
+  const lista: Evento[] = deps.google ? await deps.google.eventos(de, ate).catch(() => []) : [];
+  if (deps.microsoft) {
+    const q = new URLSearchParams({
+      startDateTime: de.toISOString(),
+      endDateTime: ate.toISOString(),
+      $select: "id,subject,start,end,isAllDay,location,bodyPreview,attendees,onlineMeeting,isCancelled",
+      $top: "100",
+    });
+    const r = await deps.microsoft
+      .api<{ value?: any[] }>(`/me/calendarView?${q}`, { headers: { Prefer: 'outlook.timezone="UTC"' } })
+      .catch(() => ({ value: [] as any[] }));
+    for (const e of r.value ?? []) {
+      if (e.isCancelled) continue;
+      lista.push({
+        id: `ms:${e.id}`,
+        titulo: e.subject ?? "(sem título)",
+        inicio: new Date(`${e.start.dateTime}Z`),
+        fim: new Date(`${e.end.dateTime}Z`),
+        diaInteiro: Boolean(e.isAllDay),
+        local: e.location?.displayName ?? "",
+        descricao: e.bodyPreview ?? "",
+        convidados: (e.attendees ?? []).map((a: any) => ({ email: a.emailAddress?.address ?? "", nome: a.emailAddress?.name ?? "" })),
+        meetLink: e.onlineMeeting?.joinUrl ?? null,
+      });
+    }
+  }
+  return lista.sort((a, b) => a.inicio.getTime() - b.inicio.getTime());
+}
+
+/**
+ * Depois da reunião (pesquisa de mercado, item 6), sem ninguém pedir: entre 10 e 40 min
+ * depois do fim, procura a transcrição ou as anotações no Drive (o Meet salva no Drive de
+ * quem organizou, quando a transcrição estava ligada). Achou: resume, avisa e anota os
+ * itens de ação como compromissos. Não achou (o comum para convidado): pergunta ao dono
+ * como foi; a resposta dele vira compromisso pelo agente do chat (registrar_compromisso).
+ */
+export async function posReuniao(deps: DepsProativo, agora = new Date()): Promise<number> {
+  if (!deps.google && !deps.microsoft) return 0;
+  const eventos = (await eventosDasAgendas(deps, new Date(agora.getTime() - 6 * 3600_000), agora)).filter(
+    (e) =>
+      !e.diaInteiro &&
+      e.fim.getTime() <= agora.getTime() - 10 * 60_000 &&
+      e.fim.getTime() > agora.getTime() - 40 * 60_000 &&
+      (e.convidados.length > 0 || Boolean(e.meetLink)),
+  );
+  let feitos = 0;
+  for (const e of eventos) {
+    if (!(await repo.alertaNovo(deps.db, `pos:${e.id}:${e.inicio.toISOString()}`))) continue;
+    const pessoas = await pessoasDoEvento(deps.db, e);
+    const transcricao = deps.google && !e.id.startsWith("ms:") ? await transcricaoNoDrive(deps.google, e).catch(() => "") : "";
+    if (transcricao) {
+      const r = await deps.ia
+        .estruturar(ATA, {
+          sistema: `Você lê a transcrição ou as anotações de uma reunião de ${deps.dono} e devolve só o que está no texto: um resumo curto, as decisões e os itens de ação (quem faz, o quê e o prazo, se houver). Use "eu" para ${deps.dono}.`,
+          conteudo: `REUNIÃO: ${eventoEmTexto(e, deps.fuso)}\n\n${transcricao.slice(0, 30_000)}`,
+          esforco: "low",
+          peso: "leve",
+          funcao: "pos_reuniao",
+        })
+        .catch(() => null);
+      if (r) {
+        const alvo = pessoas[0]?.jid;
+        let anotados = 0;
+        for (const item of r.itens) {
+          if (!alvo) break;
+          await deps.db.query("INSERT INTO compromissos (chat_jid, descricao, quando, responsavel, status) VALUES ($1, $2, $3, $4, 'confirmado')", [
+            alvo,
+            `${item.o_que} (reunião ${e.titulo})`.slice(0, 300),
+            item.prazo && !Number.isNaN(new Date(item.prazo).getTime()) ? new Date(item.prazo) : null,
+            item.quem === "eu" ? "eu" : "contato",
+          ]);
+          anotados++;
+        }
+        const itens = r.itens.map((i) => `• ${i.quem === "eu" ? "você" : i.quem}: ${i.o_que}${i.prazo ? ` (prazo ${i.prazo.slice(0, 10)})` : ""}`);
+        await deps.avisar(
+          [
+            `📝 *${e.titulo}*: ${r.resumo}`,
+            r.decisoes.length ? `*Decidido:*\n${r.decisoes.map((d) => `• ${d}`).join("\n")}` : "",
+            itens.length ? `*Itens de ação:*\n${itens.join("\n")}` : "",
+            anotados ? `_Anotei ${anotados} compromisso(s) e cobro na hora certa._` : "",
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+        );
+        feitos++;
+        continue;
+      }
+    }
+    const quem = pessoas.length ? ` com ${pessoas.map((p) => repo.nomeDe(p)).join(", ")}` : "";
+    await deps.avisar(`📝 Como foi a reunião *${e.titulo}*${quem}? Me conta o que ficou definido e quem ficou de fazer o quê, que eu anoto e cobro.`);
+    feitos++;
+  }
+  return feitos;
+}
+
+const ATA = z.object({
+  resumo: z.string(),
+  decisoes: z.array(z.string()),
+  itens: z.array(
+    z.object({
+      quem: z.string().describe('"eu" para o dono, ou o nome da pessoa'),
+      o_que: z.string(),
+      prazo: z.string().nullable().describe("data ISO 8601, ou null"),
+    }),
+  ),
+});
+
+/** A transcrição (ou as anotações do Gemini) da reunião no Drive, em texto. */
+async function transcricaoNoDrive(g: Google, e: Evento): Promise<string> {
+  const titulo = e.titulo.replace(/\\/g, "\\\\").replace(/'/g, "\\'").slice(0, 80);
+  const q = `name contains '${titulo}' and mimeType = 'application/vnd.google-apps.document' and modifiedTime > '${e.inicio.toISOString()}' and trashed = false`;
+  const r = await g.api<{ files?: { id: string; name: string }[] }>(
+    `https://www.googleapis.com/drive/v3/files?${new URLSearchParams({ q, fields: "files(id,name)", pageSize: "5", orderBy: "modifiedTime desc" })}`,
+  );
+  const doc = (r.files ?? []).find((f) => /transcri|transcript|anota|notes|gemini/i.test(f.name)) ?? r.files?.[0];
+  if (!doc) return "";
+  return g.apiTexto(`https://www.googleapis.com/drive/v3/files/${doc.id}/export?mimeType=text%2Fplain`);
 }

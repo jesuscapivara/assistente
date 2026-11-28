@@ -28,6 +28,11 @@ import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
+import { gravarPastas, lerPastas, type Pastas } from "./arquivos_nuvem.js";
+import { pararVigia, vigiasAbertos } from "./vigia.js";
+import { configurarWebhook, webhookAtual } from "./webhook_saida.js";
+import { buscarContatos, NOME_SQL, nomeDe } from "./repo.js";
+import type { Db } from "./db.js";
 
 const cfg = z
   .object({
@@ -740,6 +745,103 @@ app.post("/arquivo", arquivoDoAssistente);
 app.get("/arquivo/:id", arquivoDoAssistente);
 
 app.log.info({ migracoes: aplicadas, email: Boolean(cfg.RESEND_API_KEY), whatsapp: Boolean(evolution) }, "KoreOS Teo no ar");
+// ─── Ajustes (item 8 da pesquisa): o que hoje só se configurava conversando com o agente ───
+// Lê e grava no schema da pessoa, com as mesmas funções que o assistente usa, num cliente
+// do banco preso àquele schema.
+
+async function noEsquema<T>(a: Assistente, f: (d: Db) => Promise<T>): Promise<T> {
+  if (!/^a_[0-9a-f]{12}$/.test(a.esquema)) throw new Error("schema inválido");
+  const c = await db.connect();
+  try {
+    await c.query(`SET search_path TO ${a.esquema}`);
+    return await f(c as unknown as Db);
+  } finally {
+    await c.query("RESET search_path").catch(() => undefined);
+    c.release();
+  }
+}
+
+async function assistenteDaSessao(req: { headers: Record<string, unknown>; method: string }, reply: import("fastify").FastifyReply) {
+  const user = await usuarioDa(req);
+  if (!user) return void reply.code(401).send({ erro: "Entre de novo." });
+  if (req.method === "POST" && !origemConfere(req)) return void reply.code(403).send({ erro: "Origem não permitida." });
+  const a = await assistenteDoUsuario(db, user.id);
+  if (!a || a.estado === "novo") return void reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
+  return a;
+}
+
+app.get("/api/teo/ajustes", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  reply.header("Cache-Control", "no-store");
+  return noEsquema(a, async (d) => {
+    const [vigias, importantes, pastas, webhook, acoes] = await Promise.all([
+      vigiasAbertos(d),
+      d.query<{ jid: string; nome: string; importancia: string }>(
+        `SELECT c.jid, ${NOME_SQL} AS nome, c.importancia FROM contatos c WHERE c.importancia <> 'normal' AND NOT c.excluido ORDER BY c.importancia, 2`,
+      ),
+      lerPastas(d),
+      webhookAtual(d),
+      d.query<{ ferramenta: string; resumo: string; permissao: string; ok: boolean; criado_em: Date }>(
+        "SELECT ferramenta, resumo, permissao, ok, criado_em FROM acoes_agente ORDER BY id DESC LIMIT 40",
+      ).catch(() => ({ rows: [] as { ferramenta: string; resumo: string; permissao: string; ok: boolean; criado_em: Date }[] })),
+    ]);
+    return { vigias, importantes: importantes.rows, pastas, webhook, acoes: acoes.rows };
+  });
+});
+
+app.get<{ Querystring: { busca?: string } }>("/api/teo/ajustes/contatos", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  const termo = String(req.query.busca ?? "").trim();
+  if (termo.length < 2) return [];
+  return noEsquema(a, async (d) =>
+    (await buscarContatos(d, termo, 8)).filter((c) => !c.excluido && !c.grupo && !c.canal).map((c) => ({ jid: c.jid, nome: nomeDe(c), importancia: c.importancia })),
+  );
+});
+
+app.post<{ Body: { jid?: string; nivel?: string } }>("/api/teo/ajustes/importancia", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  const nivel = req.body?.nivel;
+  if (!req.body?.jid || !(nivel === "importante" || nivel === "normal" || nivel === "silenciar")) return reply.code(400).send({ erro: "Pedido inválido." });
+  await noEsquema(a, (d) => d.query("UPDATE contatos SET importancia = $2, atualizado_em = now() WHERE jid = $1", [req.body!.jid, nivel]));
+  return { ok: true };
+});
+
+app.post<{ Body: { id?: number } }>("/api/teo/ajustes/vigia/parar", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  await noEsquema(a, (d) => pararVigia(d, Number(req.body?.id)));
+  return { ok: true };
+});
+
+app.post<{ Body: Pastas }>("/api/teo/ajustes/pastas", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  const b = req.body ?? {};
+  const limpo = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 300) : undefined);
+  const pastas: Pastas = {
+    padrao: b.padrao === "drive" || b.padrao === "onedrive" ? b.padrao : undefined,
+    drive: limpo(b.drive),
+    onedrive: limpo(b.onedrive),
+    local: limpo(b.local),
+    automatico: Boolean(b.automatico),
+  };
+  if (pastas.automatico && !pastas.padrao) return reply.code(400).send({ erro: "Para salvar sozinho, escolha o destino padrão." });
+  await noEsquema(a, (d) => gravarPastas(d, pastas));
+  return { ok: true };
+});
+
+app.post<{ Body: { url?: string } }>("/api/teo/ajustes/webhook", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  const r = await noEsquema(a, (d) => configurarWebhook(d, String(req.body?.url ?? "")));
+  if (!r.ok) return reply.code(400).send({ erro: `Não liguei: ${r.motivo}.` });
+  reply.header("Cache-Control", "no-store");
+  return { segredo: r.segredo };
+});
+
 // ─── Central de avisos (Telegram do Teo, notificação do site, WhatsApp do KoreOS) ──────
 
 /** O que a pessoa mandou pelo Telegram ou pelo WhatsApp de avisos vai para o assistente dela. */

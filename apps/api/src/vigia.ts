@@ -261,3 +261,61 @@ export async function importantesEsperando(deps: DepsVigia, agora = new Date()):
   }
   return n;
 }
+
+// ─── E-mail (pesquisa de mercado, item 7) ─────────────────────────────────────────
+
+/**
+ * E-mail que o dono mandou e ficou sem resposta entra sozinho na fila de "esperando
+ * resposta", como o WhatsApp: a cada 30 min, olha os enviados dos últimos 3 dias. Vigia
+ * de 5 dias que só avisa a resposta (vence calado). E-mail para mais de 5 pessoas é aviso
+ * geral, não conversa: fica de fora.
+ */
+export async function emailsEnviadosSemResposta(deps: DepsVigia, agora = new Date()): Promise<number> {
+  if (!deps.google || agora.getMinutes() % 30 !== 0) return 0;
+  const enviados = await deps.google.emails("in:sent newer_than:3d", 30).catch(() => []);
+  let novos = 0;
+  const vistos = new Set<string>();
+  for (const e of enviados) {
+    if (vistos.has(e.threadId)) continue;
+    vistos.add(e.threadId);
+    if ((e.para.match(/@/g) ?? []).length > 5) continue;
+    const ja = await deps.db.query("SELECT 1 FROM vigias WHERE email_conversa = $1", [e.threadId]);
+    if (ja.rowCount) continue;
+    const fio = await deps.google
+      .api<{ messages?: { labelIds?: string[] }[] }>(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(e.threadId)}?format=minimal`)
+      .catch(() => null);
+    const msgs = fio?.messages ?? [];
+    // Só quando a última palavra é do dono: se já responderam, não há o que esperar.
+    if (!msgs.length || !(msgs[msgs.length - 1].labelIds ?? []).includes("SENT")) continue;
+    await deps.db.query(
+      `INSERT INTO vigias (email_conversa, email_mensagens, email_assunto, origem, motivo, expira_em, vencido_avisado)
+       VALUES ($1, $2, $3, 'email', '', now() + interval '5 days', TRUE)`,
+      [e.threadId, msgs.length, e.assunto.slice(0, 200)],
+    );
+    novos++;
+  }
+  return novos;
+}
+
+/** Pessoa importante que escreveu por e-mail: avisa como no WhatsApp. A cada 5 min. */
+export async function importantesPorEmail(deps: DepsVigia, agora = new Date()): Promise<number> {
+  if (!deps.google || agora.getMinutes() % 5 !== 0) return 0;
+  const r = await deps.db.query<{ nome: string; emails: string[] }>(
+    `SELECT ${repo.NOME_SQL} AS nome, c.emails FROM contatos c WHERE c.importancia = 'importante' AND NOT c.excluido AND cardinality(c.emails) > 0`,
+  );
+  if (!r.rows.length) return 0;
+  const deQuem = new Map<string, string>();
+  for (const x of r.rows) for (const e of x.emails) deQuem.set(e.toLowerCase(), x.nome);
+  const busca = `newer_than:1d in:inbox from:(${[...deQuem.keys()].slice(0, 30).join(" OR ")})`;
+  const chegaram = await deps.google.emails(busca, 10).catch(() => []);
+  let n = 0;
+  for (const e of chegaram) {
+    const endereco = /<([^>]+)>/.exec(e.de)?.[1]?.toLowerCase() ?? e.de.toLowerCase();
+    const nome = deQuem.get(endereco);
+    if (!nome || !(await repo.alertaNovo(deps.db, `importante_email:${e.id}`))) continue;
+    await deps.avisar(`⭐📧 *${nome}* mandou e-mail: "${e.assunto}"\n> ${recorte(e.trecho)}`);
+    void dispararEvento(deps.db, "importante", { contato: nome, email: e.assunto, trecho: e.trecho }, deps.log);
+    n++;
+  }
+  return n;
+}

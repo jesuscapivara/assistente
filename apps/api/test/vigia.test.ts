@@ -129,7 +129,7 @@ describe.skipIf(!URL_TESTE)("vigia na chegada das mensagens", () => {
   afterAll(async () => db?.end());
   beforeEach(async () => {
     avisos = [];
-    await db.query("TRUNCATE contatos, mensagens, vigias, mudancas, alertas, anexos, rascunhos, estado RESTART IDENTITY CASCADE");
+    await db.query("TRUNCATE contatos, mensagens, vigias, mudancas, alertas, anexos, rascunhos, estado, acoes_agente RESTART IDENTITY CASCADE");
     for (let i = 0; i < 5; i++) await msg(BRUNO, `conversa antiga ${i}`);
     await new Promise((r) => setTimeout(r, 50));
     avisos = [];
@@ -193,6 +193,21 @@ describe.skipIf(!URL_TESTE)("vigia na chegada das mensagens", () => {
     await db.query("UPDATE anexos SET criado_em = now() - interval '31 minutes' WHERE id = $1", [velho]);
     expect(await limparAnexos(db)).toBe(1);
     expect(await repo.descreverAnexo(db, velho)).toBeNull();
+  });
+
+  it("estilo_com mostra só o que o dono digitou, e o agente deixa registro do que muda", async () => {
+    await msg(BRUNO, "fala meu velho, amanhã passo aí", { deMim: true });
+    // Mensagem que saiu pelo Teo não ensina o tom.
+    await db.query("INSERT INTO rascunhos (chat_jid, texto, pedido, status, mensagem_id) VALUES ($1, $2, 't', 'enviado', 'TEO1')", [BRUNO, "Oi Bruno, segue o orçamento."]);
+    await db.query("INSERT INTO mensagens (id, chat_jid, de_mim, tipo, texto, enviada_em) VALUES ('TEO1', $1, TRUE, 'texto', 'Oi Bruno, segue o orçamento.', now())", [BRUNO]);
+    const deps = { db, dono: "Lucas", fuso: "America/Sao_Paulo", envio: { evolution: {} as never, avisar: async () => {} } };
+    const r = (await tratarMcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "estilo_com", arguments: { contato: BRUNO } } }, deps)) as any;
+    expect(r.result.content[0].text).toContain("fala meu velho, amanhã passo aí");
+    expect(r.result.content[0].text).not.toContain("segue o orçamento");
+    expect(r.result.content[1].text).toMatch(/terceiros/);
+    await tratarMcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "definir_importancia", arguments: { contato: BRUNO, nivel: "importante" } } }, deps, "rascunhar");
+    const acoes = await db.query<{ ferramenta: string; permissao: string }>("SELECT ferramenta, permissao FROM acoes_agente");
+    expect(acoes.rows).toEqual([{ ferramenta: "definir_importancia", permissao: "rascunhar" }]);
   });
 
   it("webhook recusa endereço interno e desliga com vazio", async () => {

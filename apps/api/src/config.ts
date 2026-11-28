@@ -69,7 +69,7 @@ const Esquema = z.object({
     .enum(["0", "1"])
     .default("1")
     .transform((v) => v === "1"),
-  BRIEFING_MIN: z.coerce.number().int().min(5).default(45),
+  BRIEFING_MIN: z.coerce.number().int().min(5).default(30),
   // Compromisso com hora avisa este tanto antes ("às 13:30 te ligo" → 13:20).
   LEMBRETE_MIN: z.coerce.number().int().min(1).default(10),
 

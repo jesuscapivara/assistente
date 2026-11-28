@@ -700,6 +700,7 @@ export async function apagarAntigas(db: Db, dias: number): Promise<number> {
   // O chat de controle vale como memória de curto prazo; o que importa dele vai para o caderno.
   await db.query("DELETE FROM dialogo WHERE criado_em < now() - interval '14 days'");
   await db.query("DELETE FROM consumo WHERE criado_em < now() - interval '180 days'");
+  await db.query("DELETE FROM acoes_agente WHERE criado_em < now() - interval '90 days'").catch(() => undefined);
   // Anexo de rascunho que ainda espera fica; o resto sai depois de 30 dias.
   await db.query(
     `DELETE FROM anexos a WHERE a.criado_em < now() - interval '30 days'

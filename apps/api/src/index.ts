@@ -25,8 +25,8 @@ import { criarMicrosoft } from "./ferramentas_microsoft.js";
 import { comTeto, criarTetoDeIa } from "./teto_ia.js";
 import { ingerir } from "./ingestao.js";
 import { comandoDoPainel, paginaDoPainel } from "./painel.js";
-import { briefings, cobrancas, fimDoDia, importarAniversarios, lembretesNaHora, revisaoSemanal } from "./proativo.js";
-import { aoChegarMensagem, emailsVigiados, importantesEsperando, vigiasVencidos } from "./vigia.js";
+import { briefings, cobrancas, fimDoDia, importarAniversarios, lembretesNaHora, posReuniao, revisaoSemanal } from "./proativo.js";
+import { aoChegarMensagem, emailsEnviadosSemResposta, emailsVigiados, importantesEsperando, importantesPorEmail, vigiasVencidos } from "./vigia.js";
 import { cabeAnexo, lerPastas, limparAnexos } from "./arquivos_nuvem.js";
 import { salvarArquivoDaConversa } from "./mcp.js";
 import * as repo from "./repo.js";
@@ -112,7 +112,17 @@ async function avisar(texto: string, refs = ""): Promise<void> {
 const log = (o: object, t: string) => app.log.warn(o, t);
 // O mesmo token MCP, chamado direto (sem o Claude) para as tarefas e contas do resumo.
 const koreosDireto = koreos ? criarKoreosDireto(koreos.url, koreos.token) : undefined;
-const base = { db, ia, dono: cfg.DONO_NOME, fuso: cfg.FUSO, avisar, google, koreosDireto, log };
+const microsoft =
+  cfg.MICROSOFT_CLIENT_ID && cfg.MICROSOFT_CLIENT_SECRET && cfg.MICROSOFT_REFRESH_TOKEN
+    ? criarMicrosoft({
+        clientId: cfg.MICROSOFT_CLIENT_ID,
+        clientSecret: cfg.MICROSOFT_CLIENT_SECRET,
+        tenant: cfg.MICROSOFT_TENANT_ID,
+        refreshToken: cfg.MICROSOFT_REFRESH_TOKEN,
+        escopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean),
+      })
+    : undefined;
+const base = { db, ia, dono: cfg.DONO_NOME, fuso: cfg.FUSO, avisar, google, microsoft, koreosDireto, log };
 
 /**
  * O resumo da manhã: o cartão em imagem, com o essencial e os #N na legenda (é por eles
@@ -198,16 +208,7 @@ const depsControle: DepsControle = {
   koreos,
   autonomiaPadrao: cfg.AUTONOMIA_PADRAO,
   googleEscopos: cfg.GOOGLE_ESCOPOS.split(/\s+/).filter(Boolean),
-  microsoft:
-    cfg.MICROSOFT_CLIENT_ID && cfg.MICROSOFT_CLIENT_SECRET && cfg.MICROSOFT_REFRESH_TOKEN
-      ? criarMicrosoft({
-          clientId: cfg.MICROSOFT_CLIENT_ID,
-          clientSecret: cfg.MICROSOFT_CLIENT_SECRET,
-          tenant: cfg.MICROSOFT_TENANT_ID,
-          refreshToken: cfg.MICROSOFT_REFRESH_TOKEN,
-          escopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean),
-        })
-      : undefined,
+  microsoft,
   microsoftEscopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean),
 };
 /** Um arquivo das conversas, baixado do WhatsApp na hora (nada fica guardado no Teo). */
@@ -449,7 +450,11 @@ const pararAgenda = iniciarAgenda({
     () => vigiasVencidos(base),
     () => emailsVigiados(base),
     () => importantesEsperando(base),
+    () => emailsEnviadosSemResposta(base),
+    () => importantesPorEmail(base),
     () => limparAnexos(db),
+    // Depois da reunião: a cada 5 min basta (a janela é de 10 a 40 min depois do fim).
+    async () => (new Date().getMinutes() % 5 === 0 ? posReuniao(base) : 0),
   ],
   diarias,
 });
