@@ -437,8 +437,14 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, re
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
   const a = await criarAssistente(db, cofre, user.id, user.name);
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
+  const token = cofre.decifrar(a.token_instancia);
+  // Renovação da imagem (a tela pede a cada 20 s): só busca o QR atual. Recriar a instância e
+  // reiniciar o assistente aqui derrubava o login de quem estava lendo o código (28/11, Toshio).
+  if (a.estado === "pareando" && a.numero === numero) {
+    const qr = await evolution.qr(token).catch(() => "");
+    if (qr) return { ...publico(a), qr };
+  }
   try {
-    const token = cofre.decifrar(a.token_instancia);
     await evolution.criarInstancia(a.instancia, token);
     await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
     const qr = await evolution.qr(token);
