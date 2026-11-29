@@ -80,6 +80,8 @@ const cfg = z
     // /api/teo/resend/entrada/<TEO_EMAIL_ENTRADA_TOKEN>. Sem o token, a entrada fica desligada.
     TEO_EMAIL_ENTRADA_TOKEN: z.string().min(24).optional(),
     TEO_EMAIL_ENTRADA_DOMINIO: z.string().default("mail.koreos.pro"),
+    // A RESEND_API_KEY só envia; ler o e-mail recebido pede uma chave com acesso total.
+    TEO_RESEND_LEITURA_KEY: z.string().optional(),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== "")));
 
@@ -952,13 +954,14 @@ app.post<{ Params: { token: string }; Body: { type?: string; data?: Record<strin
   const recebido = Buffer.from(req.params.token);
   const esperado = Buffer.from(cfg.TEO_EMAIL_ENTRADA_TOKEN ?? "");
   if (!esperado.length || recebido.length !== esperado.length || !timingSafeEqual(recebido, esperado)) return reply.code(404).send();
-  if (!cfg.RESEND_API_KEY) return { ok: true };
+  const chaveLeitura = cfg.TEO_RESEND_LEITURA_KEY ?? cfg.RESEND_API_KEY;
+  if (!chaveLeitura) return { ok: true };
   try {
     const n = await tratarEmailRecebido(
       {
         db,
         dominio: cfg.TEO_EMAIL_ENTRADA_DOMINIO,
-        resendKey: cfg.RESEND_API_KEY,
+        resendKey: chaveLeitura,
         entregar: entregarEmail,
         avisar: async (id, texto) => {
           await central.entregar(id, { texto });
