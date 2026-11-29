@@ -1,7 +1,7 @@
 /**
  * Frota de números do Teo (Lucas, 29/11/2026; roadmap em docs/planos/ROADMAP-PLANOS-E-CANAL.md).
  *
- * Cada cliente ganha o grupo "🤖 Teo" no WhatsApp dele. Quem cria é o número da própria pessoa,
+ * Cada cliente ganha o grupo do Teo ("✨ Teo KoreOS · Nome") no WhatsApp dele. Quem cria é o número da própria pessoa,
  * que põe um número da frota dentro, promove a admin e manda a primeira mensagem: a iniciativa é
  * toda dela. Dali em diante o número do Teo escreve no grupo e a mensagem toca notificação (o
  * WhatsApp não notifica o que a própria conta manda). Os comandos da pessoa no grupo voltam pelo
@@ -40,7 +40,15 @@ export const TETO_PESSOA_HORA = 30;
 /** Depois de cair, quanto esperar a volta antes de passar os clientes para outro número. */
 export const ESPERA_ANTES_DE_REMANEJAR_MIN = 10;
 
-export const NOME_DO_GRUPO = "🤖 Teo";
+/**
+ * Nome do grupo: "✨ Teo KoreOS · Lucas" (Lucas, 29/11/2026: o "🤖 Teo" ficou feio). O primeiro
+ * nome da pessoa, com só a inicial maiúscula (há cadastro todo em maiúsculas).
+ */
+export function nomeDoGrupo(nomeDaPessoa: string): string {
+  const primeiro = (nomeDaPessoa.trim().split(/\s+/)[0] ?? "").toLocaleLowerCase("pt-BR");
+  const bonito = primeiro ? primeiro.charAt(0).toLocaleUpperCase("pt-BR") + primeiro.slice(1) : "";
+  return bonito ? `✨ Teo KoreOS · ${bonito}`.slice(0, 100) : "✨ Teo KoreOS";
+}
 export const NOME_DO_PERFIL = "Teo · KoreOS";
 const DESCRICAO_DO_GRUPO =
   "Seu Teo: aqui chegam os avisos que importam (quem respondeu, pessoa importante, golpe, reunião) e você responde ou pede por texto ou áudio. Pode pôr mais gente da sua confiança no grupo.";
@@ -81,6 +89,8 @@ export interface OpcoesFrota {
   fetcher?: typeof fetch;
   /** Intervalo entre mensagens do mesmo número (ms). Nos testes, zero. */
   intervalo?: () => number;
+  /** Espera entre tentativas (ms). Nos testes, nenhuma. */
+  esperar?: (ms: number) => Promise<void>;
 }
 
 export function criarFrota(o: OpcoesFrota) {
@@ -99,6 +109,25 @@ export function criarFrota(o: OpcoesFrota) {
     const t = await r.text();
     if (!r.ok) throw new Error(`Evolution ${caminho}: ${r.status} ${t.slice(0, 200)}`);
     return t;
+  }
+
+  const esperar = o.esperar ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)));
+
+  /**
+   * Logo depois de criar o grupo, o WhatsApp ainda não sabe quem está nele e o envio falha
+   * ("you're not participating in that group"). Tenta 3 vezes, esperando 5, 15 e 30 s.
+   */
+  async function comPaciencia<T>(tarefa: () => Promise<T>): Promise<T> {
+    let ultimo: unknown;
+    for (const ms of [5000, 15000, 30000]) {
+      await esperar(ms);
+      try {
+        return await tarefa();
+      } catch (err) {
+        ultimo = err;
+      }
+    }
+    throw ultimo;
   }
 
   async function linha(id: string): Promise<NumeroDaFrota | null> {
@@ -132,10 +161,10 @@ export function criarFrota(o: OpcoesFrota) {
   async function entrarNoGrupo(tokenDaPessoa: string, grupo: string, n: NumeroDaFrota) {
     const jid = `${n.numero}@s.whatsapp.net`;
     // A Evolution GO 0.7.x exige "Participants" com P maiúsculo (o KoreOS descobriu: minúsculo dá 400).
-    await chamar(tokenDaPessoa, "/group/participant", { groupJid: grupo, action: "add", Participants: [jid] }).catch((err) => {
-      // Já está no grupo: segue para a promoção.
-      if (!/already|exist|409/i.test(String(err))) throw err;
-    });
+    // Já está no grupo (criado com ele, ou rodada anterior): o erro não impede a promoção.
+    await chamar(tokenDaPessoa, "/group/participant", { groupJid: grupo, action: "add", Participants: [jid] }).catch((err) =>
+      o.log.info({ err: String(err).slice(0, 160) }, "frota: adicionar ao grupo (provavelmente já está)"),
+    );
     await chamar(tokenDaPessoa, "/group/participant", { groupJid: grupo, action: "promote", Participants: [jid] }).catch((err) =>
       o.log.warn({ err: String(err).slice(0, 200) }, "frota: promover a admin falhou"),
     );
@@ -234,23 +263,53 @@ export function criarFrota(o: OpcoesFrota) {
      * promove a admin e manda o primeiro "oi"; o Teo responde com as boas-vindas.
      */
     async montarGrupo(a: Assistente & { frota_id?: string | null; grupo_teo?: string | null }): Promise<string> {
-      if (a.grupo_teo) return a.grupo_teo;
-      const n = (a.frota_id ? await linha(a.frota_id) : null) ?? (await frota.escolher());
-      if (!n || n.estado !== "conectado" || !n.numero) throw new Error("nenhum número da frota disponível");
+      if (!a.grupo_teo) {
+        const n = (a.frota_id ? await linha(a.frota_id) : null) ?? (await frota.escolher());
+        if (!n || n.estado !== "conectado" || !n.numero) throw new Error("nenhum número da frota disponível");
+        const pessoa = criarEvolution(o.evolutionUrl, o.cofre.decifrar(a.token_instancia), o.fetcher);
+        await db.query("UPDATE assistentes SET grupo_tentado_em = now() WHERE id = $1", [a.id]);
+        const grupo = await pessoa.criarGrupo(nomeDoGrupo(a.nome), [`${n.numero}@s.whatsapp.net`]);
+        // Gravado já: se algo abaixo falhar, a próxima rodada conclui sem criar um segundo grupo.
+        await db.query("UPDATE assistentes SET frota_id = $2, grupo_teo = $3, grupo_erro = NULL WHERE id = $1", [a.id, n.id, grupo]);
+        await o.excluirDaLeitura(a, grupo);
+        a = { ...a, frota_id: n.id, grupo_teo: grupo };
+      }
+      return frota.concluirGrupo(a);
+    },
+
+    /**
+     * O que vem depois de criar o grupo, cada etapa marcada: o Teo como admin, nome e descrição,
+     * o "oi" da pessoa (uma vez só) e as boas-vindas do Teo. Uma rodada que falhou no meio é
+     * concluída na seguinte sem repetir o que já saiu.
+     */
+    async concluirGrupo(a: Assistente & { frota_id?: string | null; grupo_teo?: string | null }): Promise<string> {
+      // O banco manda: o objeto recebido pode ser de antes de o grupo existir.
+      const etapas = (
+        await db.query<{ grupo_teo: string | null; frota_id: string | null; grupo_oi_em: Date | null; grupo_pronto_em: Date | null }>(
+          "SELECT grupo_teo, frota_id, grupo_oi_em, grupo_pronto_em FROM assistentes WHERE id = $1",
+          [a.id],
+        )
+      ).rows[0];
+      const grupo = etapas?.grupo_teo;
+      if (!grupo || !etapas.frota_id) throw new Error("a pessoa ainda não tem o grupo");
+      const n = await linha(etapas.frota_id);
+      if (!n || n.estado !== "conectado" || !n.numero) throw new Error("o número do Teo desta pessoa está fora do ar");
+      if (etapas?.grupo_pronto_em) return grupo;
+      await db.query("UPDATE assistentes SET grupo_tentado_em = now() WHERE id = $1", [a.id]);
       const tokenDaPessoa = o.cofre.decifrar(a.token_instancia);
       const pessoa = criarEvolution(o.evolutionUrl, tokenDaPessoa, o.fetcher);
-      await db.query("UPDATE assistentes SET grupo_tentado_em = now() WHERE id = $1", [a.id]);
-      const grupo = await pessoa.criarGrupo(NOME_DO_GRUPO, [`${n.numero}@s.whatsapp.net`]);
-      // Gravado já: se algo abaixo falhar, a próxima tentativa não cria um segundo grupo.
-      await db.query("UPDATE assistentes SET frota_id = $2, grupo_teo = $3, grupo_erro = NULL WHERE id = $1", [a.id, n.id, grupo]);
-      await o.excluirDaLeitura(a, grupo);
-      await entrarNoGrupo(tokenDaPessoa, grupo, n);
+      await comPaciencia(() => entrarNoGrupo(tokenDaPessoa, grupo, n));
+      await chamar(tokenDaPessoa, "/group/name", { groupJid: grupo, name: nomeDoGrupo(a.nome) }).catch(() => undefined);
       await chamar(tokenDaPessoa, "/group/description", { groupJid: grupo, description: DESCRICAO_DO_GRUPO }).catch(() => undefined);
       // A primeira mensagem é da pessoa: para o WhatsApp, foi ela quem procurou o Teo.
-      await pessoa.enviarTexto(grupo, "Oi, Teo! 👋");
-      await mandar(n, a.id, grupo, BOAS_VINDAS);
+      if (!etapas?.grupo_oi_em) {
+        await comPaciencia(() => pessoa.enviarTexto(grupo, "Oi, Teo! 👋"));
+        await db.query("UPDATE assistentes SET grupo_oi_em = now() WHERE id = $1", [a.id]);
+      }
+      await comPaciencia(() => mandar(n, a.id, grupo, BOAS_VINDAS));
+      await db.query("UPDATE assistentes SET grupo_pronto_em = now(), grupo_erro = NULL WHERE id = $1", [a.id]);
       await o.reiniciar(a.id);
-      o.log.info({ assistente: a.id, numero: n.id }, "frota: grupo 🤖 Teo montado");
+      o.log.info({ assistente: a.id, numero: n.id }, "frota: grupo do Teo pronto");
       return grupo;
     },
 

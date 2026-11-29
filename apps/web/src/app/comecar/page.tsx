@@ -61,7 +61,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
   const pronto = whatsapp && agente;
 
   const canais = avisos
-    ? [avisos.grupo?.ligado && "grupo 🤖 Teo no WhatsApp", avisos.telegram.ligado && "Telegram", avisos.push.aparelhos > 0 && "notificação no celular", avisos.whatsapp.ligado && "WhatsApp do KoreOS"].filter(Boolean).join(", ")
+    ? [avisos.grupo?.ligado && "grupo do Teo no WhatsApp", avisos.telegram.ligado && "Telegram", avisos.push.aparelhos > 0 && "notificação no celular", avisos.whatsapp.ligado && "WhatsApp do KoreOS"].filter(Boolean).join(", ")
     : "";
   const passos = [
     { chave: "whatsapp", feito: whatsapp, resumo: whatsapp ? `Conectado, número terminado em ${c.whatsapp.numero?.slice(-4) ?? ""}` : "" },

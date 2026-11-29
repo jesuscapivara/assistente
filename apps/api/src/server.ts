@@ -27,6 +27,9 @@ export function ocultarToken(url: string): string {
     .replace(/^\/api\/auth\/reset-password\/[^/?#]+/, "/api/auth/reset-password/***")
     // Webhook de e-mail recebido do Resend: o token no caminho é a senha da entrada.
     .replace(/^\/api\/teo\/resend\/entrada\/[^/?#]+/, "/api/teo/resend/entrada/***")
+    // Eventos dos números da frota e do WhatsApp de avisos (rede interna): token no caminho.
+    .replace(/^\/interno\/frota\/([^/?#]+)\/[^/?#]+/, "/interno/frota/$1/***")
+    .replace(/^\/interno\/avisos-whatsapp\/[^/?#]+/, "/interno/avisos-whatsapp/***")
     .replace(/([?&]token=)[^&#]+/g, "$1***");
 }
 

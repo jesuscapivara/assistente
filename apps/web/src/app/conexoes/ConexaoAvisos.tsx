@@ -7,7 +7,7 @@ import { Aviso } from "@/componentes/TelaDeAcesso";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 
 interface Situacao {
-  /** O grupo "🤖 Teo" no WhatsApp, com um número da frota do Teo (o canal principal). */
+  /** O grupo do Teo ("✨ Teo KoreOS · Nome") no WhatsApp, com um número da frota do Teo (o canal principal). */
   grupo?: { disponivel: boolean; ligado: boolean; numero: string | null; erro: string | null };
   telegram: { disponivel: boolean; ligado: boolean; bot?: string | null };
   push: { disponivel: boolean; chave?: string | null; aparelhos: number };
@@ -146,7 +146,7 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
                     <LogoMarca marca="whatsapp" />
                     <div className="min-w-0">
                       <p className="m-0 text-sm font-medium text-[var(--color-text-primary)]">
-                        Grupo 🤖 Teo no seu WhatsApp <span className="text-[var(--state-ok-text)]">· ligado</span>
+                        Grupo do Teo no seu WhatsApp <span className="text-[var(--state-ok-text)]">· ligado</span>
                       </p>
                       <p className="m-0 text-caption text-[var(--color-text-secondary)]">
                         Os avisos chegam lá, com notificação, pelo número do Teo {fone(s.grupo.numero)}.
@@ -168,7 +168,7 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
                 <div className="flex items-center gap-3 rounded-xl border border-dashed border-[var(--color-border)] px-3 py-2.5">
                   <LogoMarca marca="whatsapp" />
                   <p className="m-0 text-caption text-[var(--color-text-secondary)]">
-                    <strong className="text-[var(--color-text-primary)]">Grupo 🤖 Teo:</strong> estamos preparando o seu. Ele aparece no seu WhatsApp
+                    <strong className="text-[var(--color-text-primary)]">Grupo do Teo:</strong> estamos preparando o seu. Ele aparece no seu WhatsApp
                     sozinho, com o número do Teo dentro, e os avisos passam a chegar lá com notificação.
                   </p>
                 </div>

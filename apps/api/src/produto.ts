@@ -1244,7 +1244,7 @@ async function encaminharAoAssistente(id: string, m: { texto: string } | { audio
   });
 }
 
-// Frota de números do Teo e o grupo "🤖 Teo" de cada pessoa (frota.ts).
+// Frota de números do Teo e o grupo do Teo de cada pessoa ("✨ Teo KoreOS · Nome", frota.ts).
 const frota = criarFrota({
   db,
   cofre,
@@ -1254,8 +1254,8 @@ const frota = criarFrota({
   excluirDaLeitura: (a, grupo) =>
     noEsquema(a, async (d) => {
       await d.query(
-        `INSERT INTO contatos (jid, nome, grupo, excluido) VALUES ($1, '🤖 Teo', TRUE, TRUE)
-         ON CONFLICT (jid) DO UPDATE SET excluido = TRUE, atualizado_em = now()`,
+        `INSERT INTO contatos (jid, nome, grupo, excluido) VALUES ($1, 'Teo KoreOS', TRUE, TRUE)
+         ON CONFLICT (jid) DO UPDATE SET excluido = TRUE, nome = 'Teo KoreOS', atualizado_em = now()`,
         [grupo],
       );
     }),
@@ -1405,8 +1405,8 @@ async function vigiarConexoes() {
 }
 setInterval(() => void vigiarConexoes(), 3 * 60_000).unref();
 
-// Frota: a cada minuto confere os números e monta o grupo "🤖 Teo" de quem ainda não tem (um
-// por vez, e quem falhou espera 30 min para tentar de novo). Sem número livre, nada acontece.
+// Frota: a cada minuto confere os números, monta o grupo do Teo de quem ainda não tem e conclui
+// o que ficou pela metade (criação falhou: 30 min para tentar de novo; etapa depois: 5 min).
 let frotaOcupada = false;
 async function cuidarDaFrota() {
   if (frotaOcupada || !evolution) return;
@@ -1414,12 +1414,14 @@ async function cuidarDaFrota() {
   try {
     await frota.verificar();
     const r = await db.query<Assistente>(
-      `SELECT * FROM assistentes WHERE estado = 'conectado' AND grupo_teo IS NULL
-         AND (grupo_tentado_em IS NULL OR grupo_tentado_em < now() - interval '30 minutes')
-       ORDER BY criado_em LIMIT 2`,
+      `SELECT * FROM assistentes WHERE estado = 'conectado' AND (grupo_teo IS NULL OR grupo_pronto_em IS NULL)
+         AND (grupo_tentado_em IS NULL
+              OR grupo_tentado_em < now() - CASE WHEN grupo_teo IS NULL THEN interval '30 minutes' ELSE interval '5 minutes' END)
+       ORDER BY grupo_teo IS NULL, criado_em LIMIT 2`,
     );
     for (const a of r.rows) {
-      if (!(await frota.escolher())) break;
+      // Grupo novo precisa de vaga na frota; concluir um que já existe, não.
+      if (!a.grupo_teo && !(await frota.escolher())) continue;
       try {
         await frota.montarGrupo(a);
       } catch (err) {

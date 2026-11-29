@@ -8,7 +8,7 @@ import type { Assistente, EvolutionAdmin } from "../src/assistentes.js";
 import { criarCofre } from "../src/cofre.js";
 import { jidsDoDono } from "../src/config.js";
 import { abrirDb, migrar, pastaMigracoesProduto, type Db } from "../src/db.js";
-import { capacidadeHoje, criarFrota, TETO_PESSOA_HORA } from "../src/frota.js";
+import { capacidadeHoje, criarFrota, nomeDoGrupo, TETO_PESSOA_HORA } from "../src/frota.js";
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE;
 const dias = (n: number) => new Date(Date.now() - n * 86400_000);
@@ -20,6 +20,12 @@ describe("regras da frota", () => {
     expect(capacidadeHoje({ capacidade: 35, conectado_em: dias(5) })).toBe(15);
     expect(capacidadeHoje({ capacidade: 35, conectado_em: dias(10) })).toBe(35);
     expect(capacidadeHoje({ capacidade: 3, conectado_em: dias(1) })).toBe(3);
+  });
+
+  it("nome do grupo: Teo KoreOS e o primeiro nome, com a capitalização certa", () => {
+    expect(nomeDoGrupo("TOSHIO ANDRE MALUF SASAKI")).toBe("✨ Teo KoreOS · Toshio");
+    expect(nomeDoGrupo("lucas rossetti")).toBe("✨ Teo KoreOS · Lucas");
+    expect(nomeDoGrupo("  ")).toBe("✨ Teo KoreOS");
   });
 
   it("o grupo do Teo vira chat do dono no processo da pessoa", () => {
@@ -34,6 +40,9 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
   const cofre = criarCofre("segredo-de-teste-com-32-caracteres-ok");
   let chamadas: { token: string; caminho: string; corpo: any }[] = [];
   let logados = new Map<string, boolean>();
+  // Quantos /send/text falham antes de dar certo (o WhatsApp ainda não registrou o grupo novo).
+  let falhasDeEnvio = 0;
+  let falhasDoTeo = 0;
   const excluidos: string[] = [];
   const reiniciados: string[] = [];
 
@@ -43,7 +52,17 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
     const caminho = new URL(String(url)).pathname;
     chamadas.push({ token, caminho, corpo: init?.body ? JSON.parse(String(init.body)) : null });
     if (caminho === "/group/create") return Response.json({ data: { JID: "120363999@g.us" } });
-    if (caminho === "/send/text") return Response.json({ data: { Info: { ID: `m${chamadas.length}` } } });
+    if (caminho === "/send/text") {
+      if (token.startsWith("tok-") && falhasDoTeo > 0) {
+        falhasDoTeo--;
+        return Response.json({ error: "failed to get group members: you're not participating in that group" }, { status: 500 });
+      }
+      if (falhasDeEnvio > 0) {
+        falhasDeEnvio--;
+        return Response.json({ error: "failed to get group members: you're not participating in that group" }, { status: 500 });
+      }
+      return Response.json({ data: { Info: { ID: `m${chamadas.length}` } } });
+    }
     return Response.json({ data: {} });
   }) as unknown as typeof fetch;
 
@@ -68,6 +87,7 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
       log: { info: () => undefined, warn: () => undefined },
       fetcher,
       intervalo: () => 0,
+      esperar: async () => undefined,
     });
 
   async function numero(id: string, fone: string, conectadoHa: number, capacidade = 35) {
@@ -95,6 +115,8 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
   beforeEach(async () => {
     chamadas = [];
     logados = new Map();
+    falhasDeEnvio = 0;
+    falhasDoTeo = 0;
     excluidos.length = 0;
     reiniciados.length = 0;
     await db.query(`TRUNCATE "user", frota, frota_envios CASCADE`);
@@ -115,7 +137,7 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
     expect(grupo).toBe("120363999@g.us");
 
     const daPessoa = chamadas.filter((c) => c.token === "pessoa-b1");
-    expect(daPessoa.find((c) => c.caminho === "/group/create")?.corpo).toMatchObject({ groupName: "🤖 Teo", participants: ["5511900000001@s.whatsapp.net"] });
+    expect(daPessoa.find((c) => c.caminho === "/group/create")?.corpo).toMatchObject({ groupName: "✨ Teo KoreOS · Ana", participants: ["5511900000001@s.whatsapp.net"] });
     expect(daPessoa.find((c) => c.caminho === "/group/participant" && c.corpo.action === "promote")?.corpo).toMatchObject({
       groupJid: grupo,
       Participants: ["5511900000001@s.whatsapp.net"],
@@ -130,6 +152,27 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
     expect(reiniciados).toEqual(["b1"]);
     // Já montado: não cria outro.
     expect(await frota().montarGrupo({ ...a, grupo_teo: grupo })).toBe(grupo);
+  });
+
+  it("o WhatsApp ainda não registrou o grupo: tenta de novo e, se não der, conclui na rodada seguinte sem repetir o oi", async () => {
+    await numero("fa", "5511900000001", 30);
+    const a = await pessoa("b2");
+    falhasDeEnvio = 2; // o "oi" falha duas vezes e passa na terceira
+    await frota().montarGrupo(a);
+    expect((await db.query("SELECT grupo_pronto_em IS NOT NULL AS pronto FROM assistentes WHERE id = 'b2'")).rows[0].pronto).toBe(true);
+
+    const c = await pessoa("b3");
+    falhasDoTeo = 3; // o "oi" passa e as boas-vindas do Teo falham nas 3 tentativas
+    await expect(frota().montarGrupo(c)).rejects.toThrow(/not participating/);
+    const meio = (await db.query("SELECT grupo_teo, grupo_oi_em IS NOT NULL AS oi, grupo_pronto_em FROM assistentes WHERE id = 'b3'")).rows[0];
+    expect(meio).toMatchObject({ grupo_teo: "120363999@g.us", oi: true, grupo_pronto_em: null });
+    chamadas = [];
+    const linha = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = 'b3'")).rows[0];
+    await frota().concluirGrupo(linha);
+    expect(chamadas.some((x) => x.caminho === "/group/create")).toBe(false);
+    expect(chamadas.filter((x) => x.caminho === "/send/text" && x.corpo.text === "Oi, Teo! 👋")).toHaveLength(0);
+    expect(chamadas.some((x) => x.caminho === "/group/name" && x.corpo.name === "✨ Teo KoreOS · Ana")).toBe(true);
+    expect((await db.query("SELECT grupo_pronto_em IS NOT NULL AS pronto FROM assistentes WHERE id = 'b3'")).rows[0].pronto).toBe(true);
   });
 
   it("sem número livre, não monta", async () => {
