@@ -297,6 +297,7 @@ export function ambienteDoAssistente(
   base = process.env,
   conexoes: Conexao[] = [],
   plano: "solo" | "duo" | "completo" = "solo",
+  pacote = false,
 ): Record<string, string> {
   const google = conexoes.find((c) => c.provedor === "google");
   const microsoft = conexoes.find((c) => c.provedor === "microsoft");
@@ -333,6 +334,8 @@ export function ambienteDoAssistente(
     TEO_PRODUTO: "1",
     // O plano da assinatura (planos.ts): muda a franquia e o cérebro das perguntas no grupo.
     TEO_PLANO: plano,
+    // Pacote "Teo responde no WhatsApp" (planos.ts): no Solo e no Duo, o Teo responde no grupo.
+    TEO_PACOTE_IA: pacote ? "1" : "0",
     // Avisos vão para a central do produto (Telegram do Teo, notificação do site, WhatsApp do
     // KoreOS), no mesmo container; sem canal ligado, o assistente usa o chat consigo mesmo.
     TEO_AVISOS_URL: `http://127.0.0.1:${base.PORT || 3100}/interno/avisos/${a.id}`,
@@ -363,10 +366,10 @@ export function ambienteDoAssistente(
 }
 
 /** O plano da assinatura da pessoa; sem linha (ou sem a tabela, nos testes), Solo. */
-async function planoDoUsuario(db: Db, usuarioId: string): Promise<"solo" | "duo" | "completo"> {
-  const r = await db.query<{ plano: string }>("SELECT plano FROM assinaturas WHERE usuario_id = $1", [usuarioId]).catch(() => null);
+async function planoDoUsuario(db: Db, usuarioId: string): Promise<{ plano: "solo" | "duo" | "completo"; pacote: boolean }> {
+  const r = await db.query<{ plano: string; pacote_ia: boolean }>("SELECT plano, pacote_ia FROM assinaturas WHERE usuario_id = $1", [usuarioId]).catch(() => null);
   const p = r?.rows[0]?.plano;
-  return p === "duo" || p === "completo" ? p : "solo";
+  return { plano: p === "duo" || p === "completo" ? p : "solo", pacote: Boolean(r?.rows[0]?.pacote_ia) };
 }
 
 export function criarSupervisor(o: OpcoesSupervisor) {
@@ -381,7 +384,7 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     if ((atual && !atual.parar) || iniciando.has(a.id)) return;
     iniciando.add(a.id);
     let conexoes: Conexao[];
-    let plano: "solo" | "duo" | "completo" = "solo";
+    let plano: { plano: "solo" | "duo" | "completo"; pacote: boolean } = { plano: "solo", pacote: false };
     try {
       conexoes = await conexoesDe(o.db, a.id);
       plano = await planoDoUsuario(o.db, a.user_id);
@@ -390,7 +393,7 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     }
     if (processos.has(a.id)) return;
     const [cmd, ...args] = o.comando ?? [process.execPath, entrada];
-    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes, plano), stdio: ["ignore", "pipe", "pipe"] });
+    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes, plano.plano, plano.pacote), stdio: ["ignore", "pipe", "pipe"] });
     const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0 };
     processos.set(a.id, reg);
     // O log do assistente sai no log do produto, marcado com o id (nunca o número).

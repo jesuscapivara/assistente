@@ -54,6 +54,11 @@ export function Plano() {
                   <li key={i}>{i}</li>
                 ))}
               </ul>
+              {p.id !== "completo" ? (
+                <p className="sup">
+                  ＋ Opcional: <strong>Teo responde no WhatsApp</strong>, {ciclo === "anual" ? "R$ 290 por ano" : "R$ 29/mês"}
+                </p>
+              ) : null}
               {p.disponivel ? (
                 <Link className="btn lima" href="/cadastro" onClick={() => escolher(p.id)}>
                   Começar no {p.nome} →

@@ -69,6 +69,11 @@ const Esquema = z.object({
   TEO_PLANO: z.enum(["solo", "duo", "completo"]).default("solo"),
   // Multiplica o limite (o "Uso em dobro" do Completo passa 2).
   TEO_USO_MULTIPLICADOR: z.coerce.number().min(0.1).max(10).default(1),
+  // Pacote "Teo responde no WhatsApp" no Solo e no Duo (o produto passa "1").
+  TEO_PACOTE_IA: z
+    .string()
+    .default("0")
+    .transform((v) => v === "1"),
   // Horário em que dá para marcar coisas ("09-18"), para sugerir horários livres.
   EXPEDIENTE: z
     .string()

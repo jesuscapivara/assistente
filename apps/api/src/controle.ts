@@ -1,6 +1,6 @@
 import { raioXParaEnviar } from "./raio_x.js";
 import { promptDoEstudo } from "./estudo.js";
-import { avisoDeOitenta, INSTRUCAO_DESVIO, linksDoAgente, mensagemDeUsoEsgotado, mensagemDoAgente, pedidoDesviado, quandoVolta, situacaoDoUso, type Limites } from "./franquia.js";
+import { avisoDeOitenta, conviteDoPacote, INSTRUCAO_DESVIO, linksDoAgente, mensagemDeUsoEsgotado, mensagemDoAgente, pedidoDesviado, quandoVolta, situacaoDoUso, type Limites } from "./franquia.js";
 import { limiteDeEnvioPorHora, naFilaDeEnvio } from "./teto_envio.js";
 import { adicionarInteresse, descreverInteresse, lerInteresse, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
@@ -32,7 +32,7 @@ export interface DepsControle {
    * pessoa por link. Completo: o Teo responde tudo, até o limite maior. Sem isto (assistente
    * pessoal), sem limite.
    */
-  franquia?: { limites: Limites; desviar: boolean } | null;
+  franquia?: { limites: Limites; desviar: boolean; pacote?: boolean } | null;
   /** Resumo dos grupos acompanhados (grupos_resumo.ts), para o comando "grupos". */
   resumoDosGrupos?(): Promise<string>;
   db: Db;
@@ -500,7 +500,7 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       return deps.avisar((await raioXParaEnviar(deps.db)).texto);
     case "estudar": {
       // Solo e Duo: quem estuda é o agente da pessoa (estudo.ts); a IA nossa não roda aqui.
-      if (deps.franquia?.desviar) {
+      if (deps.franquia?.desviar || deps.franquia?.pacote) {
         const l = linksDoAgente(promptDoEstudo());
         return deps.avisar(`🧠 Quem estuda as suas conversas é o seu agente de IA. Toque para abrir já com o pedido:\n\n• Claude: ${l.claude}\n• ChatGPT: ${l.chatgpt}`);
       }
@@ -843,12 +843,15 @@ async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
   // Solo e Duo: o cérebro é o agente da pessoa (Lucas, 29/11/2026: "99% pelo MCP, a gente não
   // pode ter gasto com isso"). Pergunta livre vira o link que abre o agente já com ela; nenhum
   // modelo nosso é chamado, nem o caderno.
-  if (deps.franquia?.desviar) return deps.avisar(mensagemDoAgente(texto, "plano"));
+  if (deps.franquia?.desviar) return deps.avisar(mensagemDoAgente(texto, "plano") + (await conviteDoPacote(deps.db, deps.fuso).catch(() => "")));
   // Completo: acabou o uso (do dia ou da semana), nem chama o modelo.
   if (deps.franquia) {
     const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites);
     if (s.esgotado)
-      return deps.avisar(deps.franquia.desviar ? mensagemDoAgente(texto, "franquia", quandoVolta(s, deps.fuso)) : mensagemDeUsoEsgotado(s, deps.fuso));
+      // Com o pacote (Solo e Duo), passou do uso, volta ao agente da pessoa; no Completo, espera.
+      return deps.avisar(
+        deps.franquia.desviar || deps.franquia.pacote ? mensagemDoAgente(texto, "franquia", quandoVolta(s, deps.fuso)) : mensagemDeUsoEsgotado(s, deps.fuso),
+      );
   }
   const resposta = await responderPedido(deps, texto);
   // A resposta que cruzou os 80% ganha o aviso no fim, uma vez por janela.
@@ -918,7 +921,8 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
   // com este prompt teve 4,2 nas difíceis contra 4,0 do Sonnet, a 1/22 do custo. O forte só
   // entra quando a pessoa pede que pense com calma.
   if (deps.franquia && !deps.franquia.desviar) {
-    return (await perguntar(pedeCapricho(texto) ? "normal" : "leve", false)) || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
+    // O pacote do Solo e do Duo fica no leve: o "pensa com calma" é do Completo.
+    return (await perguntar(pedeCapricho(texto) && !deps.franquia.pacote ? "normal" : "leve", false)) || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
   }
   const resposta = await perguntar("leve", Boolean(deps.franquia));
   // Solo e Duo: o leve viu que o pedido é pesado e devolve o link que abre o agente da pessoa

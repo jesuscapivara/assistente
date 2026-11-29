@@ -371,9 +371,27 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect(avisos[0]).toMatch(/^Quem responde isso é o seu agente de IA/);
     expect(avisos[0]).toContain(`https://claude.ai/new?q=${encodeURIComponent("Use o Teo: o que falta da obra?")}`);
     expect(avisos[0]).toContain("https://chatgpt.com/?q=");
+    // O convite do pacote vai junto, uma vez por dia.
+    expect(avisos[0]).toMatch(/💡 Quer que eu responda aqui mesmo[\s\S]*Teo responde no WhatsApp/);
+    await tratarComando({ ...deps, franquia: SOLO }, "e a Fernanda?");
+    expect(avisos[1]).not.toMatch(/💡/);
     // Comando fixo continua sem IA e sem link.
     await tratarComando({ ...deps, franquia: SOLO }, "ajuda");
-    expect(avisos[1]).not.toContain("claude.ai");
+    expect(avisos[2]).not.toContain("claude.ai");
+  });
+
+  it("Solo e Duo com o pacote: o Teo responde no leve; passou do uso, volta ao agente", async () => {
+    await db.query("TRUNCATE consumo");
+    const PACOTE = { limites: { diaUsd: 0.1, semanaUsd: 0.4 }, desviar: false, pacote: true };
+    ia.respostaDoForte = "não devia usar o forte";
+    await tratarComando({ ...deps, franquia: PACOTE }, "pensa com calma: o que falta da obra?");
+    expect(ia.pesos).toEqual(["leve"]);
+    expect(avisos[0]).toBe("resposta do agente");
+    await gastar(0.1);
+    await tratarComando({ ...deps, franquia: PACOTE }, "e a Fernanda?");
+    expect(ia.pesos).toHaveLength(1);
+    expect(avisos[1]).toMatch(/^Acabou o seu uso de perguntas por aqui \(volta à meia-noite\)/);
+    expect(avisos[1]).toContain("claude.ai/new?q=");
   });
 
   it("Completo: acabou o uso da semana, diz quando volta, sem link", async () => {

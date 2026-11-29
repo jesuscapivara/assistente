@@ -1,7 +1,7 @@
 import { cadastroPermitido } from "./auth.js";
 import type { Db } from "./db.js";
 import { digitosNacionais, validarCelularBr } from "./telefone_br.js";
-import { catalogo, ehCiclo, ehPlano, PLANOS, precoCentavos, receitaMensalCentavos, type Ciclo, type Plano } from "./planos.js";
+import { catalogo, ehCiclo, ehPlano, PACOTE_IA, PLANOS, precoCentavos, precoDoPacote, receitaMensalComPacote, temPacote, valorDaAssinatura, type Ciclo, type Plano } from "./planos.js";
 
 /**
  * Cobrança do KoreOS Teo (28/11/2026, decisão do Lucas: mensal fixo, Asaas do KoreOS, sem
@@ -50,6 +50,9 @@ export interface Situacao {
   titular_salvo: Titular | null;
   plano: Plano;
   ciclo: Ciclo;
+  /** Pacote "Teo responde no WhatsApp" ligado (Solo e Duo; no Completo já vem incluído). */
+  pacote_ia: boolean;
+  pacote: { nome: string; mensal_centavos: number; anual_centavos: number };
   /** Os planos à venda, com o preço mensal e o anual (10 mensais). */
   planos: ReturnType<typeof catalogo>;
 }
@@ -187,9 +190,10 @@ export function criarCobranca(o: OpcoesCobranca) {
           checkout_incerto_em: Date | null;
           plano: Plano;
           ciclo: Ciclo;
+          pacote_ia: boolean;
         }>(
           `SELECT isento, status, teste_ate, pago_ate, fatura_url, cliente_id, assinatura_id, primeiro_pagamento_em,
-                  documento, forma, titular, checkout_incerto_em, plano, ciclo
+                  documento, forma, titular, checkout_incerto_em, plano, ciclo, pacote_ia
              FROM assinaturas WHERE usuario_id = $1`,
           [
             usuarioId,
@@ -315,7 +319,7 @@ export function criarCobranca(o: OpcoesCobranca) {
       const corpo = {
         customer: cliente,
         billingType: pedido.forma,
-        value: precoCentavos(plano, ciclo) / 100,
+        value: valorDaAssinatura(plano, ciclo, l.pacote_ia) / 100,
         nextDueDate: new Date(agora.getTime() - 3 * 3600_000).toISOString().slice(0, 10),
         cycle: ciclo === "anual" ? "YEARLY" : "MONTHLY",
         description: `KoreOS Teo ${PLANOS[plano].nome}, assinatura ${ciclo}`,
@@ -368,10 +372,12 @@ export function criarCobranca(o: OpcoesCobranca) {
         teste_ate: l.teste_ate,
         pago_ate: l.pago_ate,
         fatura_url: l.status === "ativa" || l.status === "cancelada" ? null : l.fatura_url,
-        preco_centavos: precoCentavos(l.plano, l.ciclo),
+        preco_centavos: valorDaAssinatura(l.plano, l.ciclo, l.pacote_ia),
         cobranca_ligada: o.ligada,
         plano: l.plano,
         ciclo: l.ciclo,
+        pacote_ia: temPacote(l.plano, l.pacote_ia),
+        pacote: { nome: PACOTE_IA.nome, mensal_centavos: precoDoPacote("mensal"), anual_centavos: precoDoPacote("anual") },
         planos: catalogo(),
         garantia_ate: l.primeiro_pagamento_em ? new Date(new Date(l.primeiro_pagamento_em).getTime() + o.garantiaDias * 86400_000) : null,
         garantia_dias: o.garantiaDias,
@@ -432,18 +438,41 @@ export function criarCobranca(o: OpcoesCobranca) {
       if (!PLANOS[plano].disponivel) return { ok: false, status: 400, code: "PLANO_EM_BREVE", message: `O plano ${PLANOS[plano].nome} chega em breve.` };
       const l = await linha(usuarioId);
       if (l.plano === plano && l.ciclo === ciclo) return { ok: true, plano, ciclo };
+      const pacote = temPacote(plano, l.pacote_ia);
       if (!l.isento) {
         if (!(l.status === "ativa" && temAcesso(l)) || !l.assinatura_id)
           return { ok: false, status: 409, code: "SEM_ASSINATURA", message: "Assine primeiro: a troca de plano vale para quem já assina." };
         await asaas("POST", `/subscriptions/${l.assinatura_id}`, {
-          value: precoCentavos(plano, ciclo) / 100,
+          value: valorDaAssinatura(plano, ciclo, pacote) / 100,
           cycle: ciclo === "anual" ? "YEARLY" : "MONTHLY",
           description: `KoreOS Teo ${PLANOS[plano].nome}, assinatura ${ciclo}`,
           updatePendingPayments: true,
         });
       }
-      await db.query("UPDATE assinaturas SET plano = $2, ciclo = $3, atualizado_em = now() WHERE usuario_id = $1", [usuarioId, plano, ciclo]);
+      await db.query("UPDATE assinaturas SET plano = $2, ciclo = $3, pacote_ia = $4, atualizado_em = now() WHERE usuario_id = $1", [usuarioId, plano, ciclo, pacote]);
       return { ok: true, plano, ciclo };
+    },
+
+    /**
+     * Liga ou desliga o pacote "Teo responde no WhatsApp" (Solo e Duo). Isento: na hora, sem
+     * cobrança. Assinatura ativa: o Asaas passa a cobrar o valor novo a partir da próxima
+     * cobrança, sem proporcional (como a troca de plano).
+     */
+    async ligarPacote(usuarioId: string, ativo: boolean): Promise<{ ok: true; pacote_ia: boolean } | { ok: false; status: number; code: string; message: string }> {
+      const l = await linha(usuarioId);
+      if (l.plano === "completo") return { ok: false, status: 400, code: "JA_INCLUIDO", message: "No Completo o Teo já responde no WhatsApp." };
+      if (l.pacote_ia === ativo) return { ok: true, pacote_ia: ativo };
+      if (!l.isento) {
+        if (!(l.status === "ativa" && temAcesso(l)) || !l.assinatura_id)
+          return { ok: false, status: 409, code: "SEM_ASSINATURA", message: "Assine primeiro: o pacote é um adicional da assinatura." };
+        await asaas("POST", `/subscriptions/${l.assinatura_id}`, {
+          value: valorDaAssinatura(l.plano, l.ciclo, ativo) / 100,
+          description: `KoreOS Teo ${PLANOS[l.plano].nome}${ativo ? ` + ${PACOTE_IA.nome}` : ""}, assinatura ${l.ciclo}`,
+          updatePendingPayments: true,
+        });
+      }
+      await db.query("UPDATE assinaturas SET pacote_ia = $2, atualizado_em = now() WHERE usuario_id = $1", [usuarioId, ativo]);
+      return { ok: true, pacote_ia: ativo };
     },
 
     /**
@@ -554,9 +583,10 @@ export function criarCobranca(o: OpcoesCobranca) {
         ultimo_acesso: Date | null;
         plano: Plano | null;
         ciclo: Ciclo | null;
+        pacote_ia: boolean | null;
       }>(
         `SELECT u.id, u.name AS nome, u.email, u."createdAt" AS criado_em,
-                a.plano, a.ciclo, a.isento, a.status, a.teste_ate, a.pago_ate, a.primeiro_pagamento_em, a.assinatura_id, a.cliente_id,
+                a.plano, a.ciclo, a.pacote_ia, a.isento, a.status, a.teste_ate, a.pago_ate, a.primeiro_pagamento_em, a.assinatura_id, a.cliente_id,
                 s.estado AS whatsapp,
                 (SELECT max(se."updatedAt") FROM session se WHERE se."userId" = u.id) AS ultimo_acesso
            FROM "user" u
@@ -584,6 +614,7 @@ export function criarCobranca(o: OpcoesCobranca) {
           ultimo_acesso: l.ultimo_acesso,
           plano: l.plano ?? ("solo" as Plano),
           ciclo: l.ciclo ?? ("mensal" as Ciclo),
+          pacote_ia: temPacote(l.plano ?? "solo", Boolean(l.pacote_ia)),
         };
       });
       const conta = (f: (c: (typeof contas)[number]) => boolean) => contas.filter(f).length;
@@ -604,7 +635,8 @@ export function criarCobranca(o: OpcoesCobranca) {
           whatsapp_conectado: conta((c) => c.whatsapp === "conectado"),
           receita_mensal_centavos: contas
             .filter((c) => c.situacao === "ativa" && c.acesso)
-            .reduce((t, c) => t + receitaMensalCentavos(c.plano, c.ciclo), 0),
+            .reduce((t, c) => t + receitaMensalComPacote(c.plano, c.ciclo, c.pacote_ia), 0),
+          com_pacote: conta((c) => c.situacao === "ativa" && c.acesso && c.pacote_ia),
           por_plano: Object.fromEntries(
             (Object.keys(PLANOS) as Plano[]).map((p) => [p, conta((c) => c.situacao === "ativa" && c.acesso && c.plano === p)]),
           ),

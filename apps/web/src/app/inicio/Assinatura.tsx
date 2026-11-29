@@ -13,6 +13,7 @@ import { Alert, Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTit
 import { ContratarModal, type FormaAsaas, type TitularSalvo } from "@/componentes/cobranca/ContratarModal";
 import { CancelarModal } from "@/componentes/cobranca/CancelarModal";
 import { EscolherPlano, type Escolha } from "@/componentes/cobranca/EscolherPlano";
+import { PacoteIa } from "@/componentes/cobranca/PacoteIa";
 import { CHAVE_PLANO_ESCOLHIDO } from "@/componentes/site/Plano";
 import { CATALOGO_PADRAO, precoNoCard, TEXTO_DO_PLANO, type PlanoDoCatalogo } from "@/lib/planosTeo";
 
@@ -33,6 +34,8 @@ interface Situacao {
   plano?: Escolha["plano"];
   ciclo?: Escolha["ciclo"];
   planos?: PlanoDoCatalogo[];
+  pacote_ia?: boolean;
+  pacote?: { nome: string; mensal_centavos: number; anual_centavos: number };
 }
 
 const NOME_DA_FORMA: Record<FormaAsaas, string> = { CREDIT_CARD: "no cartão", PIX: "no Pix", BOLETO: "no boleto" };
@@ -184,6 +187,18 @@ export function Assinatura() {
             <p className="m-0 text-xs text-[var(--color-text-tertiary)]">{linha.t}</p>
             <p className="m-0 text-sm text-[var(--color-text-primary)]">{linha.d}</p>
           </div>
+
+          {/* Solo e Duo: o pacote "Teo responde no WhatsApp", para quem já assina ou é cortesia. */}
+          {podeTrocar && atual.plano !== "completo" && s.pacote ? (
+            <PacoteIa
+              ativo={Boolean(s.pacote_ia)}
+              ciclo={atual.ciclo}
+              mensalCentavos={s.pacote.mensal_centavos}
+              anualCentavos={s.pacote.anual_centavos}
+              isento={s.isento}
+              onMudou={(t) => (setAviso(t), void carregar())}
+            />
+          ) : null}
 
           {trocando ? (
             <div className="space-y-3 rounded-xl border border-[var(--color-border)] p-3">

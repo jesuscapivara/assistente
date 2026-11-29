@@ -12,6 +12,7 @@ import { Panel, PanelBody, PanelSubtitle, PanelTitle } from "@/componentes/casca
 
 interface Uso {
   plano: "solo" | "duo" | "completo";
+  pacote_ia?: boolean;
   pct_dia: number;
   pct_semana: number;
   renova_dia: string | null;
@@ -73,7 +74,7 @@ export function UsoDoTeo() {
   if (!uso) return null;
 
   // Solo e Duo: as perguntas vão ao agente da pessoa; não há uso nosso para medir.
-  if (uso.plano !== "completo") {
+  if (uso.plano !== "completo" && !uso.pacote_ia) {
     return (
       <Panel>
         <PanelBody>
@@ -83,7 +84,7 @@ export function UsoDoTeo() {
               <PanelTitle>Perguntas no grupo</PanelTitle>
               <PanelSubtitle>
                 No seu plano, quem responde é o seu Claude ou ChatGPT. Pergunte no grupo do Teo e ele abre o seu agente já com a pergunta. Sem
-                limite de uso por aqui. Quer o Teo respondendo direto no WhatsApp? É o plano Completo.
+                limite de uso por aqui. Quer o Teo respondendo direto no WhatsApp? Ligue o pacote Teo responde no WhatsApp na sua assinatura, aqui embaixo.
               </PanelSubtitle>
             </div>
           </div>
@@ -106,7 +107,9 @@ export function UsoDoTeo() {
         <Barra rotulo="Hoje" pct={uso.pct_dia} nota={quando(uso.renova_dia, true)} />
         <Barra rotulo="Últimos 7 dias" pct={uso.pct_semana} nota={quando(uso.renova_semana, false)} />
         <p className="m-0 rounded-xl bg-[var(--color-surface-hover)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
-          Perguntas rápidas gastam pouco; pedir que o Teo “pense com calma” usa o modelo mais forte e gasta bem mais.
+          {uso.plano === "completo"
+            ? "Perguntas rápidas gastam pouco; pedir que o Teo “pense com calma” usa o modelo mais forte e gasta bem mais."
+            : "Pacote Teo responde no WhatsApp. Passou do uso, a pergunta abre o seu Claude ou ChatGPT, como antes."}
         </p>
       </PanelBody>
     </Panel>

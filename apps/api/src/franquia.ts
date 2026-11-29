@@ -31,8 +31,11 @@ export const LIMITES: Record<PlanoDoUso, Limites> = {
   completo: { diaUsd: 0.3, semanaUsd: 1.2 },
 };
 
-export function limitesDo(plano: PlanoDoUso, multiplicador = 1): Limites {
-  const l = LIMITES[plano] ?? LIMITES.solo;
+/** Pacote "Teo responde no WhatsApp" (Solo e Duo, planos.ts): 1/3 do uso do Completo. */
+export const LIMITES_DO_PACOTE: Limites = { diaUsd: 0.1, semanaUsd: 0.4 };
+
+export function limitesDo(plano: PlanoDoUso, multiplicador = 1, pacote = false): Limites {
+  const l = pacote && plano !== "completo" ? LIMITES_DO_PACOTE : (LIMITES[plano] ?? LIMITES.solo);
   return { diaUsd: l.diaUsd * multiplicador, semanaUsd: l.semanaUsd * multiplicador };
 }
 
@@ -143,6 +146,17 @@ export function mensagemDoAgente(pergunta: string, motivo: "plano" | "complexo" 
         ? "Essa é melhor no seu agente de IA: ele tem o raciocínio mais forte e o Teo à mão. Toque para abrir já com a pergunta:"
         : `Acabou o seu uso de perguntas por aqui (volta ${quando}). Continue no seu agente, já com a pergunta:`;
   return `${abertura}\n\n• Claude: ${l.claude}\n• ChatGPT: ${l.chatgpt}`;
+}
+
+/**
+ * Solo e Duo sem o pacote: o link do agente ganha, uma vez por dia, o convite para o Teo responder
+ * ali mesmo (pacote "Teo responde no WhatsApp"). Devolve o texto a acrescentar ("" se já convidou).
+ */
+export async function conviteDoPacote(db: Db, fuso: string, agora = new Date()): Promise<string> {
+  const chave = `convite_pacote:${inicioDoDia(fuso, agora).toISOString().slice(0, 10)}`;
+  if (await lerEstado(db, chave)) return "";
+  await gravarEstado(db, chave, "1");
+  return "\n\n💡 Quer que eu responda aqui mesmo, sem abrir o seu agente? Ative o pacote *Teo responde no WhatsApp* em Ajustes, no site do Teo.";
 }
 
 /** Se o agente leve devolveu o desvio, a pergunta reescrita; senão null. */

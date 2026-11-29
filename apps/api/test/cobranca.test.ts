@@ -219,6 +219,23 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect((await c.painel()).resumo).toMatchObject({ receita_mensal_centavos: 3900, por_plano: { solo: 1, duo: 0, completo: 0 } });
   });
 
+  it("pacote Teo responde no WhatsApp: soma R$ 29 na assinatura, sai no Completo", async () => {
+    const c = cobranca();
+    expect(await c.ligarPacote("u1", true)).toMatchObject({ ok: false, code: "SEM_ASSINATURA" });
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_pacote");
+    pedidos = [];
+    expect(await c.ligarPacote("u1", true)).toEqual({ ok: true, pacote_ia: true });
+    expect(pedidos.at(-1)).toMatchObject({ metodo: "POST", corpo: { value: 68, updatePendingPayments: true } });
+    expect(await c.situacao("u1")).toMatchObject({ plano: "solo", pacote_ia: true, preco_centavos: 6800, pacote: { mensal_centavos: 2900, anual_centavos: 29000 } });
+    expect((await c.painel()).resumo).toMatchObject({ receita_mensal_centavos: 6800, com_pacote: 1 });
+    // No Completo o pacote já vem incluído: sai da conta e do valor.
+    expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: true });
+    expect(pedidos.at(-1)!.corpo).toMatchObject({ value: 139 });
+    expect(await c.situacao("u1")).toMatchObject({ pacote_ia: false, preco_centavos: 13900 });
+    expect(await c.ligarPacote("u1", true)).toMatchObject({ ok: false, code: "JA_INCLUIDO" });
+  });
+
   it("troca de plano: isento troca sem cobrança; quem não assina vai ao checkout", async () => {
     const c = cobranca();
     expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: false, code: "SEM_ASSINATURA" });

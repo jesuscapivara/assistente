@@ -276,7 +276,12 @@ const depsControle: DepsControle = {
   franquia:
     process.env.TEO_PRODUTO !== "1"
       ? null
-      : { limites: limitesDo(cfg.TEO_PLANO, cfg.TEO_USO_MULTIPLICADOR), desviar: cfg.TEO_PLANO !== "completo" },
+      : {
+          limites: limitesDo(cfg.TEO_PLANO, cfg.TEO_USO_MULTIPLICADOR, cfg.TEO_PACOTE_IA),
+          // Solo e Duo sem o pacote: tudo vai ao agente da pessoa. Com o pacote, o Teo responde até o limite.
+          desviar: cfg.TEO_PLANO !== "completo" && !cfg.TEO_PACOTE_IA,
+          pacote: cfg.TEO_PLANO !== "completo" && cfg.TEO_PACOTE_IA,
+        },
   enviarResumo,
   evolution,
   expediente: expediente(cfg),

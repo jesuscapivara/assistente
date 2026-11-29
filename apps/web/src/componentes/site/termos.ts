@@ -106,7 +106,7 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
   },
   {
     titulo: "10. Preço e Pagamento",
-    texto: `10.1 O Teo tem os planos Solo (R$ ${PRECO_MENSAL},00 por mês), Duo (R$ 69,00 por mês, quando estiver disponível) e Completo (R$ 139,00 por mês). No pagamento anual, você paga 10 mensalidades por 12 meses de uso. A cobrança começa no primeiro dia, sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
+    texto: `10.1 O Teo tem os planos Solo (R$ ${PRECO_MENSAL},00 por mês), Duo (R$ 69,00 por mês, quando estiver disponível) e Completo (R$ 139,00 por mês). No pagamento anual, você paga 10 mensalidades por 12 meses de uso. Nos planos Solo e Duo, o pacote opcional Teo responde no WhatsApp custa R$ 29,00 por mês (R$ 290,00 no anual). A cobrança começa no primeiro dia, sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
 
 10.2 O pagamento é processado pelo Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21, instituição de pagamento autorizada pelo Banco Central do Brasil), em reais, por Pix, boleto ou cartão de crédito. A fatura abre no Asaas, onde você escolhe a forma de pagamento; os dados do cartão ficam com o Asaas, não com o Teo. A assinatura renova automaticamente a cada período (mês ou ano), até ser cancelada. A troca de plano vale a partir da próxima cobrança, sem cobrança proporcional.
 

@@ -925,9 +925,9 @@ app.get("/api/teo/uso", async (req, reply) => {
   const a = await assistenteDaSessao(req, reply);
   if (!a) return;
   reply.header("Cache-Control", "no-store");
-  const { plano } = await cobranca.situacao(a.user_id);
-  const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limitesDo(plano))).catch(() => null);
-  return s ? { plano, ...s } : { plano, pct_dia: 0, pct_semana: 0, renova_dia: null, renova_semana: null, esgotado: null };
+  const { plano, pacote_ia } = await cobranca.situacao(a.user_id);
+  const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limitesDo(plano, 1, pacote_ia))).catch(() => null);
+  return s ? { plano, pacote_ia, ...s } : { plano, pacote_ia, pct_dia: 0, pct_semana: 0, renova_dia: null, renova_semana: null, esgotado: null };
 });
 
 app.get<{ Querystring: { busca?: string } }>("/api/teo/ajustes/contatos", async (req, reply) => {
@@ -1073,6 +1073,24 @@ app.post<{ Body: { plano?: unknown; ciclo?: unknown } }>("/api/teo/assinatura/pl
   }));
   if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
   req.log.info({ usuario: user.id, plano: r.plano, ciclo: r.ciclo }, "plano do Teo trocado");
+  await reiniciarNoPlanoNovo(user.id);
+  return r;
+});
+
+// Pacote "Teo responde no WhatsApp" (Solo e Duo; planos.ts): liga ou desliga, e o assistente
+// reinicia para o Teo passar a responder (ou voltar ao link do agente) no grupo.
+app.post<{ Body: { ativo?: unknown } }>("/api/teo/assinatura/pacote", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
+  const r = await cobranca.ligarPacote(user.id, req.body?.ativo === true).catch((err) => ({
+    ok: false as const,
+    status: 502,
+    code: "ASAAS_RECUSOU",
+    message: `Não consegui mudar agora: ${String((err as { descricao?: string }).descricao ?? err).slice(0, 160)}`,
+  }));
+  if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
+  req.log.info({ usuario: user.id, pacote: r.pacote_ia }, "pacote do Teo mudou");
   await reiniciarNoPlanoNovo(user.id);
   return r;
 });

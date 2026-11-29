@@ -43,3 +43,29 @@ export function catalogo() {
     anual_centavos: precoCentavos(id, "anual"),
   }));
 }
+
+/**
+ * Pacote "Teo responde no WhatsApp" (Lucas, 29/11/2026): adicional do Solo e do Duo. O Teo
+ * responde as perguntas no grupo no modelo leve, com 1/3 do uso do Completo (franquia.ts). No
+ * Completo já está incluído; no anual, também sai a 10 mensais.
+ */
+export const PACOTE_IA = { nome: "Teo responde no WhatsApp", mensalCentavos: 2900 };
+
+export function precoDoPacote(ciclo: Ciclo): number {
+  return ciclo === "anual" ? PACOTE_IA.mensalCentavos * MESES_PAGOS_NO_ANUAL : PACOTE_IA.mensalCentavos;
+}
+
+/** O pacote só vale fora do Completo (lá já está incluído). */
+export function temPacote(plano: Plano, pacote: boolean): boolean {
+  return pacote && plano !== "completo";
+}
+
+/** O valor da assinatura no Asaas: o plano mais o pacote, se houver. */
+export function valorDaAssinatura(plano: Plano, ciclo: Ciclo, pacote: boolean): number {
+  return precoCentavos(plano, ciclo) + (temPacote(plano, pacote) ? precoDoPacote(ciclo) : 0);
+}
+
+export function receitaMensalComPacote(plano: Plano, ciclo: Ciclo, pacote: boolean): number {
+  const total = valorDaAssinatura(plano, ciclo, pacote);
+  return ciclo === "anual" ? Math.round(total / 12) : total;
+}
