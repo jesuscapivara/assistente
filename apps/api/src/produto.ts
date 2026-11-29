@@ -1059,13 +1059,18 @@ app.post<{ Body: { plano?: unknown; ciclo?: unknown } }>("/api/teo/assinatura/pl
   }));
   if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
   req.log.info({ usuario: user.id, plano: r.plano, ciclo: r.ciclo }, "plano do Teo trocado");
-  const a = await assistenteDoUsuario(db, user.id);
+  await reiniciarNoPlanoNovo(user.id);
+  return r;
+});
+
+/** O assistente rodando reinicia para pegar o TEO_PLANO novo (franquia e cérebro). */
+async function reiniciarNoPlanoNovo(usuarioId: string): Promise<void> {
+  const a = await assistenteDoUsuario(db, usuarioId);
   if (a && supervisor.rodando(a.id)) {
     supervisor.parar(a.id);
     if (a.estado === "conectado" || a.estado === "pareando") await supervisor.iniciar(a);
   }
-  return r;
-});
+}
 
 // Admin do KoreOS (aba Teo), servidor a servidor com TEO_ADMIN_TOKEN: a chave fica no servidor
 // do admin (Vercel), nunca no navegador. Chave errada responde 404 (não anuncia a rota).
@@ -1079,6 +1084,24 @@ app.get("/api/teo/admin/assinantes", async (req, reply) => {
   if (!adminConfere(req)) return reply.code(404).send();
   reply.header("Cache-Control", "no-store");
   return cobranca.painel();
+});
+
+// Troca de plano pelo admin do KoreOS (aba Teo → Contas). Mesma regra da tela da pessoa:
+// isento troca na hora; quem paga tem o Asaas atualizado a partir da próxima cobrança.
+app.post<{ Params: { usuario: string }; Body: { plano?: unknown; ciclo?: unknown } }>("/api/teo/admin/assinantes/:usuario/plano", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const existe = await db.query('SELECT 1 FROM "user" WHERE id = $1', [req.params.usuario]);
+  if (!existe.rowCount) return reply.code(404).send({ code: "SEM_CONTA", message: "Conta não encontrada." });
+  const r = await cobranca.trocarPlano(req.params.usuario, req.body?.plano, req.body?.ciclo).catch((err) => ({
+    ok: false as const,
+    status: 502,
+    code: "ASAAS_RECUSOU",
+    message: `O Asaas não aceitou a troca: ${String((err as { descricao?: string }).descricao ?? err).slice(0, 160)}`,
+  }));
+  if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
+  req.log.info({ usuario: req.params.usuario, plano: r.plano, ciclo: r.ciclo }, "plano do Teo trocado pelo admin");
+  await reiniciarNoPlanoNovo(req.params.usuario);
+  return r;
 });
 
 // Frota de números (aba Teo → Números do Teo): listar, cadastrar, parear, capacidade, aposentar
