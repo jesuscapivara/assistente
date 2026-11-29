@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Badge } from "ui";
 import { Casca, EmptyState, PageHeader, Panel, PanelBody, PanelHeader, PanelSubtitle, PanelTitle } from "@/componentes/casca";
+import { AssineParaLigar, SemResposta } from "@/componentes/cobranca/AssineParaLigar";
+import { lerAssinatura, precisaAssinar } from "@/lib/acesso";
 import { horario, type DadosAtividade } from "@/lib/app";
 import { lerApi, lerSessao } from "@/lib/sessao";
 
@@ -52,7 +54,11 @@ export default async function PaginaAtividade() {
       <div className="mx-auto max-w-6xl">
         <PageHeader titulo="Atividade" descricao="Tudo o que saiu em seu nome, por onde saiu, e o que o seu agente fez pelo Teo." />
         {!d ? (
-          <p className="text-sm text-[var(--color-text-secondary)]">O seu assistente não respondeu agora. Recarregue em instantes.</p>
+          precisaAssinar(await lerAssinatura()) ? (
+            <AssineParaLigar />
+          ) : (
+            <SemResposta />
+          )
         ) : (
           <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] [&>*]:min-w-0">
             <Panel padding="none">

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { lerEstado, type Db } from "./db.js";
 import { executarEnvio } from "./controle.js";
 import { relogio } from "./formato.js";
+import { limiteDeEnvioPorHora } from "./teto_envio.js";
 import type { Ia } from "./ia.js";
 import { escreverRascunho, previa } from "./rascunho.js";
 import * as repo from "./repo.js";
@@ -113,8 +114,14 @@ export async function responderSozinho(deps: DepsAutonomia, jid: string): Promis
   const podeSozinho = nivel >= 2 && risco === "baixo" && !preencher && !pausado && horaDecente(agora, deps.fuso);
   if (podeSozinho && nivel === 3) {
     const r = await repo.lerRascunho(deps.db, id);
-    const auto = { padrao: deps.padrao, nivelMinimo: 3 as const, agendado: false, agora };
-    if (r && (await executarEnvio(deps, r, `\n> ${texto}\n_(nível 3: risco baixo, enviei direto)_`, auto))) return "enviado";
+    const auto = { padrao: deps.padrao, nivelMinimo: 3 as const, agendado: false, agora, fuso: deps.fuso };
+    const estado: { talvezSaiu?: boolean } = {};
+    if (r && (await executarEnvio(deps, r, `\n> ${texto}\n_(nível 3: risco baixo, enviei direto)_`, auto, estado))) return "enviado";
+    // Não saiu. A prévia com `ok N` só faz sentido se o rascunho continua esperando e não
+    // houve timeout: descartado (disparo) ou talvez já enviado, o `executarEnvio` já avisou,
+    // e um `ok` ali seria contraditório ou mandaria duas vezes.
+    const depois = await repo.lerRascunho(deps.db, id);
+    if (estado.talvezSaiu || depois?.status !== "aguardando") return "nada";
   }
   const quando = new Date(agora.getTime() + deps.janelaMin * 60_000);
   if (podeSozinho && nivel === 2 && (await repo.agendarEnvio(deps.db, id, quando))) {
@@ -134,19 +141,32 @@ export async function enviarAgendados(deps: DepsAutonomia): Promise<number> {
   const agora = deps.agora?.() ?? new Date();
   let enviados = 0;
   for (const r of await repo.rascunhosParaEnviar(deps.db, agora)) {
+    // O dono foi avisado de que sairia em N min: cancelar calado deixaria a pessoa sem
+    // resposta achando que foi. Volta a esperar o ok, e ele fica sabendo.
+    const naoEnviei = async (motivo: string) => {
+      const c = await repo.lerContato(deps.db, r.chat_jid);
+      await deps.avisar(`⏸️ Não enviei o #${r.id}${c ? ` para *${repo.nomeDe(c)}*` : ""} (${motivo}). \`ok ${r.id}\` quando quiser.`);
+    };
     // O nível pode ter baixado durante a janela: confere de novo.
-    if ((await repo.nivelDeAutonomia(deps.db, r.chat_jid, deps.padrao)) < 2 || !horaDecente(agora, deps.fuso)) {
-      await deps.db.query("UPDATE rascunhos SET enviar_em = NULL WHERE id = $1", [r.id]);
+    const baixou = (await repo.nivelDeAutonomia(deps.db, r.chat_jid, deps.padrao)) < 2;
+    if (baixou || !horaDecente(agora, deps.fuso)) {
+      const r2 = await deps.db.query("UPDATE rascunhos SET enviar_em = NULL WHERE id = $1 AND status = 'aguardando' AND enviar_em IS NOT NULL", [r.id]);
+      if (r2.rowCount) await naoEnviei(baixou ? "o nível de autonomia baixou" : "passou das 21h; à noite nada sai sozinho");
       continue;
     }
-    const auto = { padrao: deps.padrao, nivelMinimo: 2 as const, agendado: true, agora };
+    const auto = { padrao: deps.padrao, nivelMinimo: 2 as const, agendado: true, agora, fuso: deps.fuso };
     if (await executarEnvio(deps, r, " _(ninguém vetou)_", auto)) {
       enviados++;
       continue;
     }
-    // Não saiu porque algo mudou (o dono respondeu à mão, ajustou, pausou): volta a
-    // esperar o ok, em vez de ser tentado de novo a cada minuto.
-    await deps.db.query("UPDATE rascunhos SET enviar_em = NULL WHERE id = $1 AND status = 'aguardando'", [r.id]);
+    // Não saiu porque algo mudou (o dono respondeu à mão, ajustou, pausou) ou pelo teto por
+    // hora: volta a esperar o ok, em vez de ser tentado de novo a cada minuto.
+    const voltou = await deps.db.query("UPDATE rascunhos SET enviar_em = NULL WHERE id = $1 AND status = 'aguardando'", [r.id]);
+    // Pelo teto, o dono não fez nada para cancelar: precisa saber. O resto (ajustou, respondeu
+    // à mão, pausou) foi ele mesmo quem fez, e o disparo e o erro de envio já avisaram.
+    if (voltou.rowCount && (await repo.enviosNaUltimaHora(deps.db)) >= limiteDeEnvioPorHora()) {
+      await naoEnviei(`limite de ${limiteDeEnvioPorHora()} envios por hora, para proteger o seu número`);
+    }
   }
   return enviados;
 }

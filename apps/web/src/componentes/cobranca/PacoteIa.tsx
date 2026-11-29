@@ -38,14 +38,17 @@ export function PacoteIa({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ativo: !ativo }),
     }).catch(() => null);
-    const j = (await r?.json().catch(() => null)) as { message?: string } | null;
+    const j = (await r?.json().catch(() => null)) as { message?: string; cobrado_centavos?: number; fatura_url?: string | null } | null;
     setSalvando(false);
     if (!r?.ok) return setErro(j?.message ?? "Não deu certo agora. Tente de novo em instantes.");
+    const cobrado = j?.cobrado_centavos ?? 0;
     onMudou(
       !ativo
-        ? isento
-          ? "Pacote ligado: o Teo já responde no grupo."
-          : "Pacote ligado: o Teo já responde no grupo. O valor novo vale a partir da próxima cobrança."
+        ? isento || !cobrado
+          ? "✅ Pacote ligado: o Teo já responde no grupo."
+          : j?.fatura_url
+            ? `✅ Pacote ligado: o Teo já responde no grupo. Falta pagar o proporcional de ${reais(cobrado)}: ${j.fatura_url}`
+            : `✅ Pacote ligado: o Teo já responde no grupo. O proporcional de ${reais(cobrado)} foi cobrado no seu cartão.`
         : "Pacote desligado: os seus pedidos no grupo voltam a abrir o seu agente de IA.",
     );
   };
@@ -75,7 +78,7 @@ export function PacoteIa({
         <Button type="button" variant={ativo ? "secondary" : "primary"} size="sm" loading={salvando} onClick={() => void mudar()}>
           {ativo ? "Desligar o pacote" : "Ligar o pacote"}
         </Button>
-        {!isento && !ativo ? <span className="text-caption text-[var(--color-text-tertiary)]">Vale a partir da próxima cobrança, sem proporcional.</span> : null}
+        {!isento && !ativo ? <span className="text-caption text-[var(--color-text-tertiary)]">Liga na hora. Hoje você paga só o proporcional ao que falta do período.</span> : null}
       </div>
     </div>
   );

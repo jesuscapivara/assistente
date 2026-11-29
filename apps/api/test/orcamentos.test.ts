@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { abrirDb, migrar, type Db } from "../src/db.js";
 import { avisarOrcamentos, orcamentosSemResposta } from "../src/orcamentos.js";
-import { gravarPauta, lerPauta } from "../src/pauta.js";
+import { cuidarDoItem, gravarPauta, lerPauta } from "../src/pauta.js";
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE;
 const ANA = "5565911111111@s.whatsapp.net";
@@ -86,5 +86,16 @@ describe.skipIf(!URL_TESTE)("orçamento sem resposta", () => {
     ]);
     expect(await avisarOrcamentos(deps, 3)).toBe(0);
     expect(avisos).toHaveLength(1);
+  });
+
+  it("ignora num orçamento só cala o aviso: sem lição e sem mexer no espera_resposta", async () => {
+    await db.query("UPDATE contatos SET espera_resposta = TRUE WHERE jid = $1", [ANA]);
+    const licoes: string[] = [];
+    const deps = { db, fuso: "America/Sao_Paulo", corrigir: async (_jid: string, c: string) => (licoes.push(c), "Aprendi.") };
+    const r = await cuidarDoItem(deps, { letra: "C", tipo: "orcamento", titulo: "Ana (orçamento)", jid: ANA }, "ignora");
+    expect(r).toMatch(/não aviso mais/);
+    expect(licoes).toEqual([]);
+    expect((await db.query("SELECT espera_resposta FROM contatos WHERE jid = $1", [ANA])).rows[0].espera_resposta).toBe(true);
+    expect((await orcamentosSemResposta(db, 3)).map((o) => o.nome)).not.toContain("Ana");
   });
 });

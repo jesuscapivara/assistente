@@ -15,7 +15,7 @@ import { ehIcs, ehNao, ehSim, eventoEmTexto, guardarPendente, lerIcs, lerPendent
 import { criarAuth } from "./auth.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { registrarUso } from "./consumo.js";
-import { depsDaPauta, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
+import { depsDaPauta, lerComando, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
 import { corrigirLeitura } from "./corrigir.js";
 import { atualizarCaderno, limparCaderno } from "./memoria.js";
 import { avaliarOferta } from "./ofertas.js";
@@ -47,6 +47,7 @@ import { criarTelegram } from "./telegram.js";
 import { ligarContaTelegram } from "./telegram_conta.js";
 import { transcrever } from "./transcricao.js";
 import { criarEvolution } from "./whatsapp/evolution.js";
+import { ehOiDoGrupo } from "./frota.js";
 
 const cfg = lerConfig();
 const db = abrirDb(cfg.DATABASE_URL);
@@ -195,7 +196,12 @@ async function enviarResumo(): Promise<void> {
       ]
         .filter(Boolean)
         .join("\n\n");
-      const resumoPelaCentral = await pelaCentral(legenda.replace(/^🤖 /, ""), png);
+      // Pela central, o grupo 🤖 Teo recebe só o texto (a imagem fica para o Telegram): sem a
+      // lista das letras, "resolvi A" ficaria sem referência. Vão logo depois da manchete, para
+      // não se perderem se a legenda for cortada.
+      const letras = comLetra.map((x) => `*${x.letra}.* ${x.titulo}`).join("\n");
+      const legendaDaCentral = letras ? legenda.replace(/^(🤖 [^\n]*)/, (manchete) => `${manchete}\n\n${letras}`) : legenda;
+      const resumoPelaCentral = await pelaCentral(legendaDaCentral.replace(/^🤖 /, ""), png);
       if (peloTelegram) {
         await telegram!.enviarFoto(png, legenda.replace(/^🤖 /, ""));
       } else if (resumoPelaCentral) {
@@ -362,6 +368,9 @@ async function arquivoDoDono(msg: MensagemRecebida): Promise<void> {
 /** O "sim" ou "não" para o convite .ics que está esperando. True se a fala era isso. */
 async function respostaAoConvite(texto: string): Promise<boolean> {
   if (!google || (!ehSim(texto) && !ehNao(texto))) return false;
+  // O que é comando ("ok", "ok 12", "descarta") nunca é resposta ao convite: engolido aqui,
+  // o rascunho não saía e o evento ia para a agenda.
+  if (lerComando(texto).tipo !== "pedido") return false;
   const eventos = await lerPendente(db);
   if (!eventos) return false;
   await limparPendente(db);
@@ -394,6 +403,8 @@ async function respostaAoConvite(texto: string): Promise<boolean> {
 async function comando(texto: string): Promise<void> {
   // Quem já tem o 🤖 é o próprio assistente (o id pode não ter vindo na resposta do envio).
   if (texto.startsWith("🤖")) return;
+  // O "oi" que a montagem do grupo manda pelo número da pessoa (frota.ts) não é pedido dela.
+  if (ehOiDoGrupo(texto)) return;
   await repo.registrarFala(db, "dono", texto).catch(() => undefined);
   try {
     if (await respostaAoConvite(texto)) return;

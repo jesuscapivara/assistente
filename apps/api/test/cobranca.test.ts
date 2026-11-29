@@ -84,7 +84,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(assinatura).toMatchObject({ customer: "cus_1", billingType: "PIX", value: 39, cycle: "MONTHLY", externalReference: "teo|u1" });
     expect(assinatura.nextDueDate).toBe(new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10));
 
-    expect(await pagar(c, "evt_1")).toEqual({ usuario: "u1", acesso: true });
+    expect(await pagar(c, "evt_1")).toMatchObject({ usuario: "u1", acesso: true });
     expect(await pagar(c, "evt_1")).toBeNull(); // repetido
     const s = await c.situacao("u1");
     expect(s.status).toBe("ativa");
@@ -213,7 +213,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(s.planos.find((p) => p.id === "solo")).toMatchObject({ mensal_centavos: 3900, anual_centavos: 39000 });
 
     pedidos = [];
-    expect(await c.trocarPlano("u1", "solo", "mensal")).toEqual({ ok: true, plano: "solo", ciclo: "mensal" });
+    expect(await c.trocarPlano("u1", "solo", "mensal")).toMatchObject({ ok: true, plano: "solo", ciclo: "mensal", cobrado_centavos: 0 });
     expect(pedidos.at(-1)).toMatchObject({ metodo: "POST", corpo: { value: 39, cycle: "MONTHLY", updatePendingPayments: true } });
     expect(pedidos.at(-1)!.url).toMatch(/\/subscriptions\/sub_1$/);
     expect((await c.painel()).resumo).toMatchObject({ receita_mensal_centavos: 3900, por_plano: { solo: 1, duo: 0, completo: 0 } });
@@ -225,7 +225,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
     await pagar(c, "evt_pacote");
     pedidos = [];
-    expect(await c.ligarPacote("u1", true)).toEqual({ ok: true, pacote_ia: true });
+    expect(await c.ligarPacote("u1", true)).toMatchObject({ ok: true, pacote_ia: true });
     expect(pedidos.at(-1)).toMatchObject({ metodo: "POST", corpo: { value: 68, updatePendingPayments: true } });
     expect(await c.situacao("u1")).toMatchObject({ plano: "solo", pacote_ia: true, preco_centavos: 6800, pacote: { mensal_centavos: 2900, anual_centavos: 29000 } });
     expect((await c.painel()).resumo).toMatchObject({ receita_mensal_centavos: 6800, com_pacote: 1 });
@@ -257,7 +257,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await c.assinar(ana, pix);
     expect(await c.webhook({ id: "evt_del", event: "SUBSCRIPTION_DELETED", subscription: { id: "sub_velha", externalReference: "teo|u1" } })).toBeNull();
     expect((await c.situacao("u1")).status).not.toBe("cancelada");
-    expect(await pagar(c, "evt_pago")).toEqual({ usuario: "u1", acesso: true });
+    expect(await pagar(c, "evt_pago")).toMatchObject({ usuario: "u1", acesso: true });
   });
 
   it("evento que falha ao aplicar perde a marca, para o reenvio do Asaas tratar de novo", async () => {
@@ -279,5 +279,37 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await expect(c2.cancelar("u1")).rejects.toThrow();
     expect((await c.situacao("u1")).status).toBe("ativa");
     void original;
+  });
+  it("trocar de plano vale na hora e cobra só a diferença proporcional; descer não cobra", async () => {
+    const c = cobranca();
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_troca");
+    // Meio do período pago: falta metade.
+    await db.query("UPDATE assinaturas SET pago_ate = now() + interval '15 days' WHERE usuario_id = 'u1'");
+    pedidos = [];
+    const r = await c.trocarPlano("u1", "completo", "mensal");
+    expect(r).toMatchObject({ ok: true, plano: "completo" });
+    const avulsa = pedidos.find((p) => p.url.endsWith("/payments") && p.metodo === "POST")!.corpo;
+    expect(avulsa.externalReference).toBe("teo|u1".replace("teo|", "teo-ajuste|"));
+    // (139 − 39) × ~metade = ~R$ 50
+    expect(avulsa.value).toBeGreaterThan(45);
+    expect(avulsa.value).toBeLessThan(55);
+    expect((await c.situacao("u1")).plano).toBe("completo");
+    // Descer: nada é cobrado agora.
+    pedidos = [];
+    expect(await c.trocarPlano("u1", "solo", "mensal")).toMatchObject({ ok: true, cobrado_centavos: 0 });
+    expect(pedidos.some((p) => p.url.endsWith("/payments") && p.metodo === "POST")).toBe(false);
+  });
+
+  it("o plano escolhido no checkout só vale depois do pagamento para quem já tem acesso", async () => {
+    const c = cobranca();
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_p1");
+    // Atrasado, mas na tolerância: gera o checkout do Completo e ainda não paga.
+    await db.query("UPDATE assinaturas SET status = 'atrasada', assinatura_id = NULL WHERE usuario_id = 'u1'");
+    await c.assinar(ana, { ...pix, plano: "completo", ciclo: "mensal" });
+    expect((await c.situacao("u1")).plano).toBe("solo");
+    expect(await pagar(c, "evt_p2")).toMatchObject({ acesso: true, planoMudou: true });
+    expect((await c.situacao("u1")).plano).toBe("completo");
   });
 });

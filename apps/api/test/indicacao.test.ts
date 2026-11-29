@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { criarCobranca } from "../src/cobranca.js";
 import { abrirDb, migrar, pastaMigracoesProduto, type Db } from "../src/db.js";
-import { codigoDe, recompensar, registrarIndicado, situacaoDaIndicacao } from "../src/indicacao.js";
+import { codigoDe, recompensar, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "../src/indicacao.js";
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE;
 
@@ -19,7 +19,7 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     if (String(url).endsWith("/customers")) return Response.json({ id: "cus_1" });
     if (String(url).endsWith("/subscriptions") && init?.method === "POST") return Response.json({ id: "sub_b" });
     if (String(url).endsWith("/subscriptions/sub_a") && init?.method === "GET") return Response.json({ id: "sub_a", nextDueDate: "2026-12-10" });
-    if (String(url).includes("/payments?limit=1")) return Response.json({ data: [{ id: "pay_1", status: "PENDING", value: 39, dueDate: "2026-12-29" }] });
+    if (String(url).includes("/payments?limit=20")) return Response.json({ data: [{ id: "pay_1", status: "PENDING", value: 39, dueDate: "2026-12-29" }] });
     if (String(url).endsWith("/pixQrCode")) return Response.json({ encodedImage: "QR", payload: "PIX" });
     return Response.json({});
   }) as unknown as typeof fetch;
@@ -77,7 +77,7 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     expect(criada.nextDueDate).toBe(daqui30);
   });
 
-  it("o indicado paga a 1ª vez: quem indicou ganha o mês (uma vez); sem assinatura, 30 dias de acesso", async () => {
+  it("o mês de quem indicou só sai depois da garantia do indicado (uma vez); sem assinatura, 30 dias de acesso", async () => {
     const codigo = await codigoDe(db, "a", "Ana");
     await registrarIndicado(db, "b", codigo);
     // Ana assina e está ativa.
@@ -87,13 +87,20 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     await db.query("UPDATE assinaturas SET assinatura_id = 'sub_b' WHERE usuario_id = 'b'");
     const c = cobranca();
     const pagar = (id: string) => c.webhook({ id, event: "PAYMENT_CONFIRMED", payment: { subscription: "sub_b", externalReference: "teo|b", dueDate: "2026-12-29" } });
+    const adiar = (id: string) => c.adiarProximaCobranca(id);
     pedidos = [];
     await pagar("e1");
+    // Pagou, mas ainda está na garantia: nada para quem indicou (quem paga e pede o estorno não rende o mês).
+    expect(await recompensarVencidas(db, 7, adiar)).toEqual([]);
+    expect(pedidos.some((p) => p.url.endsWith("/subscriptions/sub_a") && p.metodo === "POST")).toBe(false);
+    // Passou a garantia, ainda assinando: o mês sai.
+    await db.query("UPDATE assinaturas SET primeiro_pagamento_em = now() - interval '8 days' WHERE usuario_id = 'b'");
+    expect(await recompensarVencidas(db, 7, adiar)).toEqual([{ indicado: "b", indicador: "a" }]);
     expect(pedidos.find((p) => p.url.endsWith("/subscriptions/sub_a") && p.metodo === "POST")?.corpo).toEqual({ nextDueDate: "2027-01-10", updatePendingPayments: true });
     expect((await situacaoDaIndicacao(db, "a", "Ana", "https://t")).meses_ganhos).toBe(1);
-    // Segundo pagamento do indicado não dá outro mês.
+    // Só uma vez.
     pedidos = [];
-    await pagar("e2");
+    expect(await recompensarVencidas(db, 7, adiar)).toEqual([]);
     expect(pedidos.some((p) => p.url.endsWith("/subscriptions/sub_a"))).toBe(false);
 
     // Quem indicou sem assinatura ativa ganha 30 dias de acesso.
@@ -101,5 +108,19 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     await db.query("DELETE FROM assinaturas WHERE usuario_id = 'a'");
     await recompensar(db, "b", (id) => c.adiarProximaCobranca(id));
     expect(await c.situacao("a")).toMatchObject({ acesso: true });
+  });
+  it("um WhatsApp, uma conta: número de outra conta não conecta; número que já passou pelo Teo não ganha a indicação", async () => {
+    await db.query(
+      `INSERT INTO assistentes (id, user_id, nome, numero, esquema, senha_db, token_instancia, webhook_token, instancia, porta, estado)
+       VALUES ('as0a', 'a', 'Ana', '5565999990001', 'a_000000000a0a', 'x', 'x', 'x', 'teo-as0a', 4999, 'conectado')`,
+    );
+    expect(await registrarNumero(db, "b", "5565999990001")).toEqual({ ok: false, motivo: "outra_conta" });
+    expect(await registrarNumero(db, "a", "5565999990001")).toMatchObject({ ok: true });
+    // Número de uma conta que já foi excluída: conecta, mas a indicação desta conta cai.
+    await db.query("INSERT INTO numeros_whatsapp (numero, usuario_id) VALUES ('5565999990002', 'conta_excluida')");
+    await registrarIndicado(db, "b", await codigoDe(db, "a", "Ana"));
+    expect(await registrarNumero(db, "b", "5565999990002")).toEqual({ ok: true, semIndicacao: true });
+    expect((await db.query("SELECT 1 FROM indicacoes WHERE indicado_id = 'b'")).rowCount).toBe(0);
+    expect((await db.query<{ teste_ate: Date | null }>("SELECT teste_ate FROM assinaturas WHERE usuario_id = 'b'")).rows[0]?.teste_ate).toBeNull();
   });
 });

@@ -76,4 +76,63 @@ describe.skipIf(!URL_TESTE)("disparo em massa no envio", () => {
     for (let i = 1; i <= 3; i++) await repo.criarRascunho(db, jid(i), MODELO.replace("{n}", `P${i}`), "teste");
     expect(await motivoDeDisparo(db, jid(4), MODELO.replace("{n}", "P4"))).toMatch(/3 outras conversas/);
   });
+
+  it("envios em paralelo para quem nunca escreveu não passam todos da regra (trava no banco)", async () => {
+    const total = MAX_FRIOS_DIA + 3;
+    for (let i = 1; i <= total; i++) await pessoa(i, false);
+    // Curtos e diferentes: só a regra dos frios conta aqui, não a do texto parecido.
+    const assuntos = Array.from({ length: total }, (_, i) => `Recado ${i + 1} da obra`);
+    const ids = [];
+    for (let i = 1; i <= total; i++) ids.push(await repo.criarRascunho(db, jid(i), assuntos[i - 1], "teste"));
+    const rs = await Promise.all(ids.map((id) => repo.lerRascunho(db, id)));
+    const saiu = await Promise.all(rs.map((r) => executarEnvio(deps(), r!)));
+    expect(saiu.filter(Boolean)).toHaveLength(MAX_FRIOS_DIA);
+    expect(enviadas).toHaveLength(MAX_FRIOS_DIA);
+  });
+
+  it("a mensagem que saiu não grava em conversa excluída no meio do envio, e o rascunho fica enviado", async () => {
+    await pessoa(1);
+    const id = await repo.criarRascunho(db, jid(1), "Mandei o projeto revisado agora", "teste");
+    const d = {
+      ...deps(),
+      evolution: {
+        enviarTexto: async (destino: string) => {
+          // O dono dá "fora" enquanto a mensagem sai.
+          await db.query("UPDATE contatos SET excluido = TRUE WHERE jid = $1", [destino]);
+          return "SAIU1";
+        },
+      } as never,
+    };
+    expect(await executarEnvio(d, (await repo.lerRascunho(db, id))!)).toBe(true);
+    expect((await db.query("SELECT count(*)::int AS n FROM mensagens WHERE chat_jid = $1 AND de_mim", [jid(1)])).rows[0].n).toBe(0);
+    expect((await repo.lerRascunho(db, id))?.status).toBe("enviado");
+  });
+
+  it("falha depois do envio não devolve o rascunho a aguardando (nada de envio duplo)", async () => {
+    await pessoa(1);
+    const id = await repo.criarRascunho(db, jid(1), "Mandei o projeto revisado agora", "teste");
+    // Gravar na conversa falha depois de a mensagem sair.
+    await db.query("CREATE OR REPLACE FUNCTION falha_teste() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'falhou de propósito'; END $$ LANGUAGE plpgsql");
+    await db.query("CREATE TRIGGER falha_teste BEFORE INSERT ON mensagens FOR EACH ROW WHEN (NEW.de_mim) EXECUTE FUNCTION falha_teste()");
+    try {
+      expect(await executarEnvio(deps(), (await repo.lerRascunho(db, id))!)).toBe(true);
+    } finally {
+      await db.query("DROP TRIGGER falha_teste ON mensagens");
+    }
+    expect(enviadas).toHaveLength(1);
+    expect((await repo.lerRascunho(db, id))?.status).toBe("enviado");
+    expect(avisos.at(-1)).toMatch(/Enviado para/);
+  });
+
+  it("a reserva automática confere as 21h no próprio UPDATE", async () => {
+    await pessoa(1);
+    const id = await repo.criarRascunho(db, jid(1), "Combinado, até amanhã", "teste");
+    await db.query("UPDATE rascunhos SET risco = 'baixo' WHERE id = $1", [id]);
+    const noite = new Date("2026-12-01T01:30:00Z"); // 22h30 em São Paulo
+    const auto = { padrao: 3, nivelMinimo: 3 as const, agendado: false, agora: noite, fuso: "America/Sao_Paulo" };
+    expect(await repo.reservarEnvio(db, id, auto)).toBeNull();
+    // Sem fuso, vale São Paulo: a trava não some.
+    expect(await repo.reservarEnvio(db, id, { ...auto, fuso: undefined })).toBeNull();
+    expect(await repo.reservarEnvio(db, id, { ...auto, agora: new Date("2026-12-01T14:00:00Z") })).not.toBeNull();
+  });
 });

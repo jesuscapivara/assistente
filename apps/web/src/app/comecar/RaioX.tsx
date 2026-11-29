@@ -59,7 +59,7 @@ export function RaioX() {
   return (
     <section className="flex flex-col gap-3">
       <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-        <strong className="text-[var(--color-text-primary)]">🔎 Raio-X do seu WhatsApp.</strong> O que o Teo já achou. Também mandei no seu grupo do Teo: responda lá com{" "}
+        <strong className="text-[var(--color-text-primary)]">🔎 Raio-X do seu WhatsApp.</strong> O que o Teo já achou. Também mandei nos seus avisos: responda lá com{" "}
         <em>responde A</em> ou <em>resolvi A</em>.
       </p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

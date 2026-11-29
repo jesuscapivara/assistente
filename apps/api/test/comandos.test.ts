@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { jidsDoDono, lerConfig } from "../src/config.js";
-import { lerComando } from "../src/controle.js";
+import { itemMinusculo, lerComando } from "../src/controle.js";
+import { instanteNoFuso } from "../src/pauta.js";
 import { relogio } from "../src/formato.js";
 
 describe("lerComando", () => {
@@ -74,5 +75,36 @@ describe("relogio", () => {
   it("usa o fuso do dono, não o do servidor", () => {
     // 02:10 UTC é 23:10 do dia anterior em São Paulo.
     expect(relogio(new Date("2026-10-22T02:10:00Z"), "America/Sao_Paulo")).toEqual({ dia: "2026-10-21", hora: "23:10" });
+  });
+});
+
+describe("comandos que a auditoria pegou (29/11/2026)", () => {
+  it("ajusta sem o quê não vira instrução; cobra A é a letra; volta a responder é retoma", () => {
+    expect(lerComando("ajusta 12")).toEqual({ tipo: "ajustar", id: 12, instrucao: "" });
+    expect(lerComando("ajusta")).toEqual({ tipo: "ajustar", id: undefined, instrucao: "" });
+    expect(lerComando("ajusta 12 mais curto")).toEqual({ tipo: "ajustar", id: 12, instrucao: "mais curto" });
+    expect(lerComando("cobra A")).toMatchObject({ tipo: "item", acao: "cobra", letra: "A" });
+    expect(lerComando("cobra Ana")).toEqual({ tipo: "cobrar", nome: "Ana" });
+    expect(lerComando("volta a responder")).toEqual({ tipo: "retoma" });
+    expect(lerComando("volta Pedro")).toEqual({ tipo: "incluir", nome: "Pedro" });
+  });
+
+  it("letra minúscula ambígua só quando é a última palavra", () => {
+    expect(itemMinusculo("resolvi a")).toMatchObject({ acao: "resolvi", letra: "A" });
+    expect(itemMinusculo("Ignora e")).toMatchObject({ acao: "ignora", letra: "E" });
+    expect(itemMinusculo("adia o sábado")).toBeNull();
+    expect(itemMinusculo("responde a Ana")).toBeNull();
+    expect(itemMinusculo("resolvi A")).toBeNull();
+  });
+});
+
+describe("instanteNoFuso", () => {
+  it("hora sem fuso é do relógio do dono; com Z ou offset, vale o texto", () => {
+    expect(instanteNoFuso("2026-12-01T15:00", "America/Sao_Paulo")?.toISOString()).toBe("2026-12-01T18:00:00.000Z");
+    expect(instanteNoFuso("2026-12-01T15:00:00", "America/Sao_Paulo")?.toISOString()).toBe("2026-12-01T18:00:00.000Z");
+    expect(instanteNoFuso("2026-12-01", "America/Sao_Paulo")?.toISOString()).toBe("2026-12-01T03:00:00.000Z");
+    expect(instanteNoFuso("2026-12-01T15:00:00Z", "America/Sao_Paulo")?.toISOString()).toBe("2026-12-01T15:00:00.000Z");
+    expect(instanteNoFuso("2026-12-01T15:00:00-03:00", "America/Sao_Paulo")?.toISOString()).toBe("2026-12-01T18:00:00.000Z");
+    expect(instanteNoFuso("amanhã", "America/Sao_Paulo")).toBeNull();
   });
 });

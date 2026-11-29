@@ -17,6 +17,8 @@ import { agir, haQuanto, horario, pedacosWhatsapp, type DadosAgora } from "@/lib
 
 /** Abre a conversa no WhatsApp do próprio aparelho (número do jid). */
 const noWhatsapp = (jid: string) => `https://wa.me/${jid.split("@")[0]}`;
+/** Só o jid de número vira link: o @lid não é telefone e o wa.me abriria uma conversa errada. */
+const temNumero = (jid: string) => jid.endsWith("@s.whatsapp.net");
 
 type Tom = "acento" | "ok" | "info" | "alerta" | "neutro";
 type Filtro = "tudo" | "aprovar" | "esperando" | "orcamentos" | "hoje" | "responderam";
@@ -119,16 +121,18 @@ export function Agora({ d }: { d: DadosAgora }) {
                   </p>
                 ) : null}
                 {v.motivo ? <p className="text-caption text-[var(--color-text-secondary)]">Você esperava: {v.motivo}</p> : null}
-                <Acoes>
-                  <a
-                    className="inline-flex items-center justify-center rounded-full bg-[var(--color-primary)] px-4 py-2 text-sm font-medium text-[var(--color-on-primary,#0b0b0b)]"
-                    href={noWhatsapp(v.jid)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Abrir no WhatsApp
-                  </a>
-                </Acoes>
+                {temNumero(v.jid) ? (
+                  <Acoes>
+                    <a
+                      className="inline-flex items-center justify-center rounded-full bg-[var(--color-primary)] px-4 py-2 text-sm font-medium text-[var(--color-on-primary,#0b0b0b)]"
+                      href={noWhatsapp(v.jid)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Abrir no WhatsApp
+                    </a>
+                  </Acoes>
+                ) : null}
               </Card>
             ))
           : null}

@@ -19,7 +19,7 @@ interface Situacao {
 
 export function IndiqueEGanhe() {
   const [s, setS] = useState<Situacao | null>(null);
-  const [copiado, setCopiado] = useState(false);
+  const [copiado, setCopiado] = useState<"" | "ok" | "falhou">("");
   useEffect(() => {
     void (async () => {
       const r = await fetch("/api/teo/indicacao", { cache: "no-store" }).catch(() => null);
@@ -46,10 +46,16 @@ export function IndiqueEGanhe() {
           <span className="min-w-0 flex-1 truncate font-mono text-sm text-[var(--color-text-primary)]">{s.link.replace(/^https?:\/\//, "")}</span>
           <button
             type="button"
-            onClick={() => void navigator.clipboard.writeText(s.link).then(() => (setCopiado(true), setTimeout(() => setCopiado(false), 2000)))}
+            onClick={async () => {
+              // Sem permissão (ou fora de https) o navegador recusa: avisa em vez de fingir que copiou.
+              const ok = await navigator.clipboard?.writeText(s.link).then(() => true, () => false);
+              setCopiado(ok ? "ok" : "falhou");
+              setTimeout(() => setCopiado(""), ok ? 2000 : 4000);
+            }}
             className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
           >
-            {copiado ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />} {copiado ? "Copiado" : "Copiar"}
+            {copiado === "ok" ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}{" "}
+            {copiado === "ok" ? "Copiado" : copiado === "falhou" ? "Não copiou: copie à mão" : "Copiar"}
           </button>
         </div>
 

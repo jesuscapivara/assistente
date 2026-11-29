@@ -1,4 +1,4 @@
-import { gravarPauta, type Item } from "./pauta.js";
+import { gravarPauta, instanteNoFuso, type Item } from "./pauta.js";
 import { orcamentosSemResposta } from "./orcamentos.js";
 import type { Db } from "./db.js";
 import { eventoEmTexto } from "./ferramentas_google.js";
@@ -208,7 +208,9 @@ export async function padroesDaSemana(db: Db, agora = new Date()): Promise<{
     [semana],
   );
   const atrasados = (await repo.compromissosAbertos(db, agora)).filter((k) => k.quando && k.responsavel !== "contato").length;
-  const feitos = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM compromissos WHERE status = 'feito' AND criado_em > $1", [semana]);
+  // Feito na semana é o que foi dado como feito na semana (decidido_em), não o que foi anotado
+  // nela: um compromisso antigo cumprido agora conta, e um novo ainda aberto não.
+  const feitos = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM compromissos WHERE status = 'feito' AND COALESCE(decidido_em, criado_em) > $1", [semana]);
   const aguardo = (await repo.aguardandoDeles(db))
     .filter((c) => c.aguardando_desde)
     .map((c) => ({ nome: repo.nomeDe(c), o_que: c.aguardando, dias: Math.floor((agora.getTime() - new Date(c.aguardando_desde!).getTime()) / 86400_000) }))
@@ -242,8 +244,10 @@ export async function revisaoSemanal(deps: DepsProativo, agora = new Date()): Pr
 export function tempoPoupado(lidas: number, avisos: number, enviadas: number): string {
   const min = Math.round(lidas * 0.1 + avisos + enviadas * 3);
   if (min < 60) return `~${Math.max(min, 1)} min`;
-  const h = Math.floor(min / 60);
-  const resto = Math.round((min % 60) / 10) * 10;
+  // Arredonda para 10 min antes de separar horas e minutos: 1h55 vira "~2 h", não "~1 h 60".
+  const dez = Math.round(min / 10) * 10;
+  const h = Math.floor(dez / 60);
+  const resto = dez % 60;
   return resto ? `~${h} h ${resto}` : `~${h} h`;
 }
 
@@ -258,7 +262,8 @@ export async function relatorioDaSemana(deps: Pick<DepsProativo, "db" | "fuso" |
     um(`SELECT count(*)::int AS n FROM dialogo a WHERE a.autor = 'assistente' AND a.criado_em BETWEEN $1 AND $2
           AND NOT EXISTS (SELECT 1 FROM dialogo d WHERE d.autor = 'dono' AND d.criado_em BETWEEN a.criado_em - interval '3 minutes' AND a.criado_em)`),
     um(`SELECT count(*)::int AS n FROM rascunhos WHERE status = 'enviado' AND decidido_em BETWEEN $1 AND $2`),
-    um(`SELECT count(*)::int AS n FROM compromissos WHERE status = 'feito' AND criado_em BETWEEN $1 AND $2`),
+    // Cumprido na semana: pela data em que foi dado como feito, não pela que foi anotado.
+    um(`SELECT count(*)::int AS n FROM compromissos WHERE status = 'feito' AND COALESCE(decidido_em, criado_em) BETWEEN $1 AND $2`),
     um(`SELECT count(*)::int AS n FROM compromissos WHERE criado_em BETWEEN $1 AND $2`),
   ]);
   const atrasados = (await repo.compromissosAbertos(deps.db, agora)).filter((k) => k.quando && k.responsavel !== "contato");
@@ -281,7 +286,7 @@ export async function relatorioDaSemana(deps: Pick<DepsProativo, "db" | "fuso" |
   const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   const itens: Item[] = [
     ...esperando.map((e) => ({ tipo: "espera" as const, titulo: e.nome, jid: e.jid })),
-    ...orcamentos.map((o) => ({ tipo: "espera" as const, titulo: `${o.nome} (orçamento)`, jid: o.jid })),
+    ...orcamentos.map((o) => ({ tipo: "orcamento" as const, titulo: `${o.nome} (orçamento)`, jid: o.jid })),
   ].map((x, i) => ({ ...x, letra: LETRAS[i] }));
 
   const blocos: string[] = [
@@ -409,7 +414,8 @@ export async function posReuniao(deps: DepsProativo, agora = new Date()): Promis
           await deps.db.query("INSERT INTO compromissos (chat_jid, descricao, quando, responsavel, status) VALUES ($1, $2, $3, $4, 'confirmado')", [
             alvo,
             `${item.o_que} (reunião ${e.titulo})`.slice(0, 300),
-            item.prazo && !Number.isNaN(new Date(item.prazo).getTime()) ? new Date(item.prazo) : null,
+            // Prazo sem fuso ("2026-12-01T15:00") é do relógio do dono, não do container (UTC).
+            item.prazo ? instanteNoFuso(item.prazo, deps.fuso) : null,
             item.quem === "eu" ? "eu" : "contato",
           ]);
           anotados++;

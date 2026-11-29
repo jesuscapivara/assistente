@@ -108,14 +108,31 @@ export async function garantirContato(
  * `extraida` já marcada é para o histórico: conversa antiga ensina quem é quem, mas
  * não pode virar aviso de compromisso de meses atrás.
  */
-export async function gravarMensagem(db: Db, m: MensagemRecebida, texto: string, extraida = false): Promise<boolean> {
+export async function gravarMensagem(
+  db: Db,
+  m: MensagemRecebida,
+  texto: string,
+  extraida = false,
+  opcoes: { seNaoExcluido?: boolean } = {},
+): Promise<boolean> {
   // Mídia guarda a mensagem original (sem miniatura): é o que permite baixar o arquivo depois.
   const midia = TIPOS_DE_ARQUIVO.has(m.tipo) && m.bruto ? JSON.stringify(semMiniatura(m.bruto)) : null;
-  const r = await db.query(
-    `INSERT INTO mensagens (id, chat_jid, remetente_jid, remetente_nome, de_mim, tipo, texto, enviada_em, extraida, midia)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING`,
-    [m.id, m.chatJid, m.remetenteJid, m.remetenteNome, m.deMim, m.tipo, texto, m.enviadaEm, extraida, midia],
-  );
+  const valores = [m.id, m.chatJid, m.remetenteJid, m.remetenteNome, m.deMim, m.tipo, texto, m.enviadaEm, extraida, midia];
+  // `seNaoExcluido`: o envio grava depois de mandar, e o dono pode ter dado `fora` no meio.
+  // Chat excluído não grava nada; a conferência fica no mesmo INSERT para não haver corrida.
+  const r = opcoes.seNaoExcluido
+    ? await db.query(
+        `INSERT INTO mensagens (id, chat_jid, remetente_jid, remetente_nome, de_mim, tipo, texto, enviada_em, extraida, midia)
+         SELECT $1::text, $2::text, $3::text, $4::text, $5::boolean, $6::text, $7::text, $8::timestamptz, $9::boolean, $10::jsonb
+         WHERE NOT EXISTS (SELECT 1 FROM contatos WHERE jid = $2::text AND excluido)
+         ON CONFLICT (id) DO NOTHING`,
+        valores,
+      )
+    : await db.query(
+        `INSERT INTO mensagens (id, chat_jid, remetente_jid, remetente_nome, de_mim, tipo, texto, enviada_em, extraida, midia)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING`,
+        valores,
+      );
   return (r.rowCount ?? 0) > 0;
 }
 
@@ -656,6 +673,11 @@ export interface EnvioAutomatico {
   /** Nível 2: só sai se continua agendado (veto, ajuste e pausa limpam o horário). */
   agendado: boolean;
   agora: Date;
+  /**
+   * Fuso do dono, para a trava das 21h às 8h conferida no próprio UPDATE (sem ele, vale
+   * São Paulo: a trava nunca deixa de ser conferida).
+   */
+  fuso?: string;
 }
 
 /**
@@ -664,7 +686,7 @@ export interface EnvioAutomatico {
  * nível, tirado a pessoa do assistente ou respondido à mão, e nada disso pode escapar.
  */
 export async function reservarEnvio(
-  db: Db,
+  db: Pick<Db, "query">,
   id: number,
   auto?: EnvioAutomatico,
 ): Promise<{ chat_jid: string; texto: string; anexo_id: number | null; canal: boolean } | null> {
@@ -682,11 +704,15 @@ export async function reservarEnvio(
          AND (NOT $4::boolean OR (r.enviar_em IS NOT NULL AND r.enviar_em <= $5::timestamptz))
          AND NOT EXISTS (SELECT 1 FROM estado WHERE chave = 'autonomia:pausada' AND valor = '1')
          AND NOT EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = r.chat_jid AND m.de_mim AND m.enviada_em > r.criado_em)
+         -- Ninguém recebe "resposta do dono" entre 21h e 8h: conferido aqui, na hora da reserva,
+         -- e não só em memória antes (a fila de envio pode atravessar as 21h).
+         AND extract(hour FROM ($5::timestamptz AT TIME ZONE COALESCE($7::text, 'America/Sao_Paulo'))) >= 8
+         AND extract(hour FROM ($5::timestamptz AT TIME ZONE COALESCE($7::text, 'America/Sao_Paulo'))) < 21
        ))
        -- Teto por hora (teto_envio.ts), para todo envio: protege o número de bloqueio.
        AND (SELECT count(*) FROM rascunhos e WHERE e.status = 'enviado' AND e.decidido_em > now() - interval '1 hour') < $6::int
      RETURNING r.chat_jid, r.texto, r.anexo_id, c.canal`,
-    [id, auto?.nivelMinimo ?? null, auto?.padrao ?? 0, auto?.agendado ?? false, auto?.agora ?? new Date(), limiteDeEnvioPorHora()],
+    [id, auto?.nivelMinimo ?? null, auto?.padrao ?? 0, auto?.agendado ?? false, auto?.agora ?? new Date(), limiteDeEnvioPorHora(), auto?.fuso ?? null],
   );
   return r.rows[0] ?? null;
 }

@@ -111,12 +111,14 @@ export async function salvarArquivoDaConversa(
 /**
  * O que a conexão do agente pode fazer (KoreOS Teo, escolhido pela pessoa ao autorizar):
  * ler; rascunhar (também muda o que o Teo guarda e prepara mensagens, sem enviar); enviar.
- * Vem do produto no cabeçalho X-Teo-Permissao; sem ele, tudo (o assistente de um dono só).
+ * Vem do produto no cabeçalho X-Teo-Permissao; sem ele, tudo no assistente de um dono só, e só
+ * leitura no KoreOS Teo (TEO_PRODUTO=1): lá o cabeçalho sempre vem, e faltar é erro, não licença.
  */
 export type Permissao = "ler" | "rascunhar" | "enviar";
 const ORDEM: Record<Permissao, number> = { ler: 0, rascunhar: 1, enviar: 2 };
 export function lerPermissao(bruto: unknown): Permissao {
-  return bruto === "ler" || bruto === "rascunhar" ? bruto : "enviar";
+  if (bruto === "ler" || bruto === "rascunhar" || bruto === "enviar") return bruto;
+  return process.env.TEO_PRODUTO === "1" ? "ler" : "enviar";
 }
 
 const VERSAO = (() => {
@@ -969,6 +971,9 @@ const FERRAMENTAS = [
     exige: "enviar",
     entrada: z.object({ url: z.string().max(500) }),
     async rodar({ url }, deps) {
+      // No KoreOS Teo, só pela tela de Ajustes: uma ordem escondida numa mensagem de terceiro
+      // faria o agente ligar um webhook que manda o texto das conversas para fora, para sempre.
+      if (process.env.TEO_PRODUTO === "1") return "O webhook se liga em teo.koreos.pro › Ajustes, pelo próprio dono. Por aqui não ligo.";
       const r = await configurarWebhook(deps.db, url);
       if (!r.ok) return `Não liguei: ${r.motivo}.`;
       if (!r.segredo) return "Webhook desligado.";

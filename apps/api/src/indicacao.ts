@@ -2,10 +2,13 @@
  * Indique e ganhe (Lucas, 29/11/2026). Cada conta tem um código (`teo.koreos.pro/?i=CODIGO`).
  * - Quem entra pelo link, numa conta nova (até 7 dias), ganha 30 dias grátis: o acesso vale já e,
  *   se assinar, a primeira cobrança vence no fim desses dias (cobranca.ts, `teste_ate`).
- * - Quem indicou ganha 1 mês quando o indicado paga pela primeira vez (`cobranca.webhook` chama
- *   `recompensar`): a próxima cobrança anda 1 mês no Asaas; sem assinatura ativa (ou isento),
+ * - Quem indicou ganha 1 mês depois que o indicado paga pela primeira vez E passa a garantia
+ *   (Lucas, 29/11/2026: o mês só vale depois do período de avaliação do indicado). Antes, quem se
+ *   indicava pagava, pedia o estorno na garantia e ficava com o mês. `recompensarVencidas` roda
+ *   no laço do produto: a próxima cobrança anda 1 mês no Asaas; sem assinatura ativa (ou isento),
  *   30 dias a mais de acesso.
- * Ninguém indica a si mesmo, e cada pessoa só é indicada uma vez.
+ * Ninguém indica a si mesmo, cada pessoa só é indicada uma vez, e os dias grátis valem uma vez por
+ * número de WhatsApp (`registrarNumero`): conta nova com um número que já passou pelo Teo não ganha.
  */
 import { randomInt } from "node:crypto";
 import type { Db } from "./db.js";
@@ -50,6 +53,14 @@ export async function registrarIndicado(db: Db, indicadoId: string, codigo: stri
   if (!u || agora.getTime() - new Date(u.criado).getTime() > CONTA_NOVA_DIAS * 86400_000) return { ok: false, motivo: "conta_antiga" };
   const a = (await db.query<{ isento: boolean; primeiro_pagamento_em: Date | null }>("SELECT isento, primeiro_pagamento_em FROM assinaturas WHERE usuario_id = $1", [indicadoId])).rows[0];
   if (a?.isento || a?.primeiro_pagamento_em) return { ok: false, motivo: "ja_assinante" };
+  // O WhatsApp desta conta (se já conectou) não pode ter passado pelo Teo em outra conta nem já ter
+  // usado uma indicação: senão, um e-mail novo por mês daria 30 dias grátis para sempre.
+  const num = await db.query(
+    `SELECT 1 FROM assistentes s JOIN numeros_whatsapp n ON n.numero = s.numero
+      WHERE s.user_id = $1 AND (n.usuario_id <> $1 OR n.indicacao_usada)`,
+    [indicadoId],
+  );
+  if (num.rowCount) return { ok: false, motivo: "numero_ja_usado" };
   const novo = await db.query("INSERT INTO indicacoes (indicado_id, indicador_id) VALUES ($1, $2) ON CONFLICT (indicado_id) DO NOTHING", [indicadoId, c.usuario_id]);
   if (!novo.rowCount) return { ok: false, motivo: "ja_indicado" };
   const ate = new Date(agora.getTime() + DIAS_GRATIS_INDICADO * 86400_000);
@@ -59,7 +70,65 @@ export async function registrarIndicado(db: Db, indicadoId: string, codigo: stri
        status = CASE WHEN assinaturas.status IN ('aguardando', 'teste') THEN 'teste' ELSE assinaturas.status END, atualizado_em = now()`,
     [indicadoId, ate],
   );
+  await db.query("UPDATE numeros_whatsapp n SET indicacao_usada = true FROM assistentes s WHERE s.user_id = $1 AND s.numero = n.numero", [indicadoId]);
   return { ok: true, dias: DIAS_GRATIS_INDICADO };
+}
+
+export type ResultadoNumero = { ok: true; semIndicacao: boolean } | { ok: false; motivo: "outra_conta" };
+
+/**
+ * A pessoa vai conectar este número. Recusa se ele está ligado a outra conta que ainda existe.
+ * Se já passou pelo Teo (conta excluída) ou já usou uma indicação, a indicação desta conta cai:
+ * os dias grátis valem uma vez por número.
+ */
+export async function registrarNumero(db: Db, usuarioId: string, numero: string): Promise<ResultadoNumero> {
+  const outra = await db.query(
+    "SELECT 1 FROM assistentes WHERE numero = $1 AND user_id <> $2 AND estado <> 'novo'",
+    [numero, usuarioId],
+  );
+  if (outra.rowCount) return { ok: false, motivo: "outra_conta" };
+  const antes = (await db.query<{ usuario_id: string; indicacao_usada: boolean }>("SELECT usuario_id, indicacao_usada FROM numeros_whatsapp WHERE numero = $1", [numero])).rows[0];
+  const indicado = (await db.query<{ recompensado_em: Date | null }>("SELECT recompensado_em FROM indicacoes WHERE indicado_id = $1", [usuarioId])).rows[0];
+  let semIndicacao = false;
+  if (indicado && antes && antes.usuario_id !== usuarioId) {
+    // O número já foi de outra conta (ou já ganhou dias grátis): esta indicação não vale.
+    await db.query("DELETE FROM indicacoes WHERE indicado_id = $1 AND recompensado_em IS NULL", [usuarioId]);
+    await db.query(
+      "UPDATE assinaturas SET teste_ate = NULL, status = CASE WHEN status = 'teste' THEN 'aguardando' ELSE status END, atualizado_em = now() WHERE usuario_id = $1 AND NOT isento AND primeiro_pagamento_em IS NULL",
+      [usuarioId],
+    );
+    semIndicacao = true;
+  }
+  await db.query(
+    `INSERT INTO numeros_whatsapp (numero, usuario_id, indicacao_usada) VALUES ($1, $2, $3)
+     ON CONFLICT (numero) DO UPDATE SET usuario_id = $2, indicacao_usada = numeros_whatsapp.indicacao_usada OR $3`,
+    [numero, usuarioId, Boolean(indicado) && !semIndicacao],
+  );
+  return { ok: true, semIndicacao };
+}
+
+/**
+ * Dá o mês a quem indicou quando o indicado já pagou e passou a garantia sem cancelar. Roda no laço
+ * do produto. Devolve os pares recompensados.
+ */
+export async function recompensarVencidas(
+  db: Db,
+  garantiaDias: number,
+  adiarCobranca: (indicadorId: string) => Promise<boolean>,
+  agora = new Date(),
+): Promise<{ indicado: string; indicador: string }[]> {
+  const r = await db.query<{ indicado_id: string }>(
+    `SELECT i.indicado_id FROM indicacoes i JOIN assinaturas a ON a.usuario_id = i.indicado_id
+      WHERE i.recompensado_em IS NULL AND a.status = 'ativa' AND a.primeiro_pagamento_em IS NOT NULL
+        AND a.primeiro_pagamento_em <= $1::timestamptz - make_interval(days => $2::int)`,
+    [agora, garantiaDias],
+  );
+  const feitas: { indicado: string; indicador: string }[] = [];
+  for (const { indicado_id } of r.rows) {
+    const indicador = await recompensar(db, indicado_id, adiarCobranca, agora);
+    if (indicador) feitas.push({ indicado: indicado_id, indicador });
+  }
+  return feitas;
 }
 
 /** O que o card de Ajustes mostra. */
@@ -81,7 +150,7 @@ export async function situacaoDaIndicacao(db: Db, usuarioId: string, nome: strin
 }
 
 /**
- * O indicado pagou pela primeira vez: quem indicou ganha o mês (uma vez por indicado). Devolve o
+ * O indicado pagou e passou a garantia: quem indicou ganha o mês (uma vez por indicado). Devolve o
  * indicador recompensado, ou null. `adiarCobranca` empurra a próxima cobrança no Asaas.
  */
 export async function recompensar(

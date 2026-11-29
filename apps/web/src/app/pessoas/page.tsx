@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Badge } from "ui";
 import { Casca, EmptyState, PageHeader, Panel, PanelBody } from "@/componentes/casca";
+import { AssineParaLigar, SemResposta } from "@/componentes/cobranca/AssineParaLigar";
+import { lerAssinatura, precisaAssinar } from "@/lib/acesso";
 import { haQuanto, type LinhaPessoa } from "@/lib/app";
 import { lerApi, lerSessao } from "@/lib/sessao";
 import { Busca } from "./Busca";
@@ -48,8 +50,12 @@ export default async function PaginaPessoas({ searchParams }: { searchParams: Pr
         </div>
 
         {!lista ? (
-          <p className="text-sm text-[var(--color-text-secondary)]">O seu assistente não respondeu agora. Recarregue em instantes.</p>
-        ) : !lista.length ? (
+          precisaAssinar(await lerAssinatura()) ? (
+            <AssineParaLigar />
+          ) : (
+            <SemResposta />
+          )
+        ) :!lista.length ? (
           <EmptyState limao title="Ninguém aqui." hint={q.busca ? "Nada com esse nome ou assunto." : "Ninguém nesse filtro ainda."} />
         ) : (
           <Panel padding="none">

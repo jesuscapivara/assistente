@@ -32,7 +32,10 @@ export function RegistrarIndicacao() {
     }
     if (!codigo) return;
     void fetch("/api/teo/indicacao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigo }) })
-      .then(() => localStorage.removeItem(CHAVE))
+      // Só apaga quando a API aceitou: numa falha passageira, tenta de novo na próxima visita.
+      .then((r) => {
+        if (r.ok) localStorage.removeItem(CHAVE);
+      })
       .catch(() => undefined);
   }, []);
   return null;

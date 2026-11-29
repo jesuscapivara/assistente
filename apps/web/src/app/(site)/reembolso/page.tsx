@@ -46,10 +46,18 @@ const SECOES: SecaoLegal[] = [
   {
     titulo: "2. Depois dos 7 dias",
     conteudo: (
-      <p>
-        O Teo não tem fidelidade. Depois da garantia, você cancela quando quiser, pelo mesmo caminho: a renovação é encerrada, nada mais
-        é cobrado e o Teo segue funcionando até o fim do mês já pago, sem devolução proporcional.
-      </p>
+      <>
+        <p>
+          O Teo não tem fidelidade. Depois da garantia, você cancela quando quiser, pelo mesmo caminho: a renovação é encerrada, nada mais
+          é cobrado e o Teo segue funcionando até o fim do período já pago (o mês, no plano mensal, ou o ano, no anual), sem devolução
+          proporcional.
+        </p>
+        <p>
+          Período grátis do programa de indicação: quem entra pelo link de alguém ganha 30 dias grátis e só paga ao fim deles; a garantia de{" "}
+          {DIAS_GARANTIA} dias conta a partir desse primeiro pagamento. O mês grátis de quem indicou só é dado depois que a pessoa indicada paga
+          pela primeira vez e passa a garantia.
+        </p>
+      </>
     ),
   },
   {

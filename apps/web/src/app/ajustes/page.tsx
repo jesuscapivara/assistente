@@ -55,14 +55,14 @@ export default async function PaginaAjustes() {
           <EmailEncaminhado />
           <UsoDoTeo />
           <IndiqueEGanhe />
-          <div className="lg:col-span-2">
+          <div id="assinatura" className="scroll-mt-20 lg:col-span-2">
             <Assinatura />
           </div>
           <Panel>
             <PanelHeader>
               <div>
                 <PanelTitle>Seus dados</PanelTitle>
-                <PanelSubtitle>Tudo o que o Teo guarda, em um arquivo aberto (JSON). Para sair, baixe e depois exclua a conta.</PanelSubtitle>
+                <PanelSubtitle>Baixe um arquivo com tudo o que o Teo guarda sobre você. Para sair, baixe e depois exclua a conta.</PanelSubtitle>
               </div>
             </PanelHeader>
             <PanelBody>

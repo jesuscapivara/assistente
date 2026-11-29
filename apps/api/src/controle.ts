@@ -16,14 +16,14 @@ import type { Ia } from "./ia.js";
 import { escreverRascunho, previa, proporResposta } from "./rascunho.js";
 import { relatorioDeCusto } from "./consumo.js";
 import { corrigirLeitura } from "./corrigir.js";
-import { cuidarDoItem, gravarPauta, itemDaPauta, lerPauta, type DepsPauta } from "./pauta.js";
+import { cuidarDoItem, gravarPauta, instanteNoFuso, itemDaPauta, lerPauta, type DepsPauta } from "./pauta.js";
 import { atualizarCaderno, contextoDoChat, lerCaderno, limparCaderno } from "./memoria.js";
 import * as repo from "./repo.js";
 import { marcarPromoTelegramPeloNome } from "./telegram_conta.js";
 import { montarResumo } from "./resumo.js";
 import type { Evolution } from "./whatsapp/evolution.js";
 import { HORAS_VIGIA_ENVIO, vigiarConversa } from "./vigia.js";
-import { motivoDeDisparo } from "./anti_disparo.js";
+import { conferirEReservar, motivoDeDisparo } from "./anti_disparo.js";
 
 export interface DepsControle {
   /**
@@ -108,6 +108,8 @@ export function lerComando(texto: string): Comando {
     return { tipo: "enviar", id: m[2] ? Number(m[2]) : undefined };
   if ((m = t.match(/^(descarta|descartar|cancela|veta|não manda|nao manda)(?:\s+#?(\d+))?[.!]?$/i)))
     return { tipo: "descartar", id: m[2] ? Number(m[2]) : undefined };
+  // "ajusta 12" sem o quê: sem esta linha, o "12" virava a instrução do único rascunho aberto.
+  if ((m = t.match(/^ajusta(?:r)?(?:\s+#?(\d+))?[.!:]?$/i))) return { tipo: "ajustar", id: m[1] ? Number(m[1]) : undefined, instrucao: "" };
   if ((m = t.match(/^ajusta(?:r)?(?:\s+#?(\d+))?[\s:,-]+([\s\S]+)$/i)))
     return { tipo: "ajustar", id: m[1] ? Number(m[1]) : undefined, instrucao: m[2].trim() };
   if ((m = t.match(/^(confirma|feito|ignora)\s+#?(\d+)$/i))) {
@@ -117,6 +119,8 @@ export function lerComando(texto: string): Comando {
       | "descartado";
     return { tipo: "compromisso", acao, id: Number(m[2]) };
   }
+  // Antes do "volta <nome>": "volta a responder" é religar a autonomia, não incluir "a responder".
+  if (/^(retoma|retomar|volta a responder)[.!]?$/i.test(t)) return { tipo: "retoma" };
   if ((m = t.match(/^(fora|exclui|excluir)\s+(.+)$/i)) && pareceNome(m[2])) return { tipo: "excluir", nome: m[2].trim() };
   if ((m = t.match(/^(volta|inclui|incluir)\s+(.+)$/i)) && pareceNome(m[2])) return { tipo: "incluir", nome: m[2].trim() };
   // Antes do "promo <grupo>": "promo telegram Pegue Promo" é um chat do Telegram.
@@ -139,11 +143,12 @@ export function lerComando(texto: string): Comando {
   if (/^(estuda|estudar)[.!]?$/i.test(t)) return { tipo: "estudar" };
   if (/^raio[\s-]?x[.!?]?$/i.test(t)) return { tipo: "raiox" };
   if (/^(grupos|resumo dos grupos)[.!?]?$/i.test(t)) return { tipo: "grupos" };
-  if ((m = t.match(/^cobra(?:r)?\s+(.+)$/i))) return { tipo: "cobrar", nome: m[1].trim() };
+  // "cobra A" é a letra da pauta (está na ajuda), não alguém chamado "A": nome de uma letra
+  // só fica para o itemDoComando, mais abaixo.
+  if ((m = t.match(/^cobra(?:r)?\s+(.+)$/i)) && !/^[a-z][.!]?$/i.test(m[1].trim())) return { tipo: "cobrar", nome: m[1].trim() };
   if (/^autonomia[.!?]?$/i.test(t)) return { tipo: "autonomia" };
   if ((m = t.match(/^autonomia\s+(.+?)\s+([0-3])$/i))) return { tipo: "autonomia", nome: m[1].trim(), nivel: Number(m[2]) };
   if (/^(pausa|pausar|para tudo)[.!]?$/i.test(t)) return { tipo: "pausa" };
-  if (/^(retoma|retomar|volta a responder)[.!]?$/i.test(t)) return { tipo: "retoma" };
   if (/^(custo|gasto|consumo)[.!?]?$/i.test(t)) return { tipo: "custo" };
   if ((m = t.match(/^errado\s+#?(\d+)[\s:,.-]*([\s\S]*)$/i))) return { tipo: "errado", id: Number(m[1]), texto: m[2].trim() };
   const item = itemDoComando(t);
@@ -186,6 +191,17 @@ export function itemDoComando(t: string): Extract<Comando, { tipo: "item" }> | n
   const letra = m[2];
   if (/[aeo]/.test(letra)) return null;
   return { tipo: "item", acao: VERBOS_ITEM[m[1].toLowerCase()], letra: letra.toUpperCase(), resto: m[3].trim(), texto: t };
+}
+
+/**
+ * "resolvi a", "ignora e": a letra minúscula ambígua (a, e, o) só vale quando é a última
+ * palavra da frase e existe na pauta de agora (quem confere a pauta é o `tratarComando`).
+ * Com algo depois ("adia o sábado", "responde a Ana"), é palavra: vai para o agente.
+ */
+export function itemMinusculo(t: string): Extract<Comando, { tipo: "item" }> | null {
+  const m = t.trim().match(/^(resolvi|resolvido|feito|j[áa] foi|adiar?|ignorar?|responder?|cobrar?)\s+(?:item\s+)?([aeo])[.!]?$/i);
+  if (!m || !/^[aeo]$/.test(m[2])) return null;
+  return { tipo: "item", acao: VERBOS_ITEM[m[1].toLowerCase()], letra: m[2].toUpperCase(), resto: "", texto: t.trim() };
 }
 
 /**
@@ -409,14 +425,16 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
     case "enviar":
       return enviarRascunho(deps, c.id);
     case "descartar": {
-      const r = await rascunhoDoComando(deps, c.id);
+      const r = await rascunhoDoComando(deps, c.id, (id) => `descarta ${id}`);
       if (!r) return;
       if (!(await repo.decidirRascunho(deps.db, r.id, "descartado"))) return deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
       return deps.avisar(`🗑️ Rascunho #${r.id} descartado.`);
     }
     case "ajustar": {
-      const r = await rascunhoDoComando(deps, c.id);
+      const r = await rascunhoDoComando(deps, c.id, (id) => `ajusta ${id} <o quê>`);
       if (!r) return;
+      // "ajusta 12" sem dizer o quê: pergunta, em vez de reescrever às cegas.
+      if (!c.instrucao) return deps.avisar(`✏️ O que ajusto no #${r.id}? \`ajusta ${r.id} <o quê>\` (ex.: \`ajusta ${r.id} mais curto\`)`);
       // Sai do envio automático antes de chamar o modelo, que leva segundos: o prazo de
       // veto não pode vencer no meio e mandar o texto antigo. Conta contra a taxa de acerto.
       const ainda = await deps.db.query("UPDATE rascunhos SET ajustado = TRUE, enviar_em = NULL WHERE id = $1 AND status = 'aguardando'", [r.id]);
@@ -509,8 +527,12 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
     }
     case "ajuda":
       return deps.avisar(c.tudo ? AJUDA_TUDO : c.topico ? ajudaDoTopico(c.topico) : ajudaCurta(Boolean(deps.franquia?.desviar)));
-    case "pedido":
+    case "pedido": {
+      // "resolvi a": a minúscula só é letra se esse item existe na pauta de agora.
+      const minusculo = itemMinusculo(c.texto);
+      if (minusculo && (await lerPauta(deps.db)).some((x) => x.letra === minusculo.letra)) return agirNoItem(deps, minusculo);
       return atenderPedido(deps, c.texto);
+    }
   }
 }
 
@@ -530,7 +552,13 @@ async function mostrarPerfil(deps: DepsControle): Promise<string> {
  * a autonomia cria rascunhos sozinha, e um "ok" pensado para a prévia que o dono leu
  * não pode mandar outro que chegou segundos antes.
  */
-async function rascunhoDoComando(deps: DepsControle, id?: number): Promise<repo.Rascunho | null> {
+async function rascunhoDoComando(
+  deps: DepsControle,
+  id?: number,
+  // O comando sugerido na lista é o mesmo que o dono deu: sugerir `ok N` a quem pediu para
+  // descartar faria a mensagem sair.
+  sugestao: (id: number) => string = (n) => `ok ${n}`,
+): Promise<repo.Rascunho | null> {
   if (id !== undefined) {
     const r = await repo.lerRascunho(deps.db, id);
     if (r?.status === "aguardando") return r;
@@ -543,7 +571,7 @@ async function rascunhoDoComando(deps: DepsControle, id?: number): Promise<repo.
     abertos.length
       ? `✉️ Há ${abertos.length > 5 ? "mais de 5" : abertos.length} rascunhos aguardando. Diga qual: (${abertos
           .slice(0, 5)
-          .map((r) => `\`ok ${r.id}\``)
+          .map((r) => `\`${sugestao(r.id)}\``)
           .join(" · ")})`
       : "✉️ Não há rascunho aguardando.",
   );
@@ -593,6 +621,8 @@ async function gravarNaConversa(
     },
     anexo ? `[arquivo: ${anexo.nome}]${reservado.texto ? ` ${reservado.texto}` : ""}` : reservado.texto,
     true,
+    // O dono pode ter dado `fora` enquanto a mensagem saía: chat excluído não grava nada.
+    { seNaoExcluido: true },
   );
   await repo.donoRespondeu(deps.db, reservado.chat_jid);
 }
@@ -606,18 +636,28 @@ export async function executarEnvio(
   r: repo.Rascunho,
   sufixo = "",
   auto?: repo.EnvioAutomatico,
+  /** Preenchido quando não deu para saber se saiu (timeout): quem chamou não oferece `ok N`. */
+  estado?: { talvezSaiu?: boolean },
 ): Promise<boolean> {
   // Disparo em massa não sai, nem com o ok do dono (anti_disparo.ts). O rascunho é
-  // descartado para não ficar voltando na lista.
-  const disparo = await motivoDeDisparo(deps.db, r.chat_jid, r.texto, r.id);
-  if (disparo) {
-    await deps.db.query("UPDATE rascunhos SET status = 'descartado', decidido_em = now() WHERE id = $1 AND status = 'aguardando'", [r.id]);
-    await deps.avisar(`🛑 Não enviei o #${r.id}. ${disparo}`);
-    return false;
-  }
+  // descartado para não ficar voltando na lista. A conferência e a reserva vão juntas, numa
+  // transação com trava: dois envios em paralelo não leem a mesma contagem.
   // Reserva antes de enviar, e envia o texto que a reserva devolveu (o atual, não o
   // lido antes): um segundo "ok", um veto ou um ajuste no meio não escapam.
-  const reservado = await repo.reservarEnvio(deps.db, r.id, auto);
+  const passo = await conferirEReservar(
+    deps.db,
+    async (q) => {
+      const motivo = await motivoDeDisparo(q, r.chat_jid, r.texto, r.id);
+      if (motivo) await q.query("UPDATE rascunhos SET status = 'descartado', decidido_em = now() WHERE id = $1 AND status = 'aguardando'", [r.id]);
+      return motivo;
+    },
+    (q) => repo.reservarEnvio(q, r.id, auto),
+  );
+  if ("disparo" in passo) {
+    await deps.avisar(`🛑 Não enviei o #${r.id}. ${passo.disparo}`);
+    return false;
+  }
+  const reservado = passo.reservado;
   if (!reservado) {
     // Barrado pelo teto por hora: o dono fica sabendo (pela autonomia, só registra).
     const limite = limiteDeEnvioPorHora();
@@ -626,24 +666,23 @@ export async function executarEnvio(
     }
     return false;
   }
+  let anexo: repo.Anexo | null = null;
+  let mensagemId: string | null;
+  // O try cobre só o envio: só ele, se falhar, pode devolver o rascunho a "aguardando".
   try {
-    const anexo = reservado.anexo_id ? await repo.lerAnexo(deps.db, reservado.anexo_id) : null;
+    anexo = reservado.anexo_id ? await repo.lerAnexo(deps.db, reservado.anexo_id) : null;
     // Anexo apagado (passou dos 30 dias) não vira só texto sem o dono saber.
     if (reservado.anexo_id && !anexo) throw new Error("o anexo não existe mais; prepare de novo");
+    const a = anexo;
     // Um envio por vez, com intervalo variável (teto_envio.ts): nada de rajada.
-    const mensagemId = await naFilaDeEnvio(() =>
-      anexo ? deps.evolution.enviarArquivo(reservado.chat_jid, anexo, reservado.texto) : deps.evolution.enviarTexto(reservado.chat_jid, reservado.texto),
+    mensagemId = await naFilaDeEnvio(() =>
+      a ? deps.evolution.enviarArquivo(reservado.chat_jid, a, reservado.texto) : deps.evolution.enviarTexto(reservado.chat_jid, reservado.texto),
     );
-    // O id separa esta mensagem das que ele escreveu à mão: só as dele ensinam estilo.
-    if (mensagemId) await deps.db.query("UPDATE rascunhos SET mensagem_id = $2 WHERE id = $1", [r.id, mensagemId]);
-    // Canal não vira conversa: o que se publica nele fica só no rascunho enviado.
-    if (!reservado.canal) await gravarNaConversa(deps, r.id, reservado, mensagemId, anexo);
-    // O arquivo já está no WhatsApp: no Teo ele só existia para sair (a VM tem pouco disco).
-    if (reservado.anexo_id) await deps.db.query("DELETE FROM anexos WHERE id = $1", [reservado.anexo_id]).catch(() => undefined);
   } catch (err) {
     await deps.db.query("UPDATE rascunhos SET status = 'aguardando', decidido_em = NULL, enviar_em = NULL WHERE id = $1", [r.id]);
     // Sem resposta a tempo, a mensagem pode ter saído: o dono confere antes de repetir.
     const talvez = err instanceof Error && err.name === "TimeoutError";
+    if (estado) estado.talvezSaiu = talvez;
     await deps.avisar(
       talvez
         ? `⚠️ O WhatsApp não respondeu a tempo no #${r.id}: a mensagem pode ter saído. Confira a conversa antes de mandar \`ok ${r.id}\` de novo.`
@@ -651,7 +690,19 @@ export async function executarEnvio(
     );
     return false;
   }
-  const contato = await repo.lerContato(deps.db, reservado.chat_jid);
+  // A mensagem já saiu: daqui em diante é contabilidade. Uma falha aqui só é registrada; voltar
+  // o rascunho a "aguardando" deixaria um segundo `ok` mandar a mesma mensagem de novo.
+  try {
+    // O id separa esta mensagem das que ele escreveu à mão: só as dele ensinam estilo.
+    if (mensagemId) await deps.db.query("UPDATE rascunhos SET mensagem_id = $2 WHERE id = $1", [r.id, mensagemId]);
+    // Canal não vira conversa: o que se publica nele fica só no rascunho enviado.
+    if (!reservado.canal) await gravarNaConversa(deps, r.id, reservado, mensagemId, anexo);
+  } catch (err) {
+    console.warn(`envio #${r.id}: saiu, mas não consegui registrar na conversa: ${String(err).slice(0, 200)}`);
+  }
+  // O arquivo já está no WhatsApp: no Teo ele só existia para sair (a VM tem pouco disco).
+  if (reservado.anexo_id) await deps.db.query("DELETE FROM anexos WHERE id = $1", [reservado.anexo_id]).catch(() => undefined);
+  const contato = await repo.lerContato(deps.db, reservado.chat_jid).catch(() => null);
   const destino = contato ? repo.nomeDe(contato) : reservado.chat_jid;
   // Saiu mensagem: a conversa fica vigiada e a resposta vira aviso na hora (`vigia.ts`).
   if (contato && !contato.grupo && !reservado.canal) {
@@ -709,7 +760,10 @@ async function agirNoItem(deps: DepsControle, c: Extract<Comando, { tipo: "item"
   if (!item) return deps.avisar(`🔤 Não tem item ${c.letra} agora. Letras de agora: ${pauta.map((x) => x.letra).join(", ") || "nenhuma"}.`);
 
   if (c.acao === "resolvi" || c.acao === "adia" || c.acao === "ignora") {
-    return deps.avisar(await cuidarDoItem(depsDaPauta(deps), item, c.acao, c.resto));
+    const feito = await cuidarDoItem(depsDaPauta(deps), item, c.acao, c.resto);
+    // O raio-x, os avisos e o relatório reescrevem a pauta e a letra muda de dono: a
+    // confirmação diz de quem era, para o dono perceber se a letra já não era a que ele leu.
+    return deps.avisar(feito.includes(item.titulo) ? feito : `${feito}\n_(${item.letra} = ${item.titulo})_`);
   }
   if (item.tipo === "email") {
     return atenderPedido(deps, `Deixe no Gmail um rascunho de resposta ao e-mail "${item.titulo}" (id ${item.emailId}). ${c.resto}`);
@@ -719,7 +773,7 @@ async function agirNoItem(deps: DepsControle, c: Extract<Comando, { tipo: "item"
   if (!contato || contato.excluido) return deps.avisar("🔍 Essa conversa não está mais no Teo.");
   if (c.acao === "cobra") return cobrarContato(deps, contato);
   // Orçamento sem resposta (orcamentos.ts): o pedido é um lembrete gentil, não uma resposta.
-  const pedido = item.titulo.endsWith("(orçamento)")
+  const pedido = item.tipo === "orcamento" || item.titulo.endsWith("(orçamento)")
     ? "Lembrar com gentileza do orçamento ou proposta que o dono mandou e ficou sem resposta: perguntar se ficou alguma dúvida ou se pode ajudar a decidir, sem soar insistente e sem mudar valor nem prazo."
     : `Responder ao que está pendente: ${contato.situacao || "a última mensagem"}.`;
   await proporResposta(deps, contato.jid, c.resto || pedido);
@@ -1074,11 +1128,12 @@ export function criarFerramentas(deps: DepsControle) {
       run: async ({ jid, descricao, quando, responsavel }) => {
         const contato = await conversaDoAgente(db, jid);
         if (!contato) return "Conversa não encontrada: ache o jid com buscar_contato.";
-        const d = quando ? new Date(quando) : null;
+        // Sem offset no texto, a hora é do relógio do dono, não do container (UTC).
+        const d = quando ? instanteNoFuso(quando, fuso) : null;
         const id = await repo.criarCompromisso(db, {
           chatJid: contato.jid,
           descricao,
-          quando: d && !Number.isNaN(d.getTime()) ? d : null,
+          quando: d,
           responsavel,
         });
         if (!id) return "Esse compromisso já estava anotado.";

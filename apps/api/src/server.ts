@@ -31,7 +31,9 @@ export function ocultarToken(url: string): string {
     // Eventos dos números da frota e do WhatsApp de avisos (rede interna): token no caminho.
     .replace(/^\/interno\/frota\/([^/?#]+)\/[^/?#]+/, "/interno/frota/$1/***")
     .replace(/^\/interno\/avisos-whatsapp\/[^/?#]+/, "/interno/avisos-whatsapp/***")
-    .replace(/([?&]token=)[^&#]+/g, "$1***");
+    .replace(/([?&]token=)[^&#]+/g, "$1***")
+    // Volta do OAuth do Google e da Microsoft: o código vale uma vez, mas não precisa ir ao log.
+    .replace(/([?&](?:code|state)=)[^&#]+/g, "$1***");
 }
 
 export interface OpcoesPainel {
@@ -174,9 +176,16 @@ export function criarServidor(opts: {
         }
       });
     }
-    app.post<{ Body: Record<string, string> }>("/app/acao", async (req) => {
-      const r = await painel.acao(req.body ?? {}).catch((err) => `Não deu certo: ${String(err).slice(0, 200)}`);
-      return { mensagem: r || "" };
+    // Falha vira 500 com {erro} em texto simples: com 200 a tela mostrava "Não deu certo: Error: …"
+    // como se fosse sucesso. O detalhe técnico fica no log.
+    app.post<{ Body: Record<string, string> }>("/app/acao", async (req, reply) => {
+      try {
+        const r = await painel.acao(req.body ?? {});
+        return { mensagem: r || "" };
+      } catch (err) {
+        req.log.warn({ err, acao: req.body?.acao }, "ação do app falhou");
+        return reply.code(500).send({ erro: "Não deu certo agora. Tente de novo em instantes." });
+      }
     });
   }
 

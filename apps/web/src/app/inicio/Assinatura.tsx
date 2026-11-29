@@ -17,6 +17,8 @@ import { PacoteIa } from "@/componentes/cobranca/PacoteIa";
 import { CHAVE_PLANO_ESCOLHIDO } from "@/componentes/site/Plano";
 import { CATALOGO_PADRAO, precoNoCard, TEXTO_DO_PLANO, type PlanoDoCatalogo } from "@/lib/planosTeo";
 
+const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
 interface Situacao {
   acesso: boolean;
   isento: boolean;
@@ -60,13 +62,20 @@ export function Assinatura() {
   const [trocando, setTrocando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  /** Fatura da diferença de uma troca (quando o cartão salvo não pôde ser usado). */
+  const [faturaDiferenca, setFaturaDiferenca] = useState<string | null>(null);
+  /** Quanto a troca escolhida custa hoje (diferença proporcional); null enquanto calcula. */
+  const [diferenca, setDiferenca] = useState<number | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [escolha, setEscolha] = useState<Escolha>({ plano: "solo", ciclo: "anual" });
+
+  const [falhou, setFalhou] = useState(false);
 
   const carregar = useCallback(async (): Promise<Situacao | null> => {
     const r = await fetch("/api/teo/assinatura", { cache: "no-store" }).catch(() => null);
     const j = r?.ok ? ((await r.json().catch(() => null)) as Situacao | null) : null;
     if (j) setS(j);
+    setFalhou(!j);
     return j;
   }, []);
 
@@ -91,6 +100,21 @@ export function Assinatura() {
     void carregar();
   }, [carregar]);
 
+  // Quanto a troca escolhida custa hoje: a API calcula a diferença proporcional.
+  useEffect(() => {
+    if (!trocando || !s || s.isento) return;
+    let vivo = true;
+    setDiferenca(null);
+    void (async () => {
+      const r = await fetch(`/api/teo/assinatura/previa?plano=${escolha.plano}&ciclo=${escolha.ciclo}`, { cache: "no-store" }).catch(() => null);
+      const j = (await r?.json().catch(() => null)) as { diferenca_centavos?: number } | null;
+      if (vivo) setDiferenca(r?.ok ? (j?.diferenca_centavos ?? 0) : 0);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [trocando, escolha.plano, escolha.ciclo, s]);
+
   const trocar = useCallback(async () => {
     setSalvando(true);
     setErro(null);
@@ -99,14 +123,36 @@ export function Assinatura() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(escolha),
     }).catch(() => null);
-    const j = (await r?.json().catch(() => null)) as { message?: string } | null;
+    const j = (await r?.json().catch(() => null)) as { message?: string; cobrado_centavos?: number; fatura_url?: string | null } | null;
     setSalvando(false);
     if (!r?.ok) return setErro(j?.message ?? "Não consegui trocar agora. Tente de novo em instantes.");
     setTrocando(false);
-    setAviso(s?.isento ? "Plano trocado. O Teo já está no plano novo." : "Plano trocado. O valor novo vale a partir da próxima cobrança.");
+    const cobrado = j?.cobrado_centavos ?? 0;
+    setFaturaDiferenca(j?.fatura_url ?? null);
+    setAviso(
+      s?.isento || !cobrado
+        ? "✅ Plano trocado. O Teo já está no plano novo."
+        : j?.fatura_url
+          ? `✅ Plano trocado, já valendo. Falta pagar a diferença de ${reais(cobrado)}.`
+          : `✅ Plano trocado, já valendo. A diferença de ${reais(cobrado)} foi cobrada no seu cartão.`,
+    );
     void carregar();
   }, [escolha, s?.isento, carregar]);
 
+  // Sem resposta da API (e sem dado anterior), diz isso em vez de sumir com o cartão.
+  if (!s && falhou)
+    return (
+      <Card>
+        <CardBody className="space-y-3">
+          <Alert variant="error" title="Não consegui carregar a sua assinatura">
+            Pode ser uma instabilidade rápida. Tente de novo em instantes.
+          </Alert>
+          <Button type="button" variant="secondary" size="sm" onClick={() => void carregar()}>
+            Tentar de novo
+          </Button>
+        </CardBody>
+      </Card>
+    );
   // Com a cobrança desligada, o cartão nem aparece.
   if (!s || !s.cobranca_ligada) return null;
 
@@ -139,7 +185,8 @@ export function Assinatura() {
             ? { t: "Acesso até", d: `${dataCurta(s.pago_ate)} · sem novas cobranças depois disso` }
             : { t: "Assinatura encerrada", d: "Assine de novo para o Teo voltar. A sua memória está guardada." }
           : s.status === "teste" && s.teste_ate && new Date(s.teste_ate) > new Date()
-            ? { t: "🎁 Grátis pela indicação", d: `Até ${dataCurta(s.teste_ate)}. Assine quando quiser: a primeira cobrança vence só nesse dia.` }
+            ? // A API não diz de onde veio o período grátis: rótulo neutro, sem afirmar que foi indicação.
+              { t: "🎁 Período grátis", d: `Até ${dataCurta(s.teste_ate)}. Assine quando quiser: a primeira cobrança vence só nesse dia.` }
             : { t: "Primeiro pagamento", d: "O Teo começa a ler e avisar assim que o pagamento for confirmado." };
   const podePagar = !s.isento && (s.status !== "ativa" || !s.acesso);
   const podeTrocar = s.isento || (s.status === "ativa" && s.acesso);
@@ -162,7 +209,19 @@ export function Assinatura() {
           {selo}
         </CardHeader>
         <CardBody className="space-y-4">
-          {aviso ? <Alert variant="success">{aviso}</Alert> : null}
+          {aviso ? (
+            <Alert variant="success">
+              {aviso}
+              {faturaDiferenca ? (
+                <>
+                  {" "}
+                  <a href={faturaDiferenca} target="_blank" rel="noreferrer" className="font-semibold underline">
+                    Pagar a diferença
+                  </a>
+                </>
+              ) : null}
+            </Alert>
+          ) : null}
           {erro ? <Alert variant="error">{erro}</Alert> : null}
           {s.status === "atrasada" && !s.isento ? (
             <Alert variant="error" title="Pagamento pendente">
@@ -205,8 +264,14 @@ export function Assinatura() {
           {trocando ? (
             <div className="space-y-3 rounded-xl border border-[var(--color-border)] p-3">
               <EscolherPlano planos={planos} escolha={escolha} onEscolher={setEscolha} atual={atual} />
-              {!s.isento ? (
-                <p className="m-0 text-xs text-[var(--color-text-tertiary)]">O valor novo vale a partir da próxima cobrança, sem cobrança proporcional.</p>
+              {!s.isento && (escolha.plano !== atual.plano || escolha.ciclo !== atual.ciclo) ? (
+                <p className="m-0 rounded-lg bg-[var(--state-info-soft)] px-3 py-2 text-xs text-[var(--state-info-text)]">
+                  {diferenca === null
+                    ? "⏳ Calculando quanto fica…"
+                    : diferenca > 0
+                      ? `⚡ Muda na hora. Hoje você paga só a diferença do que falta do período: ${reais(diferenca)}.`
+                      : "⚡ Muda na hora, sem cobrança hoje. O valor novo vale a partir da próxima cobrança."}
+                </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
                 <Button

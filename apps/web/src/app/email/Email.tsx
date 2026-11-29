@@ -15,7 +15,8 @@ interface Entrada {
   caixas?: { endereco: string; recebidos: number; ultimo: string }[];
 }
 
-const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const quando = (iso: string) =>
+  new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 const temEmail = (escopos: string[]) => escopos.some((e) => /(^|\/)Mail\./.test(e));
 
 /** Passo a passo de cada provedor, com o logo dele. O texto é curto e na ordem dos cliques. */
@@ -115,21 +116,27 @@ const PROVEDORES: { id: string; nome: string; quem: string; visual: React.ReactN
 /** O que o Teo faz com o e-mail, em figuras. */
 const FAZ = [
   { icone: BellRing, tom: "alerta" as const, titulo: "Avisa na hora", texto: "Quando escreve alguém importante ou chega a resposta que você esperava." },
-  { icone: Brain, tom: "acento" as const, titulo: "Junta na memória", texto: "O e-mail entra na mesma memória do WhatsApp, para o seu agente saber o contexto." },
-  { icone: ShieldCheck, tom: "ok" as const, titulo: "Não mexe na caixa", texto: "Não envia, não apaga, não marca como lido. Responder é com o seu agente." },
+  { icone: Brain, tom: "acento" as const, titulo: "Junta na memória", texto: "O e-mail entra na mesma memória do WhatsApp, para o Teo saber o contexto quando você perguntar." },
+  { icone: ShieldCheck, tom: "ok" as const, titulo: "Não mexe na caixa", texto: "Não envia, não apaga, não marca como lido: a caixa continua sendo sua." },
 ];
 
 export function Email() {
   const [e, setE] = useState<Entrada | null>(null);
   const [c, setC] = useState<Conexoes | null>(null);
-  const [copiado, setCopiado] = useState(false);
+  const [copiado, setCopiado] = useState<"" | "ok" | "falhou">("");
   const [aberto, setAberto] = useState<string>("gmail");
+
+  // "Carregando" e "falhou" separados: sem isso, a API fora do ar deixava "Carregando…" para sempre.
+  const [falhou, setFalhou] = useState(false);
 
   const carregar = useCallback(() => {
     fetch("/api/teo/email-entrada", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then(setE)
-      .catch(() => setE({ disponivel: false, endereco: null }));
+      .then((j: Entrada | null) => {
+        if (j) setE(j);
+        setFalhou(!j);
+      })
+      .catch(() => setFalhou(true));
     fetch("/api/teo/conexoes", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then(setC)
@@ -155,7 +162,7 @@ export function Email() {
       <PageHeader
         sobretitulo="Conectar"
         titulo="E-mail"
-        descricao="O Teo acompanha as suas caixas e avisa quando chega o que importa. Ler, procurar e responder continua com o seu agente."
+        descricao="O Teo acompanha as suas caixas e avisa quando chega o que importa. Ler e responder continua no seu e-mail de sempre, ou pelo seu agente de IA, se você ligou um."
       />
 
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -217,8 +224,17 @@ export function Email() {
                 </div>
               </div>
               {e === null ? (
-                <p className="m-0 text-sm text-[var(--color-text-secondary)]">Carregando…</p>
-              ) : !e.disponivel || !e.endereco ? (
+                falhou ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p className="m-0 text-sm text-[var(--color-text-secondary)]">Não consegui carregar o seu endereço agora.</p>
+                    <Button variant="secondary" size="sm" onClick={carregar}>
+                      Tentar de novo
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="m-0 text-sm text-[var(--color-text-secondary)]">Carregando…</p>
+                )
+              ) :!e.disponivel || !e.endereco ? (
                 <p className="m-0 text-sm text-[var(--color-text-secondary)]">
                   O e-mail ainda não está disponível na sua conta.{" "}
                   <Link className="underline" href="/conexoes">
@@ -235,12 +251,12 @@ export function Email() {
                         variant="secondary"
                         size="sm"
                         onClick={async () => {
-                          await navigator.clipboard.writeText(e.endereco!).catch(() => undefined);
-                          setCopiado(true);
-                          setTimeout(() => setCopiado(false), 2000);
+                          const ok = await navigator.clipboard?.writeText(e.endereco!).then(() => true, () => false);
+                          setCopiado(ok ? "ok" : "falhou");
+                          setTimeout(() => setCopiado(""), ok ? 2000 : 4000);
                         }}
                       >
-                        {copiado ? "Copiado" : "Copiar"}
+                        {copiado === "ok" ? "Copiado" : copiado === "falhou" ? "Não copiou: selecione e copie à mão" : "Copiar"}
                       </Button>
                     </div>
                     <p className="m-0 mt-1 text-caption text-[var(--color-text-tertiary)]">Use só para o encaminhamento: quem tiver ele consegue mandar e-mail ao seu Teo.</p>

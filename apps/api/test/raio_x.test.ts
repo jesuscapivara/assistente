@@ -97,5 +97,7 @@ describe("tempo poupado", () => {
     expect(tempoPoupado(1240, 14, 6)).toBe("~2 h 40");
     expect(tempoPoupado(1200, 0, 0)).toBe("~2 h");
     expect(tempoPoupado(0, 0, 0)).toBe("~1 min");
+    // 115 min: arredonda antes de separar, nada de "~1 h 60".
+    expect(tempoPoupado(1150, 0, 0)).toBe("~2 h");
   });
 });

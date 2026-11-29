@@ -106,15 +106,17 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
   },
   {
     titulo: "10. Preço e Pagamento",
-    texto: `10.1 O Teo tem os planos Solo (R$ ${PRECO_MENSAL},00 por mês), Duo (R$ 69,00 por mês, quando estiver disponível) e Completo (R$ 139,00 por mês). No pagamento anual, você paga 10 mensalidades por 12 meses de uso. Nos planos Solo e Duo, o pacote opcional Teo responde no WhatsApp custa R$ 29,00 por mês (R$ 290,00 no anual). A cobrança começa no primeiro dia, sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
+    texto: `10.1 O Teo tem os planos Solo (R$ ${PRECO_MENSAL},00 por mês), Duo (R$ 69,00 por mês, quando estiver disponível) e Completo (R$ 139,00 por mês). No pagamento anual, você paga 10 mensalidades por 12 meses de uso. Nos planos Solo e Duo, o pacote opcional Teo responde no WhatsApp custa R$ 29,00 por mês (R$ 290,00 no anual). A cobrança começa no primeiro dia, ou ao fim do período grátis quando houver (item 10.6), sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
 
-10.2 O pagamento é processado pelo Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21, instituição de pagamento autorizada pelo Banco Central do Brasil), em reais, por Pix, boleto ou cartão de crédito. A fatura abre no Asaas, onde você escolhe a forma de pagamento; os dados do cartão ficam com o Asaas, não com o Teo. A assinatura renova automaticamente a cada período (mês ou ano), até ser cancelada. A troca de plano vale a partir da próxima cobrança, sem cobrança proporcional.
+10.2 O pagamento é processado pelo Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21, instituição de pagamento autorizada pelo Banco Central do Brasil), em reais, por Pix, boleto ou cartão de crédito. Você escolhe a forma de pagamento e paga na própria tela de assinatura do Teo; os dados do cartão vão direto ao Asaas e não ficam guardados no Teo. A assinatura renova automaticamente a cada período (mês ou ano), até ser cancelada. A troca de plano (e ligar o pacote “Teo responde no WhatsApp”) vale na hora: quando o valor sobe, você paga no ato só a diferença proporcional ao que falta do período já pago; quando desce, não há cobrança nem devolução, e o valor novo vale a partir da próxima cobrança. O plano escolhido numa assinatura nova só passa a valer depois do pagamento.
 
 10.3 Durante o beta, a cobrança pode estar desligada, ou a sua conta pode estar isenta. Nesse caso, nada é cobrado, e a KoreOS avisa por e-mail antes de começar a cobrar.
 
 10.4 Sem pagamento, o Teo para de ler e avisar, mas a sua memória fica guardada até você excluir a conta. O serviço volta quando o pagamento é confirmado.
 
-10.5 A KoreOS pode reajustar o preço, avisando com antecedência mínima de 30 (trinta) dias da próxima renovação. Você pode cancelar antes do novo preço valer, sem ônus.`,
+10.5 A KoreOS pode reajustar o preço, avisando com antecedência mínima de 30 (trinta) dias da próxima renovação. Você pode cancelar antes do novo preço valer, sem ônus.
+
+10.6 Programa de indicação: quem cria a conta pelo link de indicação de outra pessoa ganha 30 (trinta) dias grátis, e a primeira cobrança vence só ao fim desse período. Quem indicou ganha 1 (um) mês grátis quando a pessoa indicada faz o primeiro pagamento e passa o prazo da garantia (cláusula 11). Vale uma vez por pessoa indicada e nunca para a própria conta. Contas criadas para burlar o programa são canceladas, junto com os meses ganhos por elas.`,
   },
   {
     titulo: `11. Garantia de ${DIAS_GARANTIA} Dias e Cancelamento`,

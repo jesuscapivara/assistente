@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
-import { BellRing, Pin, UserPlus } from "lucide-react";
+import { BellRing, Pin, TriangleAlert, UserPlus } from "lucide-react";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 
@@ -20,6 +20,9 @@ function chaveEmBytes(base64: string): Uint8Array {
   return Uint8Array.from(bruto, (c) => c.charCodeAt(0));
 }
 
+/** Nome de cada canal como a pessoa conhece (a API devolve o nome interno). */
+const NOME_DO_CANAL: Record<string, string> = { grupo: "grupo 🤖 Teo", telegram: "Telegram", push: "notificação", whatsapp: "WhatsApp" };
+
 async function postar(caminho: string, corpo: unknown) {
   const r = await fetch(caminho, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).catch(() => null);
   return { ok: Boolean(r?.ok), j: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
@@ -35,10 +38,17 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
   const [whats, setWhats] = useState<{ link: string; texto: string; numero: string } | null>(null);
   const [ocupado, setOcupado] = useState("");
   const [ios, setIos] = useState({ aparelho: false, instalado: false });
+  // Link que o Telegram devolveu: o window.open depois de um await é bloqueado no Safari/iOS.
+  const [linkTelegram, setLinkTelegram] = useState<string | null>(null);
+  const [falhou, setFalhou] = useState(false);
 
   async function recarregar() {
     const r = await fetch("/api/teo/avisos", { cache: "no-store" }).catch(() => null);
-    if (r?.ok) setS(await r.json());
+    const j = r?.ok ? ((await r.json().catch(() => null)) as Situacao | null) : null;
+    if (j) {
+      setS(j);
+      setFalhou(false);
+    } else setFalhou(true);
   }
   // O Telegram liga lá no app (Iniciar): confere a cada 5 s com a aba à vista e na volta para ela.
   useEffect(() => {
@@ -68,8 +78,9 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
     const { ok, j } = await postar("/api/teo/avisos/ligar", { canal: "telegram" });
     setOcupado("");
     if (!ok || !j.link) return setMsg({ tipo: "erro", texto: String(j.erro ?? "Não deu certo agora.") });
+    setLinkTelegram(String(j.link));
     window.open(String(j.link), "_blank");
-    setMsg({ tipo: "ok", texto: "No Telegram, toque em Iniciar. Depois volte aqui e confira." });
+    setMsg({ tipo: "ok", texto: "No Telegram, toque em Iniciar. Se ele não abriu sozinho, use o botão “Abrir o Telegram” abaixo." });
   }
 
   async function ligarPush() {
@@ -77,12 +88,14 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
       return setMsg({ tipo: "erro", texto: ios.aparelho ? "No iPhone, primeiro adicione o Teo à tela de início (abaixo) e abra por lá." : "Este navegador não recebe notificações." });
     }
+    if (!s?.push.chave) return setMsg({ tipo: "erro", texto: "A notificação do site não está pronta agora. Tente de novo mais tarde." });
+    const chave = s.push.chave;
     setOcupado("push");
     try {
       const reg = await navigator.serviceWorker.register("/sw.js");
       const permissao = await Notification.requestPermission();
       if (permissao !== "granted") throw new Error("Você não permitiu as notificações. Libere nas configurações do navegador.");
-      const insc = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveEmBytes(s!.push.chave!) as BufferSource });
+      const insc = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveEmBytes(chave) as BufferSource });
       const { ok, j } = await postar("/api/teo/avisos/ligar", { canal: "push", inscricao: insc.toJSON(), aparelho: navigator.userAgent.slice(0, 120) });
       if (!ok) throw new Error(String(j.erro ?? "Não deu certo agora."));
       setMsg({ tipo: "ok", texto: "Pronto: este aparelho recebe os avisos." });
@@ -103,16 +116,24 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
   }
 
   async function desligar(canal: string) {
-    await postar("/api/teo/avisos/desligar", { canal });
+    setMsg(null);
+    const { ok, j } = await postar("/api/teo/avisos/desligar", { canal });
+    if (!ok) setMsg({ tipo: "erro", texto: String(j.erro ?? "Não consegui desligar agora. Tente de novo.") });
     await recarregar();
   }
 
   async function testar() {
     setOcupado("teste");
-    const { j } = await postar("/api/teo/avisos/testar", {});
+    setMsg(null);
+    const { ok, j } = await postar("/api/teo/avisos/testar", {});
     setOcupado("");
+    if (!ok) return setMsg({ tipo: "erro", texto: String(j.erro ?? "Não consegui mandar o teste agora. Tente de novo em instantes.") });
     const canais = (j.canais as string[] | undefined) ?? [];
-    setMsg(canais.length ? { tipo: "ok", texto: `Teste enviado por: ${canais.join(", ")}.` } : { tipo: "erro", texto: "Nenhum canal ligado ainda." });
+    setMsg(
+      canais.length
+        ? { tipo: "ok", texto: `Teste enviado por: ${canais.map((c) => NOME_DO_CANAL[c] ?? c).join(", ")}.` }
+        : { tipo: "erro", texto: "O teste não chegou por nenhum canal. Confira se algum está ligado e tente de novo." },
+    );
   }
 
   const algum = s && (s.grupo?.ligado || s.telegram.ligado || s.push.aparelhos > 0 || s.whatsapp.ligado);
@@ -134,7 +155,16 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
         {!habilitado ? (
           <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>
         ) : !s ? (
-          <p className="text-sm text-[var(--color-text-secondary)]">Carregando…</p>
+          falhou ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="m-0 text-sm text-[var(--color-text-secondary)]">Não consegui carregar os avisos agora.</p>
+              <Button size="sm" variant="secondary" onClick={() => void recarregar()}>
+                Tentar de novo
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-[var(--color-text-secondary)]">Carregando…</p>
+          )
         ) : (
           <div className="flex flex-col gap-3">
             {msg ? <Aviso tipo={msg.tipo}>{msg.texto}</Aviso> : null}
@@ -164,6 +194,18 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
                     </span>
                   </div>
                 </div>
+              ) : s.grupo.erro ? (
+                <div className="flex items-start gap-3 rounded-xl border border-[var(--state-warn-text)]/40 bg-[var(--state-warn-soft)] px-3 py-2.5">
+                  <LadrilhoIcone icone={TriangleAlert} tom="alerta" />
+                  <div className="min-w-0">
+                    <p className="m-0 text-sm font-medium text-[var(--color-text-primary)]">O grupo 🤖 Teo ainda não ficou pronto</p>
+                    <p className="m-0 text-caption text-[var(--color-text-secondary)]">
+                      Deixe o WhatsApp conectado: o Teo tenta de novo sozinho em alguns minutos. Enquanto isso, ligue o Telegram ou a notificação
+                      abaixo para não perder nenhum aviso.
+                    </p>
+                    <p className="m-0 mt-1 text-caption text-[var(--color-text-tertiary)]">O que aconteceu: {s.grupo.erro}</p>
+                  </div>
+                </div>
               ) : (
                 <div className="flex items-center gap-3 rounded-xl border border-dashed border-[var(--color-border)] px-3 py-2.5">
                   <LogoMarca marca="whatsapp" />
@@ -177,7 +219,7 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
 
             <Linha
               visual={<LogoMarca marca="telegram" />}
-              titulo="Telegram (recomendado)"
+              titulo={s.grupo?.disponivel ? "Telegram" : "Telegram (recomendado)"}
               descricao="Notificação na hora, e você responde e pede por lá também."
               disponivel={s.telegram.disponivel}
               ligado={s.telegram.ligado}
@@ -187,9 +229,16 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
                   Desligar
                 </Button>
               ) : (
-                <Button size="sm" loading={ocupado === "telegram"} onClick={ligarTelegram}>
-                  Ligar Telegram
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" loading={ocupado === "telegram"} onClick={ligarTelegram}>
+                    Ligar Telegram
+                  </Button>
+                  {linkTelegram ? (
+                    <a href={linkTelegram} target="_blank" rel="noreferrer" className="text-sm font-medium underline">
+                      Abrir o Telegram
+                    </a>
+                  ) : null}
+                </div>
               )}
             </Linha>
 

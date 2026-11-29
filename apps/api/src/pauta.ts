@@ -11,7 +11,12 @@ import { esperandoRecente, ficouParaTras, type Dia } from "./resumo.js";
  * Fica guardada até o próximo resumo, para `resolvi B` valer à tarde também.
  */
 
-export type TipoItem = "espera" | "compromisso" | "tarefa" | "conta" | "email" | "outro";
+/**
+ * "orcamento" (orcamentos.ts) é uma conversa como "espera", mas quem deve resposta é a pessoa:
+ * o `ignora` só cala o aviso, sem a lição de "não pedia resposta minha" (que ensinaria errado a
+ * leitura da conversa) nem mexer no `espera_resposta` dela.
+ */
+export type TipoItem = "espera" | "orcamento" | "compromisso" | "tarefa" | "conta" | "email" | "outro";
 
 export interface Item {
   letra: string;
@@ -120,6 +125,23 @@ export function diaDe(texto: string, agora: Date, fuso: string): string | null {
   return null;
 }
 
+/**
+ * Data e hora que vêm do modelo ("2026-12-01T15:00", "2026-12-01") como instante. Sem fuso
+ * no texto, vale o relógio do dono: `new Date` leria no fuso do container (UTC), e a reunião
+ * das 15h viraria 12h em São Paulo. Com Z ou offset, o texto já diz o instante.
+ */
+export function instanteNoFuso(texto: string, fuso: string): Date | null {
+  const t = texto.trim();
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/.exec(t);
+  if (m) {
+    const base = meiaNoiteEm(m[1], fuso);
+    if (Number.isNaN(base.getTime())) return null;
+    return new Date(base.getTime() + ((Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0)) * 60 + Number(m[4] ?? 0)) * 1000);
+  }
+  const d = new Date(t);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export interface DepsPauta {
   db: Db;
   fuso: string;
@@ -142,7 +164,7 @@ export async function cuidarDoItem(deps: DepsPauta, item: Item, acao: Acao, quan
     const dia = quando ? diaDe(quando, agora, deps.fuso) : null;
     if (!dia) return `📅 Para quando? \`adia ${item.letra} amanhã\` · \`adia ${item.letra} sábado\` · \`adia ${item.letra} 3 dias\` · \`adia ${item.letra} 25/10\``;
     const [, mm, dd] = dia.split("-");
-    if (item.tipo === "espera" && item.jid) {
+    if ((item.tipo === "espera" || item.tipo === "orcamento") && item.jid) {
       await db.query("UPDATE contatos SET adiado_ate = $2 WHERE jid = $1", [item.jid, meiaNoiteEm(dia, deps.fuso)]);
       return `📅 ${item.titulo} volta no resumo de ${dd}/${mm}.`;
     }
@@ -161,6 +183,14 @@ export async function cuidarDoItem(deps: DepsPauta, item: Item, acao: Acao, quan
     return `🔤 O ${item.letra} não dá para adiar.`;
   }
 
+  if (item.tipo === "orcamento" && item.jid) {
+    // Até a pessoa escrever de novo, o orçamento não volta ao aviso nem ao relatório
+    // (`orcamentosSemResposta` respeita o adiado_ate). Sem lição e sem tocar no espera_resposta.
+    await db.query("UPDATE contatos SET adiado_ate = 'infinity' WHERE jid = $1", [item.jid]);
+    return acao === "resolvi"
+      ? `✅ *${item.titulo}* saiu da lista. Se a pessoa escrever, volta.`
+      : `🔕 *${item.titulo}*: não aviso mais desse orçamento, a não ser que a pessoa escreva.`;
+  }
   if (item.tipo === "espera" && item.jid) {
     if (acao === "resolvi") {
       // Resolvido por fora (ligação, pessoalmente): o WhatsApp não fica sabendo.

@@ -23,7 +23,7 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Funciona no celular?",
-    a: "Funciona. O Teo fica ligado no servidor, e o seu WhatsApp continua no seu celular como sempre. Os avisos chegam pelo Telegram ou por notificação no celular, e você conversa com o seu agente pelo app dele (o do Claude ou o do ChatGPT, por exemplo).",
+    a: "Funciona. O Teo fica ligado no servidor, e o seu WhatsApp continua no seu celular como sempre. Os avisos chegam no grupo 🤖 Teo, que aparece no seu próprio WhatsApp, com notificação como qualquer conversa; se preferir, também pelo Telegram ou por notificação do site. Você conversa com o seu agente pelo app dele (o do Claude ou o do ChatGPT, por exemplo).",
   },
   {
     q: "O Teo manda mensagem sozinho?",

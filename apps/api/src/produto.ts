@@ -5,7 +5,7 @@
  * login (F1) e, desde a F2, um assistente por pessoa, cada um num processo próprio que
  * roda o `index.ts` com o ambiente dela (ver `assistentes.ts`).
  */
-import { recompensar, registrarIndicado, situacaoDaIndicacao } from "./indicacao.js";
+import { recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "./indicacao.js";
 import { limitesDo, situacaoDoUso } from "./franquia.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
@@ -142,6 +142,13 @@ async function usuarioDa(req: { headers: Record<string, unknown> }) {
   return s?.user ?? null;
 }
 
+/** Comparação de segredo em tempo constante (o `!==` vaza pelo tempo quanto do token acertou). */
+function mesmoSegredo(recebido: unknown, esperado: string): boolean {
+  const a = Buffer.from(String(recebido ?? ""));
+  const b = Buffer.from(esperado);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 /** POST só da própria página do Teo: o cookie sozinho não basta (CSRF). */
 function origemConfere(req: { headers: Record<string, unknown> }): boolean {
   return String(req.headers.origin ?? "") === origem;
@@ -149,8 +156,8 @@ function origemConfere(req: { headers: Record<string, unknown> }): boolean {
 
 function publico(a: Assistente | null, extra: Record<string, unknown> = {}) {
   if (!a) return { estado: "nenhum", whatsappPronto: Boolean(evolution), ...extra };
-  const painel = a.estado === "novo" ? null : `/painel/${tokenPainelDe(cofre, a.id)}`;
-  return { estado: a.estado, numero: a.numero, whatsappPronto: Boolean(evolution), painel, ...extra };
+  // Sem o endereço do painel antigo: ele levava o mesmo token das rotas /app/* do processo.
+  return { estado: a.estado, numero: a.numero, whatsappPronto: Boolean(evolution), ...extra };
 }
 
 app.get("/api/teo/assistente", async (req, reply) => {
@@ -176,6 +183,9 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
   if (!evolution) return reply.code(503).send({ erro: "A conexão com o WhatsApp ainda não está ligada no servidor." });
   const numero = normalizarNumero(req.body?.numero);
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
+  // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
+  const doNumero = await registrarNumero(db, user.id, numero);
+  if (!doNumero.ok) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
 
   const a = await criarAssistente(db, cofre, user.id, user.name);
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
@@ -273,7 +283,7 @@ async function painelDoAssistente(
   const a = await assistenteDoUsuario(db, user.id);
   // O token do caminho tem de ser o do assistente desta pessoa: sem isso, 404 (não 403,
   // para não confirmar que o endereço existe).
-  if (!a || req.params.token !== tokenPainelDe(cofre, a.id)) return reply.code(404).send();
+  if (!a || !mesmoSegredo(req.params.token, tokenPainelDe(cofre, a.id))) return reply.code(404).send();
   if (req.method === "POST" && !origemConfere(req)) return reply.code(403).send();
   if (!supervisor.rodando(a.id)) return reply.code(503).type("text/html; charset=utf-8").send("O seu assistente não está ligado agora.");
   const corpo = req.method === "POST" ? new URLSearchParams((req.body ?? {}) as Record<string, string>).toString() : undefined;
@@ -560,6 +570,9 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, re
   // O número continua necessário: é por ele que o assistente reconhece o chat do dono.
   const numero = normalizarNumero(req.body?.numero);
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
+  // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
+  const doNumero = await registrarNumero(db, user.id, numero);
+  if (!doNumero.ok) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
   const a = await criarAssistente(db, cofre, user.id, user.name);
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
   const token = cofre.decifrar(a.token_instancia);
@@ -1002,12 +1015,19 @@ const cobranca = criarCobranca({
   garantiaDias: cfg.TEO_GARANTIA_DIAS,
   ligada: cobrancaLigada,
   convidados,
-  // Indique e ganhe (indicacao.ts): o primeiro pagamento do indicado dá o mês a quem indicou.
-  aoPrimeiroPagamento: async (usuario) => {
-    const indicador = await recompensar(db, usuario, (id) => cobranca.adiarProximaCobranca(id));
-    if (indicador) app.log.info({ indicado: usuario, indicador }, "indicação recompensada");
-  },
 });
+
+// Indique e ganhe (indicacao.ts): o mês de quem indicou sai quando o indicado pagou e passou a
+// garantia sem cancelar. Confere a cada hora.
+async function recompensarIndicacoes() {
+  const feitas = await recompensarVencidas(db, cfg.TEO_GARANTIA_DIAS, (id) => cobranca.adiarProximaCobranca(id)).catch((err) => {
+    app.log.warn({ err: String(err).slice(0, 200) }, "recompensa de indicação falhou");
+    return [];
+  });
+  for (const f of feitas) app.log.info(f, "indicação recompensada");
+}
+setInterval(() => void recompensarIndicacoes(), 60 * 60_000).unref();
+setTimeout(() => void recompensarIndicacoes(), 60_000).unref();
 
 // Indique e ganhe: o link e os números de quem indica, e o registro de quem chegou pelo link.
 app.get("/api/teo/indicacao", async (req, reply) => {
@@ -1042,6 +1062,17 @@ app.get("/api/teo/assinatura", async (req, reply) => {
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   reply.header("Cache-Control", "no-store");
   return cobranca.situacao(user.id);
+});
+
+// Quanto a troca de plano (ou o pacote) custa hoje: a diferença proporcional, para a tela mostrar
+// antes de a pessoa confirmar.
+app.get<{ Querystring: { plano?: string; ciclo?: string; pacote?: string } }>("/api/teo/assinatura/previa", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  reply.header("Cache-Control", "no-store");
+  const pacote = req.query.pacote === undefined ? undefined : req.query.pacote === "1";
+  const r = await cobranca.previaDaTroca(user.id, req.query.plano, req.query.ciclo, pacote).catch(() => null);
+  return r ?? reply.code(400).send({ erro: "Plano inválido." });
 });
 
 // Checkout dentro do Teo (como o do KoreOS): cartão, Pix ou boleto. O corpo traz o cartão: ele
@@ -1245,6 +1276,8 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/asaas/webhook", async (req
     if (r) {
       const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1", [r.usuario])).rows[0];
       if (a && r.acesso && a.estado === "conectado" && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
+      // O pagamento ativou o plano pedido no checkout: o assistente reinicia nele.
+      else if (r.planoMudou) await reiniciarNoPlanoNovo(r.usuario);
       req.log.info({ usuario: r.usuario, acesso: r.acesso }, "evento do Asaas aplicado");
     }
   } catch (err) {
@@ -1409,7 +1442,7 @@ const central = criarCentralDeAvisos({
 // O assistente entrega aqui os avisos dele. Só de dentro do container, com o token dele.
 app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/interno/avisos/:id", async (req, reply) => {
   if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
-  if (String(req.headers.authorization ?? "") !== `Bearer ${tokenMcpDe(cofre, req.params.id)}`) return reply.code(401).send();
+  if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
   const texto = String(req.body?.texto ?? "").slice(0, 8000);
   if (!texto) return reply.code(400).send();
   const canais = await central.entregar(req.params.id, { texto, png: req.body?.png ? Buffer.from(req.body.png, "base64") : undefined });
@@ -1419,13 +1452,13 @@ app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/i
 // Eventos dos números da frota (rede interna). Nada a fazer com eles por enquanto: os comandos
 // da pessoa chegam pelo processo dela (o grupo é chat do dono), e a saúde é conferida por status.
 app.post<{ Params: { id: string; token: string } }>("/interno/frota/:id/:token", async (req, reply) => {
-  if (req.params.token !== tokenMcpDe(cofre, `frota-${req.params.id}`)) return reply.code(404).send();
+  if (!mesmoSegredo(req.params.token, tokenMcpDe(cofre, `frota-${req.params.id}`))) return reply.code(404).send();
   return { ok: true };
 });
 
 // Webhook da instância do WhatsApp de avisos (vem da Evolution, pela rede interna).
 app.post<{ Params: { token: string } }>("/interno/avisos-whatsapp/:token", async (req, reply) => {
-  if (req.params.token !== tokenMcpDe(cofre, "avisos-whatsapp")) return reply.code(404).send();
+  if (!mesmoSegredo(req.params.token, tokenMcpDe(cofre, "avisos-whatsapp"))) return reply.code(404).send();
   await central.webhookWhatsapp(req.body).catch((err) => req.log.warn({ err: String(err).slice(0, 200) }, "webhook de avisos falhou"));
   return { ok: true };
 });

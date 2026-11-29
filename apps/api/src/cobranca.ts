@@ -193,9 +193,11 @@ export function criarCobranca(o: OpcoesCobranca) {
           plano: Plano;
           ciclo: Ciclo;
           pacote_ia: boolean;
+          plano_pedido: Plano | null;
+          ciclo_pedido: Ciclo | null;
         }>(
           `SELECT isento, status, teste_ate, pago_ate, fatura_url, cliente_id, assinatura_id, primeiro_pagamento_em,
-                  documento, forma, titular, checkout_incerto_em, plano, ciclo, pacote_ia
+                  documento, forma, titular, checkout_incerto_em, plano, ciclo, pacote_ia, plano_pedido, ciclo_pedido
              FROM assinaturas WHERE usuario_id = $1`,
           [
             usuarioId,
@@ -260,6 +262,73 @@ export function criarCobranca(o: OpcoesCobranca) {
     return (r.data ?? []).find((a) => a.status === "ACTIVE" && a.externalReference === REFERENCIA(usuarioId)) ?? null;
   }
 
+  /**
+   * A compensação de uma troca (Lucas, 29/11/2026). Mesmo ciclo: (valor novo − atual) × fração que
+   * falta do período pago; o período não muda. Ciclo novo: o ciclo novo começa hoje, e o que falta
+   * do atual vira crédito (valor novo cheio − crédito); se o crédito cobre tudo, nada é cobrado e o
+   * ciclo novo começa no fim do período pago. Abaixo de R$ 5 (mínimo do Asaas) não cobra.
+   */
+  function diferencaDaTroca(
+    l: Awaited<ReturnType<typeof linha>>,
+    plano: Plano,
+    ciclo: Ciclo,
+    pacote: boolean,
+    agora = new Date(),
+  ): { cobrar: number; novoPagoAte: Date | null } {
+    const atual = valorDaAssinatura(l.plano, l.ciclo, temPacote(l.plano, l.pacote_ia));
+    const novo = valorDaAssinatura(plano, ciclo, pacote);
+    const fim = l.pago_ate ? new Date(l.pago_ate) : null;
+    const mesesAtual = l.ciclo === "anual" ? 12 : 1;
+    let fracao = 0;
+    if (fim && fim > agora) {
+      const inicio = new Date(Date.UTC(fim.getUTCFullYear(), fim.getUTCMonth() - mesesAtual, fim.getUTCDate(), fim.getUTCHours()));
+      fracao = Math.min(1, Math.max(0, (fim.getTime() - agora.getTime()) / (fim.getTime() - inicio.getTime())));
+    }
+    let cobrar: number;
+    let novoPagoAte: Date | null = null;
+    if (ciclo === l.ciclo) {
+      cobrar = Math.round((novo - atual) * fracao);
+    } else {
+      cobrar = Math.round(novo - atual * fracao);
+      const meses = ciclo === "anual" ? 12 : 1;
+      novoPagoAte =
+        cobrar > 0 ? new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth() + meses, agora.getUTCDate(), 12)) : fim && fim > agora ? fim : null;
+    }
+    return { cobrar: cobrar >= 500 ? cobrar : 0, novoPagoAte };
+  }
+
+  /**
+   * Cobra a diferença agora, numa cobrança avulsa: no cartão salvo da assinatura quando o Asaas deu o
+   * token; senão, uma fatura (Pix, boleto ou cartão) que a tela mostra. A referência é `teo-ajuste|`,
+   * que o webhook ignora: o pagamento dela não mexe no período da assinatura.
+   */
+  async function cobrarDiferenca(
+    usuarioId: string,
+    l: Awaited<ReturnType<typeof linha>>,
+    centavos: number,
+    descricao: string,
+  ): Promise<{ cobrado_centavos: number; fatura_url: string | null }> {
+    if (centavos <= 0 || !l.cliente_id || !l.assinatura_id) return { cobrado_centavos: 0, fatura_url: null };
+    let token: string | null = null;
+    if (l.forma === "CREDIT_CARD") {
+      const p = await asaas<{ data?: { status: string; creditCard?: { creditCardToken?: string } }[] }>(
+        "GET",
+        `/subscriptions/${l.assinatura_id}/payments?limit=20`,
+      ).catch(() => ({ data: [] as { status: string; creditCard?: { creditCardToken?: string } }[] }));
+      token = (p.data ?? []).find((x) => PAGO.has(x.status) && x.creditCard?.creditCardToken)?.creditCard?.creditCardToken ?? null;
+    }
+    const pg = await asaas<{ id: string; status?: string; invoiceUrl?: string }>("POST", "/payments", {
+      customer: l.cliente_id,
+      billingType: token ? "CREDIT_CARD" : l.forma && l.forma !== "CREDIT_CARD" ? l.forma : "UNDEFINED",
+      value: centavos / 100,
+      dueDate: new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10),
+      description: `KoreOS Teo: ${descricao}`,
+      externalReference: `teo-ajuste|${usuarioId}`,
+      ...(token ? { creditCardToken: token } : {}),
+    });
+    return { cobrado_centavos: centavos, fatura_url: pg.status && PAGO.has(pg.status) ? null : (pg.invoiceUrl ?? null) };
+  }
+
   async function contratar(
     u: { id: string; nome: string; email: string },
     pedido: PedidoDeAssinatura,
@@ -289,7 +358,7 @@ export function criarCobranca(o: OpcoesCobranca) {
     if (l.assinatura_id && l.status !== "cancelada") {
       const atual = await dadosDaPrimeiraCobranca(l.assinatura_id, l.forma ?? pedido.forma);
       if (atual?.situacao === "pago") return { ok: true, ...atual };
-      const mesmoPlano = l.plano === plano && l.ciclo === ciclo;
+      const mesmoPlano = (l.plano_pedido ?? l.plano) === plano && (l.ciclo_pedido ?? l.ciclo) === ciclo;
       if (atual && mesmoPlano && l.forma === pedido.forma && pedido.forma !== "CREDIT_CARD") return { ok: true, ...atual };
       await asaas("DELETE", `/subscriptions/${l.assinatura_id}`);
       await db.query("UPDATE assinaturas SET assinatura_id = NULL, fatura_url = NULL, atualizado_em = now() WHERE usuario_id = $1", [u.id]);
@@ -366,12 +435,16 @@ export function criarCobranca(o: OpcoesCobranca) {
       }
     }
 
+    // O plano escolhido fica como pedido e só vale no pagamento (Lucas, 29/11/2026: "a conta só ativa
+    // depois de pagar"). Quem ainda não tem acesso já vê o plano escolhido na tela; quem tem (dias
+    // grátis, atraso na tolerância) segue no plano atual até o webhook confirmar.
     await db.query(
       `UPDATE assinaturas SET assinatura_id = $2, forma = $3, checkout_incerto_em = NULL,
-         titular = COALESCE($4::jsonb, titular), plano = $5, ciclo = $6,
+         titular = COALESCE($4::jsonb, titular), plano_pedido = $5, ciclo_pedido = $6,
+         plano = CASE WHEN $7 THEN $5 ELSE plano END, ciclo = CASE WHEN $7 THEN $6 ELSE ciclo END,
          status = CASE WHEN status IN ('teste', 'ativa', 'atrasada') THEN status ELSE 'aguardando' END, atualizado_em = now()
        WHERE usuario_id = $1`,
-      [u.id, assinatura.id, pedido.forma, cartao ? JSON.stringify(cartao.guardar) : null, plano, ciclo],
+      [u.id, assinatura.id, pedido.forma, cartao ? JSON.stringify(cartao.guardar) : null, plano, ciclo, !temAcesso(l)],
     );
     const dados = await dadosDaPrimeiraCobranca(assinatura.id, pedido.forma);
     if (!dados) return { ok: false, status: 409, code: "ASAAS_SEM_CONFIRMACAO", message: MENSAGEM_SEM_CONFIRMACAO };
@@ -441,33 +514,53 @@ export function criarCobranca(o: OpcoesCobranca) {
       }
     },
 
+    /** Quanto a troca custa agora (para a tela mostrar antes de confirmar). */
+    async previaDaTroca(usuarioId: string, plano: unknown, ciclo: unknown, pacote?: boolean): Promise<{ diferenca_centavos: number } | null> {
+      if (!ehPlano(plano) || !ehCiclo(ciclo)) return null;
+      const l = await linha(usuarioId);
+      if (l.isento) return { diferenca_centavos: 0 };
+      const d = diferencaDaTroca(l, plano, ciclo, temPacote(plano, pacote ?? l.pacote_ia));
+      return { diferenca_centavos: d.cobrar };
+    },
+
     /**
-     * Troca de plano ou de ciclo de quem já tem acesso. Isento (beta): troca na hora, sem
-     * cobrança. Assinatura ativa: o Asaas passa a cobrar o novo valor a partir da próxima
-     * cobrança (`updatePendingPayments`), sem proporcional. Sem assinatura ativa, é o checkout.
+     * Troca de plano ou de ciclo de quem já assina (Lucas, 29/11/2026: "vale na hora; a gente faz o
+     * cálculo de compensação e só cobra o adicional"). Isento (beta): na hora, sem cobrança. Assinatura
+     * ativa: a diferença proporcional ao que falta do período é cobrada agora (cartão salvo, ou
+     * fatura), e o Asaas passa a cobrar o valor novo na renovação. Descer de plano não devolve.
      */
     async trocarPlano(
       usuarioId: string,
       plano: unknown,
       ciclo: unknown,
-    ): Promise<{ ok: true; plano: Plano; ciclo: Ciclo } | { ok: false; status: number; code: string; message: string }> {
+    ): Promise<{ ok: true; plano: Plano; ciclo: Ciclo; cobrado_centavos: number; fatura_url: string | null } | { ok: false; status: number; code: string; message: string }> {
       if (!ehPlano(plano) || !ehCiclo(ciclo)) return { ok: false, status: 400, code: "PLANO_INVALIDO", message: "Escolha um plano e o ciclo." };
       if (!PLANOS[plano].disponivel) return { ok: false, status: 400, code: "PLANO_EM_BREVE", message: `O plano ${PLANOS[plano].nome} chega em breve.` };
       const l = await linha(usuarioId);
-      if (l.plano === plano && l.ciclo === ciclo) return { ok: true, plano, ciclo };
+      if (l.plano === plano && l.ciclo === ciclo) return { ok: true, plano, ciclo, cobrado_centavos: 0, fatura_url: null };
+      // O pacote fica guardado: quem volta do Completo para o Solo o reencontra ligado.
       const pacote = temPacote(plano, l.pacote_ia);
+      let cobranca = { cobrado_centavos: 0, fatura_url: null as string | null };
+      let novoPagoAte: Date | null = null;
       if (!l.isento) {
         if (!(l.status === "ativa" && temAcesso(l)) || !l.assinatura_id)
           return { ok: false, status: 409, code: "SEM_ASSINATURA", message: "Assine primeiro: a troca de plano vale para quem já assina." };
+        const d = diferencaDaTroca(l, plano, ciclo, pacote);
+        cobranca = await cobrarDiferenca(usuarioId, l, d.cobrar, `Diferença da troca para o ${PLANOS[plano].nome} ${ciclo}`);
+        novoPagoAte = d.novoPagoAte;
         await asaas("POST", `/subscriptions/${l.assinatura_id}`, {
           value: valorDaAssinatura(plano, ciclo, pacote) / 100,
           cycle: ciclo === "anual" ? "YEARLY" : "MONTHLY",
-          description: `KoreOS Teo ${PLANOS[plano].nome}, assinatura ${ciclo}`,
+          description: `KoreOS Teo ${PLANOS[plano].nome}${pacote ? ` + ${PACOTE_IA.nome}` : ""}, assinatura ${ciclo}`,
           updatePendingPayments: true,
+          ...(d.novoPagoAte ? { nextDueDate: d.novoPagoAte.toISOString().slice(0, 10) } : {}),
         });
       }
-      await db.query("UPDATE assinaturas SET plano = $2, ciclo = $3, pacote_ia = $4, atualizado_em = now() WHERE usuario_id = $1", [usuarioId, plano, ciclo, pacote]);
-      return { ok: true, plano, ciclo };
+      await db.query(
+        "UPDATE assinaturas SET plano = $2, ciclo = $3, pago_ate = COALESCE($4, pago_ate), plano_pedido = NULL, ciclo_pedido = NULL, atualizado_em = now() WHERE usuario_id = $1",
+        [usuarioId, plano, ciclo, novoPagoAte],
+      );
+      return { ok: true, plano, ciclo, ...cobranca };
     },
 
     /**
@@ -475,13 +568,20 @@ export function criarCobranca(o: OpcoesCobranca) {
      * cobrança. Assinatura ativa: o Asaas passa a cobrar o valor novo a partir da próxima
      * cobrança, sem proporcional (como a troca de plano).
      */
-    async ligarPacote(usuarioId: string, ativo: boolean): Promise<{ ok: true; pacote_ia: boolean } | { ok: false; status: number; code: string; message: string }> {
+    async ligarPacote(
+      usuarioId: string,
+      ativo: boolean,
+    ): Promise<{ ok: true; pacote_ia: boolean; cobrado_centavos: number; fatura_url: string | null } | { ok: false; status: number; code: string; message: string }> {
       const l = await linha(usuarioId);
       if (l.plano === "completo") return { ok: false, status: 400, code: "JA_INCLUIDO", message: "No Completo o Teo já responde no WhatsApp." };
-      if (l.pacote_ia === ativo) return { ok: true, pacote_ia: ativo };
+      if (l.pacote_ia === ativo) return { ok: true, pacote_ia: ativo, cobrado_centavos: 0, fatura_url: null };
+      let cobranca = { cobrado_centavos: 0, fatura_url: null as string | null };
       if (!l.isento) {
         if (!(l.status === "ativa" && temAcesso(l)) || !l.assinatura_id)
           return { ok: false, status: 409, code: "SEM_ASSINATURA", message: "Assine primeiro: o pacote é um adicional da assinatura." };
+        // Na hora, cobrando só o proporcional ao que falta do período (desligar não devolve).
+        const d = diferencaDaTroca(l, l.plano, l.ciclo, ativo);
+        cobranca = await cobrarDiferenca(usuarioId, l, d.cobrar, `${PACOTE_IA.nome}, proporcional ao período`);
         await asaas("POST", `/subscriptions/${l.assinatura_id}`, {
           value: valorDaAssinatura(l.plano, l.ciclo, ativo) / 100,
           description: `KoreOS Teo ${PLANOS[l.plano].nome}${ativo ? ` + ${PACOTE_IA.nome}` : ""}, assinatura ${l.ciclo}`,
@@ -489,7 +589,7 @@ export function criarCobranca(o: OpcoesCobranca) {
         });
       }
       await db.query("UPDATE assinaturas SET pacote_ia = $2, atualizado_em = now() WHERE usuario_id = $1", [usuarioId, ativo]);
-      return { ok: true, pacote_ia: ativo };
+      return { ok: true, pacote_ia: ativo, ...cobranca };
     },
 
     /**
@@ -558,7 +658,7 @@ export function criarCobranca(o: OpcoesCobranca) {
      * evento uma vez. Pagamento confirmado estende o acesso até o próximo vencimento.
      * Devolve o usuário afetado, para o produto ligar ou desligar o assistente.
      */
-    async webhook(evento: { id?: string; event?: string; payment?: any; subscription?: any }): Promise<{ usuario: string; acesso: boolean } | null> {
+    async webhook(evento: { id?: string; event?: string; payment?: any; subscription?: any }): Promise<{ usuario: string; acesso: boolean; planoMudou: boolean } | null> {
       const pagamento = evento.payment;
       const ref = String(pagamento?.externalReference ?? evento.subscription?.externalReference ?? "");
       const assinaturaId = String(pagamento?.subscription ?? evento.subscription?.id ?? "");
@@ -573,25 +673,30 @@ export function criarCobranca(o: OpcoesCobranca) {
         if (!novo.rowCount) return null;
       }
       // Se aplicar falhar, tira a marca: a rota responde erro e o reenvio do Asaas trata de novo.
+      let planoMudou = false;
       try {
         return await (async () => {
       const tipo = String(evento.event ?? "");
       if (tipo === "PAYMENT_CONFIRMED" || tipo === "PAYMENT_RECEIVED") {
         // Paga uma competência: o acesso vai até um mês (um ano, no anual) depois do vencimento dela.
-        const ciclo = (await db.query<{ ciclo: Ciclo }>("SELECT ciclo FROM assinaturas WHERE usuario_id = $1", [usuario])).rows[0]?.ciclo ?? "mensal";
+        const ciclo = (await db.query<{ ciclo: Ciclo }>("SELECT COALESCE(ciclo_pedido, ciclo) AS ciclo FROM assinaturas WHERE usuario_id = $1", [usuario])).rows[0]?.ciclo ?? "mensal";
         const meses = ciclo === "anual" ? 12 : 1;
         const venc = new Date(`${pagamento.dueDate}T12:00:00Z`);
         const ate = new Date(Date.UTC(venc.getUTCFullYear(), venc.getUTCMonth() + meses, venc.getUTCDate(), 12));
         // O "primeiro" sai do mesmo UPDATE (com a linha travada): CONFIRMED e RECEIVED quase juntos
         // não recompensam a indicação duas vezes. Cancelada só barra pagamento de outra assinatura.
-        const r = await db.query<{ primeiro: boolean }>(
-          `WITH antes AS (SELECT primeiro_pagamento_em IS NULL AS p FROM assinaturas WHERE usuario_id = $1 FOR UPDATE)
+        // Com o pagamento, o plano pedido no checkout passa a valer.
+        const r = await db.query<{ primeiro: boolean; mudou: boolean }>(
+          `WITH antes AS (SELECT primeiro_pagamento_em IS NULL AS p, plano AS pl, ciclo AS ci FROM assinaturas WHERE usuario_id = $1 FOR UPDATE)
            UPDATE assinaturas SET status = 'ativa', pago_ate = GREATEST(COALESCE(pago_ate, $2), $2), fatura_url = NULL,
-             primeiro_pagamento_em = COALESCE(primeiro_pagamento_em, now()), atualizado_em = now()
+             primeiro_pagamento_em = COALESCE(primeiro_pagamento_em, now()), atualizado_em = now(),
+             plano = COALESCE(plano_pedido, plano), ciclo = COALESCE(ciclo_pedido, ciclo), plano_pedido = NULL, ciclo_pedido = NULL
            WHERE usuario_id = $1 AND (status <> 'cancelada' OR (assinatura_id IS NOT NULL AND assinatura_id = $3))
-           RETURNING (SELECT p FROM antes) AS primeiro`,
+           RETURNING (SELECT p FROM antes) AS primeiro,
+                     (plano IS DISTINCT FROM (SELECT pl FROM antes) OR ciclo IS DISTINCT FROM (SELECT ci FROM antes)) AS mudou`,
           [usuario, ate, assinaturaId],
         );
+        planoMudou = Boolean(r.rows[0]?.mudou);
         if (r.rows[0]?.primeiro && o.aoPrimeiroPagamento) await o.aoPrimeiroPagamento(usuario).catch(() => undefined);
       } else if (tipo === "PAYMENT_OVERDUE") {
         await db.query("UPDATE assinaturas SET status = 'atrasada', fatura_url = COALESCE($2, fatura_url), atualizado_em = now() WHERE usuario_id = $1", [
@@ -612,7 +717,7 @@ export function criarCobranca(o: OpcoesCobranca) {
       } else {
         return null;
       }
-      return { usuario, acesso: temAcesso(await linha(usuario)) };
+      return { usuario, acesso: temAcesso(await linha(usuario)), planoMudou };
         })();
       } catch (err) {
         if (evento.id) await db.query("DELETE FROM asaas_eventos WHERE id = $1", [evento.id]).catch(() => undefined);

@@ -55,9 +55,15 @@ export function Ficha({ f }: { f: FichaPessoa }) {
         cadencia_dias: ficha.cadencia_dias ? Number(ficha.cadencia_dias) : null,
       }),
     }).catch(() => null);
-    if (r?.ok && autonomia !== (f.autonomia === null ? "" : String(f.autonomia))) await agir({ acao: "autonomia", jid: f.jid, nivel: autonomia });
+    const a = r?.ok && autonomia !== (f.autonomia === null ? "" : String(f.autonomia)) ? await agir({ acao: "autonomia", jid: f.jid, nivel: autonomia }) : null;
     setSalvando(false);
-    setMsg(r?.ok ? { tipo: "ok", texto: "Ficha salva. Vale daqui em diante, nos rascunhos e no seu agente." } : { tipo: "erro", texto: "Não deu certo agora." });
+    setMsg(
+      !r?.ok
+        ? { tipo: "erro", texto: "Não deu certo agora." }
+        : a && !a.ok
+          ? { tipo: "erro", texto: `A ficha foi salva, mas a autonomia não mudou. ${a.mensagem}` }
+          : { tipo: "ok", texto: "Ficha salva. Vale daqui em diante, nos rascunhos e no seu agente." },
+    );
     router.refresh();
   }
 
@@ -70,7 +76,13 @@ export function Ficha({ f }: { f: FichaPessoa }) {
     router.refresh();
   }
 
-  const numero = f.jid.split("@")[0];
+  // Só o jid de número vira link: o @lid não é telefone e o wa.me abriria uma conversa errada.
+  const numero = f.jid.endsWith("@s.whatsapp.net") ? f.jid.split("@")[0] : null;
+  const compromisso = async (campos: Record<string, string | number>) => {
+    const r = await agir(campos);
+    if (!r.ok) setMsg({ tipo: "erro", texto: r.mensagem });
+    router.refresh();
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -79,7 +91,7 @@ export function Ficha({ f }: { f: FichaPessoa }) {
         titulo={f.nome}
         descricao={f.situacao || undefined}
         acoes={
-          f.grupo ? undefined : (
+          f.grupo || !numero ? undefined : (
             <a href={`https://wa.me/${numero}`} target="_blank" rel="noreferrer" className="text-sm font-medium underline">
               Abrir no WhatsApp
             </a>
@@ -251,10 +263,10 @@ export function Ficha({ f }: { f: FichaPessoa }) {
                     <Badge>{k.responsavel === "eu" ? "você" : k.responsavel === "contato" ? "ela" : "os dois"}</Badge>
                   </span>
                   <span className="flex gap-1">
-                    <Button size="sm" variant="ghost" onClick={async () => (await agir({ acao: "feito", id: k.id }), router.refresh())}>
+                    <Button size="sm" variant="ghost" onClick={() => void compromisso({ acao: "feito", id: k.id })}>
                       Feito
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={async () => (await agir({ acao: "ignora", id: k.id }), router.refresh())}>
+                    <Button size="sm" variant="ghost" onClick={() => void compromisso({ acao: "ignora", id: k.id })}>
                       Tirar
                     </Button>
                   </span>

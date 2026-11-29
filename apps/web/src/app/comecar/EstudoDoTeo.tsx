@@ -80,12 +80,13 @@ function Escolher({
         </div>
       ) : (
         <>
-          <label className="flex items-center gap-2 rounded-xl border border-[var(--color-border)] px-3 py-1.5">
+          <label className="flex items-center gap-2 rounded-xl border border-[var(--color-border)] px-3 py-1.5 focus-within:border-[var(--color-primary)] focus-within:ring-2 focus-within:ring-[var(--color-primary)]/40">
             <Search size={14} className="text-[var(--color-text-tertiary)]" aria-hidden />
             <input
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
               placeholder="Procurar pelo nome"
+              aria-label="Procurar conversa pelo nome"
               className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--color-text-tertiary)]"
             />
           </label>
@@ -115,7 +116,7 @@ export function EstudoDoTeo({ inicial, agenteLigado }: { inicial: Estudo; agente
   const [sugestoes, setSugestoes] = useState<Pessoa[]>([]);
   const [estudando, setEstudando] = useState(false);
   const [erro, setErro] = useState("");
-  const [copiado, setCopiado] = useState(false);
+  const [copiado, setCopiado] = useState<"" | "ok" | "falhou">("");
 
   useEffect(() => {
     if (!refazendo) return;
@@ -252,10 +253,16 @@ export function EstudoDoTeo({ inicial, agenteLigado }: { inicial: Estudo; agente
           </a>
           <button
             type="button"
-            onClick={() => void navigator.clipboard.writeText(estudo.prompt).then(() => (setCopiado(true), setTimeout(() => setCopiado(false), 2000)))}
+            onClick={async () => {
+              // Sem permissão (ou fora de https) o navegador recusa: avisa em vez de fingir que copiou.
+              const ok = await navigator.clipboard?.writeText(estudo.prompt).then(() => true, () => false);
+              setCopiado(ok ? "ok" : "falhou");
+              setTimeout(() => setCopiado(""), ok ? 2000 : 4000);
+            }}
             className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
           >
-            {copiado ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />} {copiado ? "Copiado" : "Copiar o pedido"}
+            {copiado === "ok" ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}{" "}
+            {copiado === "ok" ? "Copiado" : copiado === "falhou" ? "Não copiou: use o botão de abrir ou copie à mão" : "Copiar o pedido"}
           </button>
         </div>
       </section>

@@ -88,7 +88,7 @@ export async function avisarOrcamentos(deps: { db: Db; avisar(t: string): Promis
   if (!novos.length) return 0;
   const pauta = await lerPauta(deps.db);
   const livres = [...LETRAS].filter((l) => !pauta.some((p) => p.letra === l));
-  const itens: Item[] = novos.slice(0, livres.length).map((o, i) => ({ letra: livres[i], tipo: "espera", titulo: `${o.nome} (orçamento)`, jid: o.jid }));
+  const itens: Item[] = novos.slice(0, livres.length).map((o, i) => ({ letra: livres[i], tipo: "orcamento", titulo: `${o.nome} (orçamento)`, jid: o.jid }));
   await gravarPauta(deps.db, [...pauta, ...itens]);
   const linhas = novos.slice(0, itens.length).map((o, i) => `*${itens[i].letra}.* ${o.nome} — há ${o.dias} dias: "${o.trecho}"`);
   await deps.avisar(
