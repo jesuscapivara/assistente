@@ -82,6 +82,8 @@ const cfg = z
     TEO_EMAIL_ENTRADA_DOMINIO: z.string().default("mail.koreos.pro"),
     // A RESEND_API_KEY só envia; ler o e-mail recebido pede uma chave com acesso total.
     TEO_RESEND_LEITURA_KEY: z.string().optional(),
+    // Leitura dos assinantes pelo admin do KoreOS (aba Teo), servidor a servidor. Sem ela, a rota some.
+    TEO_ADMIN_TOKEN: z.string().min(32).optional(),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== "")));
 
@@ -917,6 +919,16 @@ app.post("/api/teo/assinatura/cancelar", async (req, reply) => {
       await criarTelegram(cfg.TEO_TELEGRAM_BOT_TOKEN, cfg.TEO_EQUIPE_CHAT_ID).enviarTexto(texto).catch(() => undefined);
   }
   return r;
+});
+
+// Admin do KoreOS (aba Teo): quem assina, servidor a servidor com TEO_ADMIN_TOKEN. Só lê; a
+// chave fica no servidor do admin (Vercel), nunca no navegador.
+app.get("/api/teo/admin/assinantes", async (req, reply) => {
+  const esperado = Buffer.from(cfg.TEO_ADMIN_TOKEN ?? "");
+  const recebido = Buffer.from(String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
+  if (!esperado.length || recebido.length !== esperado.length || !timingSafeEqual(recebido, esperado)) return reply.code(404).send();
+  reply.header("Cache-Control", "no-store");
+  return cobranca.painel();
 });
 
 // Webhook do Asaas (configurado na conta do KoreOS com o token ASAAS_WEBHOOK_TOKEN). Responde

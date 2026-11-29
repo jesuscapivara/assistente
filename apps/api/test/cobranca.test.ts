@@ -106,6 +106,21 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(await c.situacao("u1")).toMatchObject({ acesso: false, isento: false, status: "aguardando" });
   });
 
+  it("painel do admin: cada conta com a situação, e o resumo com pagantes e receita", async () => {
+    const c = cobranca();
+    await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u2', 'Bia', 'bia@x.com', true), ('u3', 'Caio', 'caio@x.com', true)`);
+    await c.assinar({ id: "u1", nome: "Ana", email: "ana@x.com" }, "123.456.789-09");
+    await pagar(c, "evt_p");
+    await c.situacao("u2");
+    await db.query("UPDATE assinaturas SET isento = TRUE WHERE usuario_id = 'u2'");
+    const p = await c.painel();
+    expect(p.resumo).toMatchObject({ contas: 3, pagantes: 1, isentos: 1, aguardando: 1, receita_mensal_centavos: 3900, em_garantia: 1 });
+    const porId = Object.fromEntries(p.contas.map((x) => [x.id, x]));
+    expect(porId.u1).toMatchObject({ situacao: "ativa", acesso: true, assinatura_id: "sub_1", whatsapp: "sem_assistente" });
+    expect(porId.u2).toMatchObject({ situacao: "isento", acesso: true });
+    expect(porId.u3).toMatchObject({ situacao: "sem_assinatura", acesso: false });
+  });
+
   it("com a cobrança desligada (beta) ou isento, sempre tem acesso", async () => {
     expect(await cobranca(false).temAcesso("u1")).toBe(true);
     await cobranca().situacao("u1");

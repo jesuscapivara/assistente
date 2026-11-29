@@ -256,6 +256,77 @@ export function criarCobranca(o: OpcoesCobranca) {
       return { usuario, acesso: temAcesso(await linha(usuario)) };
     },
 
+    /**
+     * Quem usa o Teo, para o admin do KoreOS: cada conta com a situação da assinatura e do
+     * WhatsApp, e o resumo (pagantes e receita do mês). Conta sem linha em `assinaturas` é
+     * quem criou a conta e nunca abriu a tela de assinar.
+     */
+    async painel(agora = new Date()) {
+      const r = await db.query<{
+        id: string;
+        nome: string;
+        email: string;
+        criado_em: Date;
+        isento: boolean | null;
+        status: Situacao["status"] | null;
+        teste_ate: Date | null;
+        pago_ate: Date | null;
+        primeiro_pagamento_em: Date | null;
+        assinatura_id: string | null;
+        cliente_id: string | null;
+        whatsapp: string | null;
+        ultimo_acesso: Date | null;
+      }>(
+        `SELECT u.id, u.name AS nome, u.email, u."createdAt" AS criado_em,
+                a.isento, a.status, a.teste_ate, a.pago_ate, a.primeiro_pagamento_em, a.assinatura_id, a.cliente_id,
+                s.estado AS whatsapp,
+                (SELECT max(se."updatedAt") FROM session se WHERE se."userId" = u.id) AS ultimo_acesso
+           FROM "user" u
+           LEFT JOIN assinaturas a ON a.usuario_id = u.id
+           LEFT JOIN assistentes s ON s.user_id = u.id
+          ORDER BY u."createdAt" DESC`,
+      );
+      const contas = r.rows.map((l) => {
+        const acesso = l.status ? temAcesso({ isento: Boolean(l.isento), teste_ate: l.teste_ate, pago_ate: l.pago_ate }, agora) : !o.ligada;
+        const garantia_ate = l.primeiro_pagamento_em ? new Date(new Date(l.primeiro_pagamento_em).getTime() + o.garantiaDias * 86400_000) : null;
+        return {
+          id: l.id,
+          nome: l.nome,
+          email: l.email,
+          criado_em: l.criado_em,
+          situacao: l.isento ? ("isento" as const) : (l.status ?? ("sem_assinatura" as const)),
+          acesso,
+          pago_ate: l.pago_ate,
+          primeiro_pagamento_em: l.primeiro_pagamento_em,
+          em_garantia: Boolean(garantia_ate && garantia_ate > agora),
+          garantia_ate,
+          assinatura_id: l.assinatura_id,
+          cliente_id: l.cliente_id,
+          whatsapp: l.whatsapp ?? "sem_assistente",
+          ultimo_acesso: l.ultimo_acesso,
+        };
+      });
+      const conta = (f: (c: (typeof contas)[number]) => boolean) => contas.filter(f).length;
+      const pagantes = conta((c) => c.situacao === "ativa" && c.acesso);
+      return {
+        cobranca_ligada: o.ligada,
+        preco_centavos: o.precoCentavos,
+        garantia_dias: o.garantiaDias,
+        resumo: {
+          contas: contas.length,
+          pagantes,
+          isentos: conta((c) => c.situacao === "isento"),
+          aguardando: conta((c) => c.situacao === "aguardando" || c.situacao === "sem_assinatura"),
+          atrasadas: conta((c) => c.situacao === "atrasada"),
+          canceladas: conta((c) => c.situacao === "cancelada"),
+          em_garantia: conta((c) => c.em_garantia && c.situacao === "ativa"),
+          whatsapp_conectado: conta((c) => c.whatsapp === "conectado"),
+          receita_mensal_centavos: pagantes * o.precoCentavos,
+        },
+        contas,
+      };
+    },
+
     /** Quem perdeu o acesso (para o produto parar o assistente). */
     async semAcesso(): Promise<string[]> {
       if (!o.ligada) return [];
