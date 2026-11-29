@@ -12,6 +12,20 @@ import * as repo from "./repo.js";
 export const PROPOSTA =
   "(or[cç]amento|proposta|contrato|investimento|honor[aá]rios|r\\$\\s?\\d|valor (fica|ficou|total|final|seria|é)|segue (o|a) (valor|pdf|arquivo|or[cç]amento|proposta))";
 
+/**
+ * A pessoa pediu preço ou proposta: é o que separa a negociação de verdade de um PDF qualquer
+ * (29/11/2026: um PDF de proposta de outro cliente mandado como exemplo, e um "Sua proposta com o
+ * Claude.pdf", viraram aviso errado só pelo nome do arquivo).
+ */
+export const PEDIDO_DE_PRECO =
+  "(or[cç]amento|proposta|quanto (fica|custa|sai|cobra|seria|é|e)|qual (o|seria o) valor|valor (do|da|para|pra)|pre[cç]o|cota[cç][aã]o|me passa (o|um) valor|investimento)";
+
+/** A mensagem do dono deixa claro, sozinha, que é proposta: a palavra e um valor em reais juntos. */
+export const PROPOSTA_COM_VALOR = "(or[cç]amento|proposta|valor|investimento|honor[aá]rios|total).{0,60}r\\$\\s?\\d|r\\$\\s?\\d.{0,60}(or[cç]amento|proposta|total)";
+
+/** Mais que isto sem resposta já é conversa esfriada (o radar cuida), não orçamento parado. */
+const MAX_DIAS = 21;
+
 const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 export interface OrcamentoParado {
@@ -28,8 +42,9 @@ const curto = (t: string, n = 60) => {
 };
 
 /**
- * A última proposta de cada conversa individual, mandada entre `dias` e 45 dias atrás, sem
- * nenhuma mensagem da pessoa depois. As mais antigas primeiro (são as que mais esfriaram).
+ * A última proposta de cada conversa individual, mandada entre `dias` e 21 dias atrás, sem
+ * nenhuma mensagem da pessoa depois, numa negociação de verdade (ver `PEDIDO_DE_PRECO`). As mais
+ * antigas primeiro. Melhor deixar passar um orçamento do que avisar errado.
  */
 export async function orcamentosSemResposta(db: Db, dias = 3, agora = new Date()): Promise<OrcamentoParado[]> {
   const r = await db.query<{ jid: string; nome: string; quando: Date; texto: string }>(
@@ -37,10 +52,16 @@ export async function orcamentosSemResposta(db: Db, dias = 3, agora = new Date()
        FROM mensagens m JOIN contatos c ON c.jid = m.chat_jid
       WHERE NOT c.excluido AND NOT c.grupo AND NOT c.sistema AND NOT c.canal AND NOT c.promo AND c.importancia <> 'silenciar'
         AND m.de_mim AND m.texto ~* $1
-        AND m.enviada_em BETWEEN $2::timestamptz - interval '45 days' AND $2::timestamptz - make_interval(days => $3::int)
+        AND m.enviada_em BETWEEN $2::timestamptz - make_interval(days => $6::int) AND $2::timestamptz - make_interval(days => $3::int)
         AND NOT EXISTS (SELECT 1 FROM mensagens x WHERE x.chat_jid = c.jid AND NOT x.de_mim AND x.enviada_em > m.enviada_em)
+        -- Negociação de verdade: a pessoa pediu preço antes, ou a mensagem do dono traz a proposta com valor.
+        AND (
+          EXISTS (SELECT 1 FROM mensagens p WHERE p.chat_jid = c.jid AND NOT p.de_mim AND p.texto ~* $4
+                    AND p.enviada_em BETWEEN m.enviada_em - interval '30 days' AND m.enviada_em)
+          OR (m.tipo = 'texto' AND m.texto ~* $5)
+        )
       ORDER BY c.jid, m.enviada_em DESC`,
-    [PROPOSTA, agora, dias],
+    [PROPOSTA, agora, dias, PEDIDO_DE_PRECO, PROPOSTA_COM_VALOR, MAX_DIAS],
   );
   return r.rows
     .map((x) => ({
