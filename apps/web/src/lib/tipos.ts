@@ -17,6 +17,8 @@ export interface ConexaoProvedor {
   conta: string | null;
   escopos: string[];
   desde: string | null;
+  /** Todas as contas ligadas deste provedor, a padrão primeiro (várias contas, 29/11/2026). */
+  contas?: { conta: string | null; escopos: string[]; desde: string; padrao: boolean }[];
 }
 
 export interface Conexoes {

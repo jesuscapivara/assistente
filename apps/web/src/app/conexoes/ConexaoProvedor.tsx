@@ -2,38 +2,44 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Badge, Button, buttonVariants, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
+import { CalendarDays, Contact, FolderClosed, ListTodo, Mail, Plus, Star } from "lucide-react";
+import { Badge, Button, buttonVariants, Card, CardBody } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
+import { LogoMarca } from "@/componentes/marca/Logos";
 import type { ConexaoProvedor as Situacao } from "@/lib/tipos";
 
-/** Nome legível de cada escopo autorizado, por provedor, para a pessoa ver o que liberou. */
-const ROTULOS: Record<"google" | "microsoft", Array<[RegExp, string]>> = {
+type Servico = { nome: string; icone: typeof Mail };
+
+/** O que cada escopo libera, com ícone, para a pessoa ver de relance o que ligou. */
+const SERVICOS: Record<"google" | "microsoft", Array<[RegExp, Servico]>> = {
   google: [
-    [/auth\/gmail/, "Gmail"],
-    [/auth\/calendar/, "Agenda"],
-    [/auth\/drive/, "Drive"],
-    [/auth\/documents/, "Docs"],
-    [/auth\/spreadsheets/, "Planilhas"],
-    [/auth\/presentations/, "Apresentações"],
-    [/auth\/contacts/, "Contatos"],
-    [/auth\/tasks/, "Tarefas"],
+    [/auth\/gmail/, { nome: "Gmail", icone: Mail }],
+    [/auth\/calendar/, { nome: "Agenda", icone: CalendarDays }],
+    [/auth\/drive/, { nome: "Drive", icone: FolderClosed }],
+    [/auth\/contacts/, { nome: "Contatos", icone: Contact }],
+    [/auth\/tasks/, { nome: "Tarefas", icone: ListTodo }],
   ],
   // A Microsoft devolve o escopo curto (Mail.Read) ou com o endereço do Graph na frente.
   microsoft: [
-    [/(^|\/)Mail\./, "Outlook (e-mail)"],
-    [/(^|\/)Calendars\./, "Outlook (agenda)"],
-    [/(^|\/)Contacts\./, "Contatos"],
-    [/(^|\/)Files\./, "OneDrive"],
-    [/(^|\/)Tasks\./, "To Do"],
+    [/(^|\/)Mail\./, { nome: "E-mail do Outlook", icone: Mail }],
+    [/(^|\/)Calendars\./, { nome: "Agenda", icone: CalendarDays }],
+    [/(^|\/)Contacts\./, { nome: "Contatos", icone: Contact }],
+    [/(^|\/)Files\./, { nome: "OneDrive", icone: FolderClosed }],
+    [/(^|\/)Tasks\./, { nome: "To Do", icone: ListTodo }],
   ],
 };
 
-function servicos(provedor: "google" | "microsoft", escopos: string[]): string[] {
-  const nomes = new Set<string>();
-  for (const e of escopos) for (const [re, nome] of ROTULOS[provedor]) if (re.test(e)) nomes.add(nome);
-  return [...nomes];
+function servicos(provedor: "google" | "microsoft", escopos: string[]): Servico[] {
+  const achados = new Map<string, Servico>();
+  for (const e of escopos) for (const [re, s] of SERVICOS[provedor]) if (re.test(e)) achados.set(s.nome, s);
+  return [...achados.values()];
 }
 
+/**
+ * Google ou Microsoft, com várias contas (29/11/2026): cada uma com o e-mail, a padrão marcada
+ * (onde o Teo cria evento e guarda arquivo) e "Adicionar outra conta". A agenda e o e-mail do
+ * Outlook juntam todas.
+ */
 export function ConexaoProvedor(p: {
   provedor: "google" | "microsoft";
   nome: string;
@@ -45,50 +51,112 @@ export function ConexaoProvedor(p: {
   volta?: "conexoes" | "comecar";
 }) {
   const router = useRouter();
-  const [desligando, setDesligando] = useState(false);
+  const [ocupado, setOcupado] = useState("");
   const s = p.situacao;
-  const liberados = servicos(p.provedor, s.escopos);
+  const contas = s.contas?.length ? s.contas : s.ligado ? [{ conta: s.conta, escopos: s.escopos, desde: s.desde ?? "", padrao: true }] : [];
+  const ligar = `/api/teo/conexoes/${p.provedor}/ligar?volta=${p.volta ?? "conexoes"}`;
 
-  async function desligar() {
-    setDesligando(true);
-    await fetch(`/api/teo/conexoes/${p.provedor}/desligar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    setDesligando(false);
+  async function acao(caminho: "desligar" | "padrao", conta: string | null) {
+    setOcupado(`${caminho}:${conta}`);
+    await fetch(`/api/teo/conexoes/${p.provedor}/${caminho}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conta: conta ?? "" }),
+    });
+    setOcupado("");
     router.refresh();
   }
 
   return (
     <Card>
-      <CardHeader>
-        <div>
-          <CardTitle>{p.nome}</CardTitle>
-          <CardSubtitle>{s.ligado ? `Ligado${s.conta ? ` como ${s.conta}` : ""}.` : p.descricao}</CardSubtitle>
-        </div>
-        {s.ligado ? <Badge>Ligado</Badge> : !s.disponivel ? <Badge>Em breve</Badge> : null}
-      </CardHeader>
       <CardBody>
-        <div className="flex flex-col gap-3">
-          {p.aviso ? <Aviso tipo={p.aviso.startsWith("Conexão feita") ? "ok" : "erro"}>{p.aviso}</Aviso> : null}
-          {s.ligado && liberados.length ? (
-            <div className="flex flex-wrap gap-1.5">
-              {liberados.map((n) => (
-                <Badge key={n}>{n}</Badge>
-              ))}
+        <div className="flex flex-col gap-4">
+          <div className="flex items-start gap-3">
+            <LogoMarca marca={p.provedor} tamanho="lg" />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="m-0 text-base font-medium text-[var(--color-text-primary)]">{p.nome}</p>
+                {contas.length ? (
+                  <Badge variant="success">
+                    {contas.length} conta{contas.length > 1 ? "s" : ""}
+                  </Badge>
+                ) : !s.disponivel ? (
+                  <Badge>Em breve</Badge>
+                ) : null}
+              </div>
+              <p className="m-0 text-sm text-[var(--color-text-secondary)]">{p.descricao}</p>
             </div>
+          </div>
+
+          {p.aviso ? <Aviso tipo={p.aviso.startsWith("Conexão feita") ? "ok" : "erro"}>{p.aviso}</Aviso> : null}
+
+          {contas.length ? (
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              {contas.map((c) => {
+                const lista = servicos(p.provedor, c.escopos);
+                const rotulo = c.conta || `Conta ${p.nome}`;
+                return (
+                  <li key={c.conta ?? "unica"} className="rounded-xl border border-[var(--color-border)] px-3 py-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        aria-hidden
+                        className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-sm font-medium uppercase text-[var(--accent-text)]"
+                      >
+                        {rotulo.slice(0, 1)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--color-text-primary)]">{rotulo}</span>
+                      {c.padrao ? (
+                        <Badge variant="info">
+                          <Star size={12} aria-hidden /> Padrão
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {lista.length ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {lista.map((x) => (
+                          <span
+                            key={x.nome}
+                            className="inline-flex items-center gap-1 rounded-full bg-[var(--color-surface-hover)] px-2 py-0.5 text-caption text-[var(--color-text-secondary)]"
+                          >
+                            <x.icone size={12} aria-hidden /> {x.nome}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {!c.padrao && contas.length > 1 ? (
+                        <Button variant="ghost" size="sm" loading={ocupado === `padrao:${c.conta}`} onClick={() => acao("padrao", c.conta)}>
+                          Tornar padrão
+                        </Button>
+                      ) : null}
+                      <Button variant="ghost" size="sm" loading={ocupado === `desligar:${c.conta}`} onClick={() => acao("desligar", c.conta)}>
+                        Desligar
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           ) : null}
+
           {!s.disponivel ? (
-            <p className="text-sm text-[var(--color-text-secondary)]">A conexão com {p.nome} está sendo preparada no servidor.</p>
+            <p className="m-0 text-sm text-[var(--color-text-secondary)]">A conexão com {p.nome} está sendo preparada no servidor.</p>
           ) : !p.habilitado ? (
-            <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>
+            <p className="m-0 text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>
           ) : (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {/* Link comum: a autorização passa pela API e pelo site do provedor. */}
-              <a href={`/api/teo/conexoes/${p.provedor}/ligar?volta=${p.volta ?? "conexoes"}`} className={buttonVariants({ variant: s.ligado ? "secondary" : "primary", size: "sm" })}>
-                {s.ligado ? "Ligar de novo" : `Ligar ${p.nome}`}
+              <a href={ligar} className={buttonVariants({ variant: contas.length ? "secondary" : "primary", size: "sm" })}>
+                {contas.length ? (
+                  <>
+                    <Plus size={15} aria-hidden className="mr-1" /> Adicionar outra conta
+                  </>
+                ) : (
+                  `Ligar ${p.nome}`
+                )}
               </a>
-              {s.ligado ? (
-                <Button variant="ghost" size="sm" loading={desligando} onClick={desligar}>
-                  Desligar
-                </Button>
+              {contas.length > 1 ? (
+                <span className="text-caption text-[var(--color-text-tertiary)]">A agenda junta todas; evento novo e arquivo vão para a padrão.</span>
               ) : null}
             </div>
           )}

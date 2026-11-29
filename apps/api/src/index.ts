@@ -32,6 +32,8 @@ import { salvarArquivoDaConversa } from "./mcp.js";
 import * as repo from "./repo.js";
 import { assuntoDe, coletarDia, diasEsperando, ficouParaTras, montarResumo, resumoEmTexto } from "./resumo.js";
 import { comCaixaEncaminhada, receberEmail, temGmail } from "./caixa_email.js";
+import { googleCombinado, lerContas, type ContaMicrosoft } from "./contas.js";
+import { lerOutlook } from "./outlook_entrada.js";
 import { criarServidor } from "./server.js";
 import { criarTelegram } from "./telegram.js";
 import { ligarContaTelegram } from "./telegram_conta.js";
@@ -56,13 +58,15 @@ const iaBase = criarIa({
   },
 });
 const ia = tetoIa ? comTeto(iaBase, tetoIa) : iaBase;
-const googleBruto = googleLigado(cfg)
-  ? criarGoogle({
-      clientId: cfg.GOOGLE_CLIENT_ID!,
-      clientSecret: cfg.GOOGLE_CLIENT_SECRET!,
-      refreshToken: cfg.GOOGLE_REFRESH_TOKEN!,
-      fuso: cfg.FUSO,
-    })
+// Várias contas do Google (contas.ts): a agenda junta todas; criar e guardar vão pela padrão.
+const contasGoogle = googleLigado(cfg) ? lerContas(cfg.GOOGLE_CONTAS, { refresh: cfg.GOOGLE_REFRESH_TOKEN, escopos: cfg.GOOGLE_ESCOPOS.split(" ").filter(Boolean) }) : [];
+const googleBruto = contasGoogle.length
+  ? googleCombinado(
+      contasGoogle.map((c) => ({
+        conta: c.conta,
+        g: criarGoogle({ clientId: cfg.GOOGLE_CLIENT_ID!, clientSecret: cfg.GOOGLE_CLIENT_SECRET!, refreshToken: c.refresh, fuso: cfg.FUSO }),
+      })),
+    )
   : undefined;
 /**
  * Sem o Gmail entre os escopos (conexões novas do Teo, desde 28/11/2026), o e-mail vem da caixa
@@ -120,16 +124,22 @@ async function avisar(texto: string, refs = ""): Promise<void> {
 const log = (o: object, t: string) => app.log.warn(o, t);
 // O mesmo token MCP, chamado direto (sem o Claude) para as tarefas e contas do resumo.
 const koreosDireto = koreos ? criarKoreosDireto(koreos.url, koreos.token) : undefined;
-const microsoft =
+// Várias contas da Microsoft: a padrão é a das ferramentas e dos arquivos; a agenda e o Outlook leem todas.
+const contasMicrosoft: ContaMicrosoft[] =
   cfg.MICROSOFT_CLIENT_ID && cfg.MICROSOFT_CLIENT_SECRET && cfg.MICROSOFT_REFRESH_TOKEN
-    ? criarMicrosoft({
-        clientId: cfg.MICROSOFT_CLIENT_ID,
-        clientSecret: cfg.MICROSOFT_CLIENT_SECRET,
-        tenant: cfg.MICROSOFT_TENANT_ID,
-        refreshToken: cfg.MICROSOFT_REFRESH_TOKEN,
-        escopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean),
-      })
-    : undefined;
+    ? lerContas(cfg.MICROSOFT_CONTAS, { refresh: cfg.MICROSOFT_REFRESH_TOKEN, escopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean) }).map((c) => ({
+        conta: c.conta,
+        escopos: c.escopos,
+        ms: criarMicrosoft({
+          clientId: cfg.MICROSOFT_CLIENT_ID!,
+          clientSecret: cfg.MICROSOFT_CLIENT_SECRET!,
+          tenant: cfg.MICROSOFT_TENANT_ID,
+          refreshToken: c.refresh,
+          escopos: c.escopos,
+        }),
+      }))
+    : [];
+const microsoft = contasMicrosoft[0]?.ms;
 const base = { db, ia, dono: cfg.DONO_NOME, fuso: cfg.FUSO, avisar, google, microsoft, koreosDireto, log };
 
 /**
@@ -340,6 +350,7 @@ const app = criarServidor({
         envio: { evolution, avisar },
         google,
         microsoft: depsControle.microsoft,
+        microsoftTodas: contasMicrosoft.map((c) => c.ms),
         arquivos: arquivosMcp,
         linkPublico: cfg.TEO_LINK_BASE ? new URL(cfg.TEO_LINK_BASE).origin : undefined,
         // Mesmo texto do resumo da manhã, sem modelo; não grava a pauta das letras.
@@ -466,6 +477,8 @@ const pararAgenda = iniciarAgenda({
     () => importantesEsperando(base),
     async () => (gmail ? emailsEnviadosSemResposta(base) : 0),
     async () => (gmail ? importantesPorEmail(base) : 0),
+    // Outlook lido direto, a cada 2 min, no mesmo caminho do e-mail encaminhado.
+    async () => (contasMicrosoft.length && new Date().getMinutes() % 2 === 0 ? lerOutlook({ db, avisar, log }, contasMicrosoft) : 0),
     () => limparAnexos(db),
     // Depois da reunião: a cada 5 min basta (a janela é de 10 a 40 min depois do fim).
     async () => (new Date().getMinutes() % 5 === 0 ? posReuniao(base) : 0),

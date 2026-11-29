@@ -259,5 +259,5 @@ export function instrucoesMicrosoft(escopos: string[]): string {
     tem("Contacts.") && "os contatos do Outlook",
   ].filter(Boolean);
   if (!partes.length) return "";
-  return `Você também alcança ${partes.join(", ")}, da conta Microsoft dele. Pela Microsoft você não envia e-mail, não apaga e não compartilha: para enviar, use o Gmail (com a mesma trava de endereço).`;
+  return `Você também alcança ${partes.join(", ")}, da conta Microsoft dele. Pela Microsoft você não envia e-mail, não apaga e não compartilha: enviar e-mail é com o conector de e-mail do agente do dono.`;
 }

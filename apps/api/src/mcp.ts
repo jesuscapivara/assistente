@@ -61,6 +61,8 @@ export interface DepsMcp {
   google?: Google;
   /** OneDrive, para salvar e anexar arquivos. */
   microsoft?: Microsoft;
+  /** Todas as contas Microsoft (a padrão primeiro), para os horários livres. */
+  microsoftTodas?: Microsoft[];
   /**
    * Arquivos das conversas: baixar do WhatsApp na hora e assinar links temporários. Sem
    * `linkBase` (o assistente de um dono só), os links caem no /arquivo com o token.
@@ -1116,7 +1118,7 @@ const FERRAMENTAS = [
       if (!deps.google && !deps.microsoft) return "Nenhuma agenda ligada: ligue o Google ou o Microsoft em Conexões.";
       const de = new Date();
       const ate = new Date(de.getTime() + a.dias * 86400_000);
-      const ocupado = await ocupadoNasAgendas(de, ate, deps.google, deps.microsoft);
+      const ocupado = await ocupadoNasAgendas(de, ate, deps.google, deps.microsoftTodas ?? deps.microsoft);
       const dias = faixasLivres(ocupado, { de, dias: a.dias, duracaoMin: a.duracao_min, inicioHora: a.inicio_hora, fimHora: a.fim_hora, fuso: deps.fuso, fimDeSemana: a.fim_de_semana });
       const fmtDia = new Intl.DateTimeFormat("pt-BR", { timeZone: deps.fuso, weekday: "short", day: "2-digit", month: "2-digit" });
       const hora = new Intl.DateTimeFormat("pt-BR", { timeZone: deps.fuso, hour: "2-digit", minute: "2-digit" });

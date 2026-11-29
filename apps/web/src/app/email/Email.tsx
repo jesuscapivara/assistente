@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
+import { useCallback, useEffect, useState } from "react";
+import { BellRing, Brain, Forward, Inbox, Mail, Plus, ShieldCheck } from "lucide-react";
+import { Badge, Button, buttonVariants, Card, CardBody } from "ui";
 import { PageHeader } from "@/componentes/casca";
+import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
+import type { Conexoes } from "@/lib/tipos";
 
 interface Entrada {
   disponivel: boolean;
@@ -13,13 +16,15 @@ interface Entrada {
 }
 
 const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const temEmail = (escopos: string[]) => escopos.some((e) => /(^|\/)Mail\./.test(e));
 
-/** Passo a passo de cada provedor. O texto é de propósito curto e na ordem dos cliques. */
-const PROVEDORES: { id: string; nome: string; quem: string; passos: React.ReactNode[]; atencao?: React.ReactNode }[] = [
+/** Passo a passo de cada provedor, com o logo dele. O texto é curto e na ordem dos cliques. */
+const PROVEDORES: { id: string; nome: string; quem: string; visual: React.ReactNode; passos: React.ReactNode[]; atencao?: React.ReactNode }[] = [
   {
     id: "gmail",
     nome: "Gmail",
     quem: "Conta pessoal @gmail.com",
+    visual: <LogoMarca marca="gmail" />,
     passos: [
       <>
         No computador, abra{" "}
@@ -30,15 +35,16 @@ const PROVEDORES: { id: string; nome: string; quem: string; passos: React.ReactN
       </>,
       <>Clique em “Adicionar um endereço de encaminhamento”, cole o endereço do Teo e clique em Avançar e depois em Prosseguir.</>,
       <>O Google pode pedir para você confirmar no celular que é você. É normal: aprove e volte para a tela.</>,
-      <>O Gmail manda um e-mail de confirmação para o Teo, e o Teo te mostra o link (ou o código) nos seus avisos. Abra o link e clique em Confirmar.</>,
-      <>Marque “Encaminhar uma cópia dos e-mails recebidos para”, escolha o endereço do Teo e “manter cópia do Gmail na Caixa de entrada”. Clique em Salvar alterações.</>,
+      <>O Gmail manda um e-mail de confirmação para o Teo, e o Teo te mostra o link nos seus avisos. Abra o link e clique em Confirmar.</>,
+      <>Marque “Encaminhar uma cópia dos e-mails recebidos para”, escolha o endereço do Teo e “manter cópia do Gmail na Caixa de entrada”. Salve.</>,
     ],
-    atencao: <>Quer mandar só alguns e-mails? Em vez do passo 5, crie um filtro (por remetente, assunto ou marcador) e escolha “Encaminhar para” o endereço do Teo.</>,
+    atencao: <>Quer mandar só alguns e-mails? Em vez do último passo, crie um filtro (por remetente, assunto ou marcador) e escolha “Encaminhar para” o endereço do Teo.</>,
   },
   {
     id: "workspace",
     nome: "Google Workspace",
     quem: "E-mail da empresa no Google (ex.: voce@suaempresa.com.br)",
+    visual: <LogoMarca marca="google" />,
     passos: [
       <>O caminho é o mesmo do Gmail: Configurações → Encaminhamento e POP/IMAP → Adicionar um endereço de encaminhamento.</>,
       <>Confirme pelo link que aparece nos avisos do Teo e ligue o encaminhamento mantendo a cópia na caixa.</>,
@@ -54,37 +60,51 @@ const PROVEDORES: { id: string; nome: string; quem: string; passos: React.ReactN
     id: "outlook",
     nome: "Outlook, Hotmail e Live",
     quem: "Conta pessoal da Microsoft",
+    visual: <LogoMarca marca="microsoft" />,
     passos: [
       <>
-        Abra o{" "}
+        O jeito mais fácil: ligue a conta em{" "}
+        <Link className="underline" href="/conexoes#apps">
+          Conectar → Microsoft
+        </Link>
+        . O Teo lê sozinho, sem encaminhar nada.
+      </>,
+      <>
+        Se preferir encaminhar: abra o{" "}
         <a className="underline" href="https://outlook.live.com/mail/0/options/mail/forwarding" target="_blank" rel="noreferrer">
           Outlook na web → Configurações → E-mail → Encaminhamento
         </a>
-        .
+        , ligue, cole o endereço do Teo e marque “Manter uma cópia”.
       </>,
-      <>Ligue “Habilitar encaminhamento”, cole o endereço do Teo e marque “Manter uma cópia das mensagens encaminhadas”. Salve.</>,
     ],
-    atencao: <>Se você já ligou a Microsoft em Conectar, o Teo já enxerga o seu Outlook e não precisa disso.</>,
   },
   {
     id: "m365",
     nome: "Microsoft 365",
     quem: "E-mail da empresa no Outlook (Exchange)",
+    visual: <LogoMarca marca="microsoft" />,
     passos: [
+      <>
+        Tente primeiro ligar em{" "}
+        <Link className="underline" href="/conexoes#apps">
+          Conectar → Microsoft
+        </Link>
+        . Se a empresa pedir aprovação do administrador, use o encaminhamento abaixo.
+      </>,
       <>No Outlook na web da empresa: Configurações → E-mail → Encaminhamento, cole o endereço do Teo e mantenha a cópia. Salve.</>,
-      <>Mande um e-mail de teste para você mesmo e veja se ele aparece aqui em “Caixas que já encaminham”.</>,
     ],
     atencao: (
       <>
         Muitas empresas bloqueiam encaminhamento para fora (o teste volta com o erro 5.7.520). Quem administra precisa liberar em Microsoft Defender →
-        Políticas antispam → Política de saída → “Regras de encaminhamento automático”. Outro caminho é ligar a Microsoft em Conectar.
+        Políticas antispam → Política de saída → “Regras de encaminhamento automático”.
       </>
     ),
   },
   {
     id: "outros",
     nome: "Outros provedores",
-    quem: "Zoho, Locaweb, HostGator, UOL, iCloud, webmail do site",
+    quem: "Hostinger, Locaweb, HostGator, Zoho, UOL, iCloud, webmail do site",
+    visual: <LadrilhoIcone icone={Mail} tom="neutro" />,
     passos: [
       <>No webmail, procure em Configurações por “Encaminhamento”, “Redirecionamento” ou “Encaminhadores” (no cPanel fica em E-mail → Encaminhadores).</>,
       <>Cole o endereço do Teo e, se houver a opção, mantenha uma cópia na sua caixa.</>,
@@ -92,125 +112,173 @@ const PROVEDORES: { id: string; nome: string; quem: string; passos: React.ReactN
   },
 ];
 
+/** O que o Teo faz com o e-mail, em figuras. */
+const FAZ = [
+  { icone: BellRing, tom: "alerta" as const, titulo: "Avisa na hora", texto: "Quando escreve alguém importante ou chega a resposta que você esperava." },
+  { icone: Brain, tom: "acento" as const, titulo: "Junta na memória", texto: "O e-mail entra na mesma memória do WhatsApp, para o seu agente saber o contexto." },
+  { icone: ShieldCheck, tom: "ok" as const, titulo: "Não mexe na caixa", texto: "Não envia, não apaga, não marca como lido. Responder é com o seu agente." },
+];
+
 export function Email() {
   const [e, setE] = useState<Entrada | null>(null);
+  const [c, setC] = useState<Conexoes | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [aberto, setAberto] = useState<string>("gmail");
 
-  useEffect(() => {
+  const carregar = useCallback(() => {
     fetch("/api/teo/email-entrada", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then(setE)
       .catch(() => setE({ disponivel: false, endereco: null }));
+    fetch("/api/teo/conexoes", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setC)
+      .catch(() => null);
   }, []);
 
-  const recebendo = Boolean(e?.recebidos7dias);
+  // Atualiza sozinha: a caixa nova aparece quando o primeiro e-mail encaminhado chega.
+  useEffect(() => {
+    carregar();
+    const t = setInterval(() => document.visibilityState === "visible" && carregar(), 8000);
+    window.addEventListener("focus", carregar);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", carregar);
+    };
+  }, [carregar]);
+
+  const diretas = (c?.microsoft.contas ?? []).filter((x) => temEmail(x.escopos)).map((x) => (x.conta ?? "").toLowerCase());
+  const encaminhadas = (e?.caixas ?? []).filter((x) => !diretas.includes(x.endereco.toLowerCase()));
 
   return (
     <>
       <PageHeader
-        sobretitulo="Ajustes"
+        sobretitulo="Conectar"
         titulo="E-mail"
-        descricao="Encaminhe uma cópia das suas caixas para o Teo e ele avisa quando chega o que importa. Ler, procurar e responder continua com o seu agente."
+        descricao="O Teo acompanha as suas caixas e avisa quando chega o que importa. Ler, procurar e responder continua com o seu agente."
       />
+
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {FAZ.map((f) => (
+          <div key={f.titulo} className="flex items-start gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-sm)]">
+            <LadrilhoIcone icone={f.icone} tom={f.tom} />
+            <div className="min-w-0">
+              <p className="m-0 text-sm font-medium text-[var(--color-text-primary)]">{f.titulo}</p>
+              <p className="m-0 text-caption text-[var(--color-text-secondary)]">{f.texto}</p>
+            </div>
+          </div>
+        ))}
+      </div>
 
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 [&>*]:min-w-0">
         <Card>
-          <CardHeader>
-            <CardTitle>O que o Teo faz com o e-mail</CardTitle>
-          </CardHeader>
           <CardBody>
-            <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--color-text-secondary)]">
-              <li>Avisa na hora quando escreve alguém que você marcou como importante em Pessoas.</li>
-              <li>Avisa quando chega a resposta de um e-mail que você pediu para vigiar.</li>
-              <li>Junta tudo na mesma memória do WhatsApp, para o seu agente saber o contexto.</li>
-            </ul>
+            <div className="flex flex-col gap-4">
+              <div className="flex items-start gap-3">
+                <LogoMarca marca="microsoft" tamanho="lg" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="m-0 text-base font-medium text-[var(--color-text-primary)]">Lido direto</p>
+                    {diretas.length ? <Badge variant="success">{diretas.length} ligada{diretas.length > 1 ? "s" : ""}</Badge> : null}
+                  </div>
+                  <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+                    Outlook, Hotmail e Microsoft 365: ligue a conta e o Teo lê a caixa de entrada sozinho, a cada 2 minutos. Nada para configurar.
+                  </p>
+                </div>
+              </div>
+              {diretas.length ? (
+                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  {diretas.map((d) => {
+                    const info = e?.caixas?.find((x) => x.endereco.toLowerCase() === d);
+                    return <CaixaLinha key={d} endereco={d || "Conta Microsoft"} detalhe={info ? `${info.recebidos} e-mail${info.recebidos === 1 ? "" : "s"} · último ${quando(info.ultimo)}` : "Lendo a caixa de entrada"} />;
+                  })}
+                </ul>
+              ) : null}
+              <Link href="/conexoes#apps" className={buttonVariants({ variant: diretas.length ? "secondary" : "primary", size: "sm" })}>
+                <Plus size={15} aria-hidden className="mr-1" /> {diretas.length ? "Ligar outra conta Microsoft" : "Ligar a Microsoft"}
+              </Link>
+            </div>
           </CardBody>
         </Card>
+
         <Card>
-          <CardHeader>
-            <CardTitle>O que fica com o seu agente</CardTitle>
-          </CardHeader>
           <CardBody>
-            <p className="text-sm text-[var(--color-text-secondary)]">
-              Ler a caixa inteira, procurar, rascunhar e responder e-mail é com o conector do Gmail ou do Outlook do seu Claude ou ChatGPT. O Teo não
-              envia e-mail pela sua conta e não mexe na sua caixa: ele só recebe a cópia que você escolher encaminhar.
-            </p>
+            <div className="flex flex-col gap-4">
+              <div className="flex items-start gap-3">
+                <LadrilhoIcone icone={Forward} tom="info" tamanho="lg" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="m-0 text-base font-medium text-[var(--color-text-primary)]">Por encaminhamento</p>
+                    {encaminhadas.length ? <Badge variant="success">{encaminhadas.length} caixa{encaminhadas.length > 1 ? "s" : ""}</Badge> : null}
+                  </div>
+                  <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+                    Gmail, e-mail da empresa, Hostinger e qualquer outro: encaminhe uma cópia para o seu endereço no Teo. Quantas caixas quiser.
+                  </p>
+                </div>
+              </div>
+              {e === null ? (
+                <p className="m-0 text-sm text-[var(--color-text-secondary)]">Carregando…</p>
+              ) : !e.disponivel || !e.endereco ? (
+                <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+                  O e-mail ainda não está disponível na sua conta.{" "}
+                  <Link className="underline" href="/conexoes">
+                    Conecte o WhatsApp primeiro.
+                  </Link>
+                </p>
+              ) : (
+                <>
+                  <div className="rounded-xl bg-[var(--color-surface-hover)] p-3">
+                    <p className="m-0 mb-1 text-caption text-[var(--color-text-tertiary)]">Seu endereço no Teo</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <code className="min-w-0 flex-1 break-all text-sm text-[var(--color-text-primary)]">{e.endereco}</code>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(e.endereco!).catch(() => undefined);
+                          setCopiado(true);
+                          setTimeout(() => setCopiado(false), 2000);
+                        }}
+                      >
+                        {copiado ? "Copiado" : "Copiar"}
+                      </Button>
+                    </div>
+                    <p className="m-0 mt-1 text-caption text-[var(--color-text-tertiary)]">Use só para o encaminhamento: quem tiver ele consegue mandar e-mail ao seu Teo.</p>
+                  </div>
+                  {encaminhadas.length ? (
+                    <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                      {encaminhadas.map((x) => (
+                        <CaixaLinha key={x.endereco} endereco={x.endereco} detalhe={`${x.recebidos} e-mail${x.recebidos === 1 ? "" : "s"} · último ${quando(x.ultimo)}`} />
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="m-0 flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+                      <Inbox size={16} aria-hidden /> Nenhuma caixa ainda. Depois de configurar, mande um e-mail de teste: em um minuto ela aparece aqui.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
           </CardBody>
         </Card>
       </div>
 
-      <Card className="mt-3">
-        <CardHeader>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle>Seu endereço no Teo</CardTitle>
-              {e === null ? null : recebendo ? <Badge variant="success">Recebendo</Badge> : <Badge>Nenhum e-mail ainda</Badge>}
-            </div>
-            <CardSubtitle>Encaminhe para cá quantas caixas quiser: pessoal, da empresa, de outro provedor. O Teo reconhece cada uma sozinho.</CardSubtitle>
-          </div>
-        </CardHeader>
-        <CardBody>
-          {e === null ? (
-            <p className="text-sm text-[var(--color-text-secondary)]">Carregando…</p>
-          ) : !e.disponivel || !e.endereco ? (
-            <p className="text-sm text-[var(--color-text-secondary)]">
-              O e-mail ainda não está disponível na sua conta. <Link className="underline" href="/comecar">Conecte o WhatsApp primeiro.</Link>
-            </p>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <code className="min-w-0 break-all rounded-lg bg-[var(--color-surface-hover)] px-3 py-2 text-sm">{e.endereco}</code>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(e.endereco!).catch(() => undefined);
-                    setCopiado(true);
-                    setTimeout(() => setCopiado(false), 2000);
-                  }}
-                >
-                  {copiado ? "Copiado" : "Copiar"}
-                </Button>
-              </div>
-              <p className="mt-2 text-caption text-[var(--color-text-secondary)]">
-                Guarde esse endereço só para o encaminhamento. Quem tiver ele consegue mandar e-mail para o seu Teo.
-              </p>
-              <h3 className="mt-4 text-sm font-medium text-[var(--color-text-primary)]">Caixas que já encaminham</h3>
-              {e.caixas?.length ? (
-                <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
-                  {e.caixas.map((c) => (
-                    <li key={c.endereco} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                      <span className="min-w-0 break-all text-[var(--color-text-primary)]">{c.endereco}</span>
-                      <span className="text-caption text-[var(--color-text-secondary)]">
-                        {c.recebidos} e-mail{c.recebidos === 1 ? "" : "s"} · último {quando(c.ultimo)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                  Nenhuma ainda. Depois de configurar, mande um e-mail de teste para a sua caixa: em um minuto ela aparece aqui.
-                </p>
-              )}
-            </>
-          )}
-        </CardBody>
-      </Card>
-
-      <h2 className="mt-6 mb-2 text-base font-medium text-[var(--color-text-primary)]">Como encaminhar</h2>
-      <div className="flex flex-col gap-2">
+      <h2 className="mt-6 mb-2 text-base font-medium text-[var(--color-text-primary)]">Como ligar cada caixa</h2>
+      <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
         {PROVEDORES.map((p) => (
           <details
             key={p.id}
             open={aberto === p.id}
             onToggle={(ev) => (ev.currentTarget.open ? setAberto(p.id) : aberto === p.id && setAberto(""))}
-            className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]"
+            className="self-start rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]"
           >
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
-              <span>
-                <span className="block text-sm font-medium text-[var(--color-text-primary)]">{p.nome}</span>
-                <span className="block text-caption text-[var(--color-text-secondary)]">{p.quem}</span>
+              <span className="flex min-w-0 items-center gap-3">
+                {p.visual}
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-[var(--color-text-primary)]">{p.nome}</span>
+                  <span className="block text-caption text-[var(--color-text-secondary)]">{p.quem}</span>
+                </span>
               </span>
               <span aria-hidden className="text-[var(--color-text-secondary)]">
                 {aberto === p.id ? "−" : "+"}
@@ -229,9 +297,23 @@ export function Email() {
       </div>
 
       <p className="mt-6 text-caption text-[var(--color-text-secondary)]">
-        Os e-mails encaminhados ficam guardados por até um ano, num espaço só seu, e ninguém da equipe lê. Para parar, desligue o encaminhamento na sua
-        caixa; o que já chegou sai junto quando você exclui a conta.
+        Os e-mails ficam guardados por até um ano, num espaço só seu, e ninguém da equipe lê. Para parar, desligue a conta em Conectar ou o
+        encaminhamento na sua caixa; o que já chegou sai junto quando você exclui a conta.
       </p>
     </>
+  );
+}
+
+function CaixaLinha({ endereco, detalhe }: { endereco: string; detalhe: string }) {
+  return (
+    <li className="flex items-center gap-3 rounded-xl border border-[var(--state-ok)] bg-[var(--state-ok-soft)] px-3 py-2">
+      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--color-surface)] text-sm font-medium uppercase text-[var(--state-ok-text)]">
+        {endereco.slice(0, 1)}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-sm text-[var(--color-text-primary)]">{endereco}</span>
+        <span className="block text-caption text-[var(--color-text-secondary)]">{detalhe}</span>
+      </span>
+    </li>
   );
 }

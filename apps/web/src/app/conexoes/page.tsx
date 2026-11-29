@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Bell, CalendarDays, Mail, Sparkles } from "lucide-react";
 import { Badge } from "ui";
 import { buttonVariants } from "ui/lib/button-variants";
 import { AtualizarSozinho } from "@/componentes/AtualizarSozinho";
+import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 import { Casca, PageHeader } from "@/componentes/casca";
 import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Agentes, Conexoes } from "@/lib/tipos";
@@ -52,12 +54,18 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
   const pronto = conexoes.whatsapp.estado === "conectado" || conexoes.whatsapp.estado === "pareando";
 
   const caixas = email?.caixas?.length ?? 0;
+  const contasMs = conexoes.microsoft.contas?.filter((c) => c.escopos.some((e) => /(^|\/)Mail\./.test(e))).length ?? 0;
   const resumo = [
-    { id: "whatsapp", nome: "WhatsApp", ligado: conexoes.whatsapp.estado === "conectado", essencial: true },
-    { id: "agente", nome: "Agente de IA", ligado: Boolean(agentes?.conexoes.length), essencial: true },
-    { id: "avisos", nome: "Avisos no celular", ligado: Boolean(avisos && (avisos.telegram.ligado || avisos.push.aparelhos > 0 || avisos.whatsapp.ligado)) },
-    { id: "apps", nome: "Agenda e arquivos", ligado: conexoes.google.ligado || conexoes.microsoft.ligado },
-    { id: "email", nome: "E-mail", ligado: caixas > 0 },
+    { id: "whatsapp", nome: "WhatsApp", ligado: conexoes.whatsapp.estado === "conectado", essencial: true, visual: <LogoMarca marca="whatsapp" /> },
+    { id: "agente", nome: "Agente de IA", ligado: Boolean(agentes?.conexoes.length), essencial: true, visual: <LadrilhoIcone icone={Sparkles} tom="acento" /> },
+    {
+      id: "avisos",
+      nome: "Avisos no celular",
+      ligado: Boolean(avisos && (avisos.telegram.ligado || avisos.push.aparelhos > 0 || avisos.whatsapp.ligado)),
+      visual: <LadrilhoIcone icone={Bell} tom="alerta" />,
+    },
+    { id: "apps", nome: "Agenda e arquivos", ligado: conexoes.google.ligado || conexoes.microsoft.ligado, visual: <LadrilhoIcone icone={CalendarDays} tom="info" /> },
+    { id: "email", nome: "E-mail", ligado: caixas > 0 || contasMs > 0, visual: <LadrilhoIcone icone={Mail} tom="ok" /> },
   ];
   const faltam = resumo.filter((r) => !r.ligado).length;
 
@@ -75,8 +83,9 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
             <a
               key={r.id}
               href={`#${r.id}`}
-              className="flex flex-col gap-1.5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 hover:border-[var(--color-primary)]"
+              className="flex flex-col gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--color-primary)]"
             >
+              {r.visual}
               <span className="text-sm font-medium text-[var(--color-text-primary)]">{r.nome}</span>
               {r.ligado ? (
                 <Badge variant="success">Ligado</Badge>
@@ -95,20 +104,20 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
         </p>
 
         <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3 lg:grid-cols-2 [&>*]:min-w-0">
-          <Secao id="whatsapp" titulo="WhatsApp" para="É de onde o Teo lê as suas conversas. Sem ele, o resto não funciona.">
+          <Secao id="whatsapp" visual={<LogoMarca marca="whatsapp" tamanho="sm" />} titulo="WhatsApp" para="É de onde o Teo lê as suas conversas. Sem ele, o resto não funciona.">
             <ConexaoWhatsApp inicial={conexoes.whatsapp} />
           </Secao>
 
-          <Secao id="agente" titulo="Seu agente de IA" para="É onde você conversa com o Teo: pergunta o que precisa de você, pede resumos e rascunhos.">
+          <Secao id="agente" visual={<LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" />} titulo="Seu agente de IA" para="É onde você conversa com o Teo: pergunta o que precisa de você, pede resumos e rascunhos.">
             <ConexaoAgentes inicial={agentes ?? { endereco: "", conexoes: [] }} habilitado={pronto} />
             <ReceitasAgente />
           </Secao>
 
-          <Secao id="avisos" titulo="Avisos no celular" para="Por onde o Teo te chama na hora certa. O WhatsApp não notifica mensagem sua para você mesmo.">
+          <Secao id="avisos" visual={<LadrilhoIcone icone={Bell} tom="alerta" tamanho="sm" />} titulo="Avisos no celular" para="Por onde o Teo te chama na hora certa. O WhatsApp não notifica mensagem sua para você mesmo.">
             <ConexaoAvisos habilitado={pronto} />
           </Secao>
 
-          <Secao id="apps" titulo="Agenda, contatos e arquivos" para="Para o Teo saber das suas reuniões, achar horários livres e guardar arquivos.">
+          <Secao id="apps" visual={<LadrilhoIcone icone={CalendarDays} tom="info" tamanho="sm" />} titulo="Agenda, contatos e arquivos" para="Para o Teo saber das suas reuniões, achar horários livres e guardar arquivos.">
             <ConexaoProvedor
               provedor="google"
               nome="Google"
@@ -128,13 +137,25 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
             <ConexaoKoreos ligado={conexoes.koreos.ligado} habilitado={pronto} />
           </Secao>
 
-          <Secao id="email" titulo="E-mail" para="Encaminhe uma cópia das suas caixas e o Teo avisa quando chega o que importa.">
+          <Secao
+            id="email"
+            visual={<LadrilhoIcone icone={Mail} tom="ok" tamanho="sm" />}
+            titulo="E-mail"
+            para="O Outlook ligado acima o Teo lê sozinho. Gmail, e-mail da empresa e de outros provedores chegam por encaminhamento."
+          >
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
-              <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-                {caixas
-                  ? `${caixas} caixa${caixas > 1 ? "s" : ""} encaminhando para o Teo.`
-                  : "Nenhuma caixa encaminhando ainda. Leva 2 minutos no Gmail, no Outlook ou no e-mail da empresa."}
-              </p>
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex -space-x-2">
+                  <LogoMarca marca="gmail" tamanho="sm" className="ring-2 ring-[var(--color-surface)]" />
+                  <LogoMarca marca="microsoft" tamanho="sm" className="ring-2 ring-[var(--color-surface)]" />
+                  <LadrilhoIcone icone={Mail} tom="neutro" tamanho="sm" className="ring-2 ring-[var(--color-surface)]" />
+                </span>
+                <span className="text-sm text-[var(--color-text-secondary)]">
+                  {caixas || contasMs
+                    ? [contasMs && `${contasMs} Outlook lido${contasMs > 1 ? "s" : ""} direto`, caixas && `${caixas} caixa${caixas > 1 ? "s" : ""} por encaminhamento`].filter(Boolean).join(" · ")
+                    : "Nenhuma caixa ainda. Leva 2 minutos."}
+                </span>
+              </span>
               <Link href="/email" className={buttonVariants({ variant: caixas ? "secondary" : "primary", size: "sm" })}>
                 {caixas ? "Ver as caixas" : "Encaminhar o e-mail"}
               </Link>
@@ -146,12 +167,15 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
   );
 }
 
-function Secao({ id, titulo, para, children }: { id: string; titulo: string; para: string; children: React.ReactNode }) {
+function Secao({ id, visual, titulo, para, children }: { id: string; visual: React.ReactNode; titulo: string; para: string; children: React.ReactNode }) {
   return (
     <section id={id} className="flex scroll-mt-20 flex-col gap-3">
-      <div className="mt-4">
-        <h2 className="text-base font-medium text-[var(--color-text-primary)]">{titulo}</h2>
-        <p className="text-sm text-[var(--color-text-secondary)]">{para}</p>
+      <div className="mt-4 flex items-start gap-3">
+        {visual}
+        <div className="min-w-0">
+          <h2 className="text-base font-medium text-[var(--color-text-primary)]">{titulo}</h2>
+          <p className="text-sm text-[var(--color-text-secondary)]">{para}</p>
+        </div>
       </div>
       {children}
     </section>

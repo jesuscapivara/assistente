@@ -103,11 +103,14 @@ export function faixasLivres(
   return saida;
 }
 
-/** O ocupado do Google e do Microsoft juntos (cada um que estiver ligado). */
-export async function ocupadoNasAgendas(de: Date, ate: Date, g?: Google, ms?: Microsoft): Promise<Intervalo[]> {
+/**
+ * O ocupado de todas as agendas: o Google (que já junta as contas, `contas.ts`) e cada conta
+ * Microsoft. Aceita uma conta só, como antes.
+ */
+export async function ocupadoNasAgendas(de: Date, ate: Date, g?: Google, contasMs?: Microsoft | Microsoft[]): Promise<Intervalo[]> {
   const lista: Intervalo[] = [];
   if (g) for (const x of await g.ocupado(de, ate).catch(() => [])) lista.push({ inicio: new Date(x.inicio), fim: new Date(x.fim) });
-  if (ms) {
+  for (const ms of Array.isArray(contasMs) ? contasMs : contasMs ? [contasMs] : []) {
     const q = new URLSearchParams({ startDateTime: de.toISOString(), endDateTime: ate.toISOString(), $select: "start,end,showAs,isAllDay", $top: "200" });
     const r = await ms
       .api<{ value?: { start: { dateTime: string }; end: { dateTime: string }; showAs?: string; isAllDay?: boolean }[] }>(`/me/calendarView?${q}`, {

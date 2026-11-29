@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
+import { BellRing } from "lucide-react";
 import { Aviso } from "@/componentes/TelaDeAcesso";
+import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 
 interface Situacao {
   telegram: { disponivel: boolean; ligado: boolean; bot?: string | null };
@@ -135,6 +137,7 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
             {msg ? <Aviso tipo={msg.tipo}>{msg.texto}</Aviso> : null}
 
             <Linha
+              visual={<LogoMarca marca="telegram" />}
               titulo="Telegram (recomendado)"
               descricao="Notificação na hora, e você responde e pede por lá também."
               disponivel={s.telegram.disponivel}
@@ -152,6 +155,7 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
             </Linha>
 
             <Linha
+              visual={<LadrilhoIcone icone={BellRing} tom="alerta" />}
               titulo="Notificação neste aparelho"
               descricao={
                 s.push.aparelhos
@@ -179,6 +183,7 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
             ) : null}
 
             <Linha
+              visual={<LogoMarca marca="whatsapp" />}
               titulo="WhatsApp do KoreOS"
               descricao="Os avisos chegam de um número da plataforma, que toca como qualquer conversa."
               disponivel={s.whatsapp.disponivel}
@@ -200,7 +205,7 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
                 <a className="underline" href={whats.link} target="_blank" rel="noreferrer">
                   Abrir no WhatsApp
                 </a>
-                . Depois recarregue esta página.
+                . Esta tela muda sozinha quando chegar.
               </div>
             ) : null}
 
@@ -218,14 +223,19 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
   );
 }
 
-function Linha(p: { titulo: string; descricao: string; disponivel: boolean; ligado: boolean; children: React.ReactNode }) {
+function Linha(p: { visual: React.ReactNode; titulo: string; descricao: string; disponivel: boolean; ligado: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] px-3 py-2">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-[var(--color-text-primary)]">
-          {p.titulo} {p.ligado ? <span className="text-[var(--color-text-secondary)]">· ligado</span> : null}
-        </p>
-        <p className="text-caption text-[var(--color-text-secondary)]">{p.disponivel ? p.descricao : "Em breve."}</p>
+    <div
+      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3 py-2.5 ${p.ligado ? "border-[var(--state-ok)] bg-[var(--state-ok-soft)]" : "border-[var(--color-border)]"}`}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        {p.visual}
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-[var(--color-text-primary)]">
+            {p.titulo} {p.ligado ? <span className="text-[var(--state-ok-text)]">· ligado</span> : null}
+          </p>
+          <p className="text-caption text-[var(--color-text-secondary)]">{p.disponivel ? p.descricao : "Em breve."}</p>
+        </div>
       </div>
       {p.disponivel ? p.children : null}
     </div>

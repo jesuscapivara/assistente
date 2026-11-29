@@ -19,6 +19,8 @@ export interface Evento {
   descricao: string;
   convidados: { email: string; nome: string }[];
   meetLink?: string | null;
+  /** Com mais de uma conta do Google: de qual agenda veio (`contas.ts`). */
+  conta?: string;
 }
 
 export interface Email {

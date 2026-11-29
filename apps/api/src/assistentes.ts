@@ -209,6 +209,7 @@ export interface Conexao {
   refresh: string;
   conta: string | null;
   escopos: string[];
+  padrao?: boolean;
 }
 
 /** Os apps OAuth da plataforma, que junto com o refresh token da pessoa ligam o serviço. */
@@ -218,7 +219,11 @@ export interface AppsOAuth {
 }
 
 export async function conexoesDe(db: Db, assistenteId: string): Promise<Conexao[]> {
-  const r = await db.query<Conexao>("SELECT provedor, refresh, conta, escopos FROM conexoes WHERE assistente_id = $1", [assistenteId]);
+  // A padrão primeiro: é ela que vai nas variáveis de uma conta só (GOOGLE_REFRESH_TOKEN...).
+  const r = await db.query<Conexao>(
+    "SELECT provedor, refresh, conta, escopos, padrao FROM conexoes WHERE assistente_id = $1 ORDER BY padrao DESC, conectado_em",
+    [assistenteId],
+  );
   return r.rows;
 }
 
@@ -290,6 +295,11 @@ export function ambienteDoAssistente(
 ): Record<string, string> {
   const google = conexoes.find((c) => c.provedor === "google");
   const microsoft = conexoes.find((c) => c.provedor === "microsoft");
+  // Todas as contas de cada provedor, a padrão primeiro (várias contas, 29/11/2026).
+  const contas = (provedor: string) =>
+    JSON.stringify(
+      conexoes.filter((c) => c.provedor === provedor).map((c) => ({ conta: c.conta ?? "", refresh: o.cofre.decifrar(c.refresh), escopos: c.escopos })),
+    );
   const env: Record<string, string> = {};
   for (const k of HERDADAS) if (base[k]) env[k] = base[k]!;
   const webhook = o.cofre.decifrar(a.webhook_token);
@@ -327,6 +337,7 @@ export function ambienteDoAssistente(
           GOOGLE_CLIENT_SECRET: o.apps.google.clientSecret,
           GOOGLE_REFRESH_TOKEN: o.cofre.decifrar(google.refresh),
           GOOGLE_ESCOPOS: google.escopos.join(" "),
+          GOOGLE_CONTAS: contas("google"),
         }
       : {}),
     ...(o.apps?.microsoft && microsoft
@@ -336,6 +347,7 @@ export function ambienteDoAssistente(
           MICROSOFT_TENANT_ID: o.apps.microsoft.tenant,
           MICROSOFT_REFRESH_TOKEN: o.cofre.decifrar(microsoft.refresh),
           MICROSOFT_ESCOPOS: microsoft.escopos.join(" "),
+          MICROSOFT_CONTAS: contas("microsoft"),
         }
       : {}),
   };

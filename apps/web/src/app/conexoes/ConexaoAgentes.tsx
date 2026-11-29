@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input, cn } from "ui";
+import { Sparkles, Terminal } from "lucide-react";
 import { Aviso } from "@/componentes/TelaDeAcesso";
+import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 import type { Agentes } from "@/lib/tipos";
 import { PERMISSOES, rotuloDaPermissao, type Permissao } from "@/lib/permissoes";
 
@@ -28,11 +30,11 @@ function Copiar({ texto, rotulo = "Copiar" }: { texto: string; rotulo?: string }
 
 type Qual = "claude" | "chatgpt" | "code" | "outro";
 
-const AGENTES: { id: Qual; nome: string }[] = [
-  { id: "claude", nome: "Claude" },
-  { id: "chatgpt", nome: "ChatGPT" },
-  { id: "code", nome: "Claude Code" },
-  { id: "outro", nome: "Outro" },
+const AGENTES: { id: Qual; nome: string; visual: React.ReactNode }[] = [
+  { id: "claude", nome: "Claude", visual: <LogoMarca marca="claude" tamanho="sm" /> },
+  { id: "chatgpt", nome: "ChatGPT", visual: <LogoMarca marca="chatgpt" tamanho="sm" /> },
+  { id: "code", nome: "Claude Code", visual: <LadrilhoIcone icone={Terminal} tom="neutro" tamanho="sm" /> },
+  { id: "outro", nome: "Outro", visual: <LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" /> },
 ];
 
 /**
@@ -127,12 +129,15 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
   return (
     <Card>
       <CardHeader>
-        <div>
+        <div className="flex min-w-0 items-start gap-3">
+          <LadrilhoIcone icone={Sparkles} tom="acento" tamanho="lg" />
+          <div className="min-w-0">
           <CardTitle>Seu agente de IA</CardTitle>
           <CardSubtitle>
             O Teo é a memória e as mãos; o cérebro é o seu agente, no plano que você já tem. É nele que você conversa com o Teo. Nada sai sem
             o seu sim.
           </CardSubtitle>
+          </div>
         </div>
         {agentes.conexoes.length ? (
           <Badge variant="success">{agentes.conexoes.length} ligado{agentes.conexoes.length > 1 ? "s" : ""}</Badge>
@@ -175,7 +180,7 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
 
             <div className="flex flex-col gap-3">
               <p className="text-sm font-medium text-[var(--color-text-primary)]">{agentes.conexoes.length ? "Ligar outro agente" : "Qual você usa?"}</p>
-              <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--color-surface-hover)] p-1 text-sm sm:grid-cols-4">
+              <div role="tablist" className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                 {AGENTES.map((a) => (
                   <button
                     key={a.id}
@@ -184,10 +189,13 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
                     aria-selected={qual === a.id}
                     onClick={() => setQual(a.id)}
                     className={cn(
-                      "rounded-md px-3 py-1.5",
-                      qual === a.id ? "bg-[var(--color-surface)] font-medium text-[var(--color-text-primary)] shadow-sm" : "text-[var(--color-text-secondary)]",
+                      "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors",
+                      qual === a.id
+                        ? "border-[var(--color-primary)] bg-[var(--color-surface)] font-medium text-[var(--color-text-primary)] ring-1 ring-[var(--color-primary)]"
+                        : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-border-strong)]",
                     )}
                   >
+                    {a.visual}
                     {a.nome}
                   </button>
                 ))}

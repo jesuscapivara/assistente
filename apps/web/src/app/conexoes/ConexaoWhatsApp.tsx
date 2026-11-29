@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
+import { LogoMarca } from "@/componentes/marca/Logos";
 import type { SituacaoWhatsApp } from "@/lib/tipos";
 
 /** 12345678 → 1234-5678, como o WhatsApp mostra. */
@@ -80,13 +81,16 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
     return (
       <Card>
         <CardHeader>
-          <div>
+          <div className="flex min-w-0 items-start gap-3">
+            <LogoMarca marca="whatsapp" tamanho="lg" />
+            <div className="min-w-0">
             <CardTitle>WhatsApp conectado</CardTitle>
             <CardSubtitle>
-              Número terminado em {s.numero?.slice(-4)}. Os avisos chegam no chat com você mesmo.
+              Número terminado em {s.numero?.slice(-4)}. O Teo lê as suas conversas e guarda a memória de cada pessoa.
             </CardSubtitle>
+            </div>
           </div>
-          <Badge>Ligado</Badge>
+          <Badge variant="success">Ligado</Badge>
         </CardHeader>
         <CardBody>
           {confirmarSaida ? (
@@ -155,12 +159,15 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
   return (
     <Card>
       <CardHeader>
-        <div>
+        <div className="flex min-w-0 items-start gap-3">
+          <LogoMarca marca="whatsapp" tamanho="lg" />
+          <div className="min-w-0">
           <CardTitle>{s.estado === "parado" ? "WhatsApp desconectado" : "Conectar o seu WhatsApp"}</CardTitle>
           <CardSubtitle>
             O Teo entra como mais um aparelho conectado, como o WhatsApp Web. A conexão não é oficial do WhatsApp: o Teo lê, envia pouco
             e só com o seu sim, e nunca faz disparo em massa, para não pôr o seu número em risco.
           </CardSubtitle>
+          </div>
         </div>
         {s.estado === "parado" ? <Badge>Desligado</Badge> : null}
       </CardHeader>

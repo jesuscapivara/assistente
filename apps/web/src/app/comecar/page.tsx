@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { buttonVariants } from "ui/lib/button-variants";
+import { Bell, CalendarDays, Sparkles } from "lucide-react";
 import { AtualizarSozinho } from "@/componentes/AtualizarSozinho";
+import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { Casca, PageHeader, Panel, PanelBody } from "@/componentes/casca";
 import type { Numeros } from "@/lib/app";
@@ -122,11 +124,12 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
         ) : null}
 
         <ol className="flex flex-col gap-3">
-          <Passo n={1} titulo="Conectar o WhatsApp" exigido feito={whatsapp} resumo={passos[0].resumo} aberto={aberto === "whatsapp"}>
+          <Passo n={1} visual={<LogoMarca marca="whatsapp" tamanho="sm" />} titulo="Conectar o WhatsApp" exigido feito={whatsapp} resumo={passos[0].resumo} aberto={aberto === "whatsapp"}>
             <ConexaoWhatsApp inicial={c.whatsapp} />
           </Passo>
           <Passo
             n={2}
+            visual={<LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" />}
             titulo="Ligar o seu agente de IA"
             exigido
             feito={agente}
@@ -138,6 +141,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
           </Passo>
           <Passo
             n={3}
+            visual={<LadrilhoIcone icone={Bell} tom="alerta" tamanho="sm" />}
             titulo="Receber os avisos no celular"
             feito={avisa}
             resumo={passos[2].resumo}
@@ -149,6 +153,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
           </Passo>
           <Passo
             n={4}
+            visual={<LadrilhoIcone icone={CalendarDays} tom="info" tamanho="sm" />}
             titulo="Agenda, contatos e arquivos"
             feito={agenda}
             resumo={passos[3].resumo}
@@ -190,6 +195,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
 
 function Passo(p: {
   n: number;
+  visual: React.ReactNode;
   titulo: string;
   feito: boolean;
   exigido?: boolean;
@@ -230,6 +236,7 @@ function Passo(p: {
     return (
       <li className="flex items-center gap-3 rounded-2xl border border-dashed border-[var(--color-border)] px-4 py-3 opacity-80">
         {bolinha}
+        <span className="opacity-60">{p.visual}</span>
         {texto}
       </li>
     );
@@ -244,6 +251,7 @@ function Passo(p: {
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
           <span className="flex min-w-0 items-center gap-3">
             {bolinha}
+            {p.visual}
             {texto}
           </span>
           <span aria-hidden className="text-caption text-[var(--color-text-tertiary)] group-open:hidden">

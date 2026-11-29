@@ -324,7 +324,7 @@ const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
             "https://www.googleapis.com/auth/drive.file",
           ],
           // consent: garante o refresh token mesmo para quem já autorizou antes.
-          extras: { access_type: "offline", prompt: "consent", include_granted_scopes: "false" },
+          extras: { access_type: "offline", prompt: "consent select_account", include_granted_scopes: "false" },
         }
       : null,
   microsoft:
@@ -383,14 +383,25 @@ app.get("/api/teo/conexoes", async (req, reply) => {
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   reply.header("Cache-Control", "no-store");
   const a = await assistenteDoUsuario(db, user.id);
-  const ligadas = a ? await db.query<{ provedor: string; conta: string | null; escopos: string[]; conectado_em: Date }>(
-    "SELECT provedor, conta, escopos, conectado_em FROM conexoes WHERE assistente_id = $1",
-    [a.id],
-  ) : { rows: [] };
+  const ligadas = a
+    ? await db.query<{ provedor: string; conta: string; escopos: string[]; conectado_em: Date; padrao: boolean }>(
+        "SELECT provedor, conta, escopos, conectado_em, padrao FROM conexoes WHERE assistente_id = $1 ORDER BY padrao DESC, conectado_em",
+        [a.id],
+      )
+    : { rows: [] };
   const extras = a?.env_extra ? (JSON.parse(cofre.decifrar(a.env_extra)) as Record<string, string>) : {};
+  // `conta`, `escopos` e `desde` são os da conta padrão (as telas antigas leem assim); `contas` traz todas.
   const de = (nome: "google" | "microsoft") => {
-    const l = ligadas.rows.find((x) => x.provedor === nome);
-    return { disponivel: Boolean(PROVEDORES[nome]), ligado: Boolean(l), conta: l?.conta ?? null, escopos: l?.escopos ?? [], desde: l?.conectado_em ?? null };
+    const todas = ligadas.rows.filter((x) => x.provedor === nome);
+    const l = todas[0];
+    return {
+      disponivel: Boolean(PROVEDORES[nome]),
+      ligado: Boolean(l),
+      conta: l?.conta || null,
+      escopos: l?.escopos ?? [],
+      desde: l?.conectado_em ?? null,
+      contas: todas.map((x) => ({ conta: x.conta || null, escopos: x.escopos, desde: x.conectado_em, padrao: x.padrao })),
+    };
   };
   return {
     whatsapp: publico(a),
@@ -474,30 +485,54 @@ app.get<{ Params: { provedor: string }; Querystring: { code?: string; state?: st
     }
     const escopos = String(t.scope ?? "").split(/\s+/).filter(Boolean);
     await db.query(
-      `INSERT INTO conexoes (assistente_id, provedor, refresh, conta, escopos) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (assistente_id, provedor) DO UPDATE SET refresh = EXCLUDED.refresh, conta = EXCLUDED.conta,
+      `INSERT INTO conexoes (assistente_id, provedor, refresh, conta, escopos, padrao)
+       VALUES ($1, $2, $3, $4, $5, NOT EXISTS (SELECT 1 FROM conexoes WHERE assistente_id = $1 AND provedor = $2))
+       ON CONFLICT (assistente_id, provedor, conta) DO UPDATE SET refresh = EXCLUDED.refresh,
          escopos = EXCLUDED.escopos, conectado_em = now()`,
-      [a.id, nome, cofre.cifrar(t.refresh_token), conta, escopos],
+      [a.id, nome, cofre.cifrar(t.refresh_token), (conta ?? "").toLowerCase(), escopos],
     );
     await reiniciarAssistente(user.id);
     return reply.redirect(`${destino}?${nome}=ok`, 303);
   },
 );
 
-app.post<{ Params: { provedor: string } }>("/api/teo/conexoes/:provedor/desligar", async (req, reply) => {
+app.post<{ Params: { provedor: string }; Body: { conta?: string } }>("/api/teo/conexoes/:provedor/desligar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   const a = await assistenteDoUsuario(db, user.id);
   if (!a) return { ok: true };
-  const r = await db.query<{ refresh: string }>("DELETE FROM conexoes WHERE assistente_id = $1 AND provedor = $2 RETURNING refresh", [
-    a.id,
-    req.params.provedor,
-  ]);
+  const conta = typeof req.body?.conta === "string" ? req.body.conta.toLowerCase() : null;
+  const r = await db.query<{ refresh: string }>(
+    "DELETE FROM conexoes WHERE assistente_id = $1 AND provedor = $2 AND ($3::text IS NULL OR conta = $3) RETURNING refresh",
+    [a.id, req.params.provedor, conta],
+  );
+  // Saiu a padrão: a mais antiga que sobrou assume.
+  await db.query(
+    `UPDATE conexoes SET padrao = TRUE WHERE assistente_id = $1 AND provedor = $2
+       AND NOT EXISTS (SELECT 1 FROM conexoes WHERE assistente_id = $1 AND provedor = $2 AND padrao)
+       AND conta = (SELECT conta FROM conexoes WHERE assistente_id = $1 AND provedor = $2 ORDER BY conectado_em LIMIT 1)`,
+    [a.id, req.params.provedor],
+  );
   // Revoga no provedor também, para o acesso não continuar valendo fora do Teo.
   const p = provedorDe(req.params.provedor)?.[1];
-  const refresh = r.rows[0]?.refresh;
-  if (p?.revogar && refresh) await p.revogar(cofre.decifrar(refresh)).catch(() => null);
+  for (const l of r.rows) if (p?.revogar && l.refresh) await p.revogar(cofre.decifrar(l.refresh)).catch(() => null);
+  await reiniciarAssistente(user.id);
+  return { ok: true };
+});
+
+// A conta padrão do provedor: onde o Teo cria evento e guarda arquivo.
+app.post<{ Params: { provedor: string }; Body: { conta?: string } }>("/api/teo/conexoes/:provedor/padrao", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const a = await assistenteDoUsuario(db, user.id);
+  const conta = String(req.body?.conta ?? "").toLowerCase();
+  if (!a) return { ok: true };
+  const existe = await db.query("SELECT 1 FROM conexoes WHERE assistente_id = $1 AND provedor = $2 AND conta = $3", [a.id, req.params.provedor, conta]);
+  if (!existe.rowCount) return reply.code(404).send({ erro: "Conta não encontrada." });
+  await db.query("UPDATE conexoes SET padrao = FALSE WHERE assistente_id = $1 AND provedor = $2", [a.id, req.params.provedor]);
+  await db.query("UPDATE conexoes SET padrao = TRUE WHERE assistente_id = $1 AND provedor = $2 AND conta = $3", [a.id, req.params.provedor, conta]);
   await reiniciarAssistente(user.id);
   return { ok: true };
 });
