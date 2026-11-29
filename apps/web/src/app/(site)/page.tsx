@@ -81,12 +81,12 @@ export default async function Landing() {
               <div className="fatia conversa" aria-hidden="true">
                 <TeoConversa />
               </div>
-              <div className="aviso" role="img" aria-label="Exemplo de aviso do Teo no Telegram: Bruno respondeu com a proposta assinada">
+              <div className="aviso" role="img" aria-label="Exemplo de aviso do Teo no WhatsApp: Bruno respondeu com a proposta assinada">
                 <span className="ic" aria-hidden="true">
                   💬
                 </span>
                 <span>
-                  <span className="quando">Teo · Telegram · agora</span>
+                  <span className="quando">Teo · WhatsApp · agora</span>
                   Bruno respondeu: “segue a proposta assinada”. Você esperava isso desde terça.
                 </span>
               </div>
@@ -247,7 +247,7 @@ export default async function Landing() {
               Ele avisa <b className="grifo">na hora que importa.</b>
             </h2>
             <p className="lead">
-              Pelo Telegram ou por notificação no celular. Não é um resumo de tudo: é o recado certo, quando faz diferença.
+              No grupo do Teo no seu WhatsApp, no Telegram ou por notificação no celular. Não é um resumo de tudo: é o recado certo, quando faz diferença.
             </p>
             <div className="faz">
               <div className="fatos">
