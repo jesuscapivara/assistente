@@ -17,7 +17,7 @@ import { temSessao } from "@/componentes/site/sessao";
  * exemplo. Sem depoimento, número de cliente ou logo de empresa: o Teo está em beta.
  */
 
-const TOTAL = 8;
+const TOTAL = 9;
 
 function Carimbo({ n, nome }: { n: number; nome: string }) {
   return (
