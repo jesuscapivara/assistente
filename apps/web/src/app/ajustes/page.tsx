@@ -11,6 +11,7 @@ import type { Conexoes } from "@/lib/tipos";
 import { Ajustes, type DadosAjustes } from "./Ajustes";
 import { EmailEncaminhado } from "./EmailEncaminhado";
 import { EscolhaDoPerfil, type DadosPerfil } from "@/componentes/perfil/EscolhaDoPerfil";
+import { ChaveAnthropic, type DadosChave } from "@/componentes/perfil/ChaveAnthropic";
 import { MARCA } from "@/lib/marca";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +21,11 @@ export const dynamic = "force-dynamic";
 export default async function PaginaAjustes() {
   const sessao = await lerSessao();
   if (!sessao) redirect("/entrar?volta=%2Fajustes");
-  const [conexoes, dados, perfil] = await Promise.all([
+  const [conexoes, dados, perfil, chave] = await Promise.all([
     lerApi<Conexoes>("/api/teo/conexoes"),
     lerApi<DadosAjustes>("/api/teo/ajustes"),
     lerApi<DadosPerfil>("/api/teo/perfil"),
+    lerApi<DadosChave>("/api/teo/chave-ia"),
   ]);
   if (!conexoes) redirect("/inicio");
 
@@ -61,6 +63,8 @@ export default async function PaginaAjustes() {
               </PanelBody>
             </Panel>
           ) : null}
+          {/* Só para quem está em CHAVE_PROPRIA_PERMITIDA (a API diz `permitida`). */}
+          {chave?.permitida ? <ChaveAnthropic inicial={chave} /> : null}
           <Panel>
             <PanelBody>
               <div className="flex items-start gap-3">

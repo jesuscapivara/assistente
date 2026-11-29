@@ -42,6 +42,7 @@ import { buscarContatos, NOME_SQL, nomeDe } from "./repo.js";
 import type { Db } from "./db.js";
 import { grupoSemEmoji, MARCA } from "./marca.js";
 import { opcoesDePerfil, perfilEfetivo, perfilValido } from "./perfis.js";
+import { chavePropriaPermitida, finalDaChave, listaDePermitidos, validarChaveAnthropic } from "./chave_propria.js";
 
 const cfg = z
   .object({
@@ -91,6 +92,9 @@ const cfg = z
     TEO_ADMIN_TOKEN: z.string().min(32).optional(),
     // Perfil da profissão travado para todo mundo (perfis.ts): o Fólio é o Teo em advogado. Com ele,
     // a escolha some da tela. Vazio: cada pessoa escolhe em Ajustes e no onboarding.
+    // Quem pode usar a própria chave da API Anthropic (chave_propria.ts): e-mails ou @dominio
+    // separados por vírgula, como CADASTRO_PERMITIDO; * = todos. Vazio = ninguém.
+    CHAVE_PROPRIA_PERMITIDA: z.string().default(""),
     PERFIL_FIXO: z
       .string()
       .optional()
@@ -964,6 +968,54 @@ app.put<{ Body: { perfil?: string } }>("/api/teo/perfil", async (req, reply) => 
   // O trecho do perfil entra no prompt do processo da pessoa pelo ambiente: reinicia para valer já.
   await reiniciarSeRodando(user.id);
   return { ok: true, perfil };
+});
+
+// ─── Chave própria da API Anthropic (chave_propria.ts) ────────────────────────────────
+// A chave vem no corpo do PUT: vai à Anthropic para validar e ao banco cifrada; não volta à tela
+// (só os 4 últimos) nem vai ao log (o Fastify registra só método e caminho).
+
+const permitidosChave = listaDePermitidos(cfg.CHAVE_PROPRIA_PERMITIDA);
+
+app.get("/api/teo/chave-ia", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  reply.header("Cache-Control", "no-store");
+  if (!chavePropriaPermitida(user.email, permitidosChave)) return { permitida: false, final: null, desde: null };
+  const r = await db.query<{ final: string; criado_em: Date }>("SELECT final, criado_em FROM chaves_ia WHERE usuario_id = $1", [user.id]);
+  return { permitida: true, final: r.rows[0]?.final ?? null, desde: r.rows[0]?.criado_em ?? null };
+});
+
+app.put<{ Body: { chave?: string } }>("/api/teo/chave-ia", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  if (!chavePropriaPermitida(user.email, permitidosChave)) return reply.code(403).send({ erro: "A sua conta não usa chave própria." });
+  const chave = String(req.body?.chave ?? "").trim();
+  const v = await validarChaveAnthropic(chave);
+  if (!v.ok) return reply.code(400).send({ erro: v.motivo });
+  await db.query(
+    `INSERT INTO chaves_ia (usuario_id, chave, final) VALUES ($1, $2, $3)
+     ON CONFLICT (usuario_id) DO UPDATE SET chave = EXCLUDED.chave, final = EXCLUDED.final, criado_em = now()`,
+    [user.id, cofre.cifrar(chave), finalDaChave(chave)],
+  );
+  req.log.info({ usuario: user.id }, "chave própria da Anthropic gravada");
+  // O processo da pessoa lê a chave do ambiente: reinicia para já usar a nova.
+  await reiniciarSeRodando(user.id);
+  reply.header("Cache-Control", "no-store");
+  return { ok: true, final: finalDaChave(chave) };
+});
+
+app.delete("/api/teo/chave-ia", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const r = await db.query("DELETE FROM chaves_ia WHERE usuario_id = $1", [user.id]);
+  if (r.rowCount) {
+    req.log.info({ usuario: user.id }, "chave própria da Anthropic removida");
+    // Volta à chave da plataforma (e à franquia e ao teto) já.
+    await reiniciarSeRodando(user.id);
+  }
+  return { ok: true };
 });
 
 app.get<{ Querystring: { busca?: string } }>("/api/teo/ajustes/contatos", async (req, reply) => {

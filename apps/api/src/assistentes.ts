@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import type { Cofre } from "./cofre.js";
 import type { Db } from "./db.js";
 import { perfilEfetivo } from "./perfis.js";
+import { chavePropriaPermitida, listaDePermitidos } from "./chave_propria.js";
 
 export type Estado = "novo" | "pareando" | "conectado" | "parado";
 
@@ -244,10 +245,17 @@ export async function conexoesDe(db: Db, assistenteId: string): Promise<Conexao[
 export interface DadosDaConta {
   /** Perfil da profissão escolhido (perfis.ts). O PERFIL_FIXO do .env vale por cima. */
   perfil?: string | null;
+  /** E-mail do login: a chave própria só vale se ele estiver em CHAVE_PROPRIA_PERMITIDA. */
+  email?: string | null;
+  /** Chave própria da API Anthropic, cifrada (chave_propria.ts). */
+  chave?: string | null;
 }
 
 export async function dadosDaConta(db: Db, userId: string): Promise<DadosDaConta> {
-  const r = await db.query<DadosDaConta>('SELECT perfil FROM "user" WHERE id = $1', [userId]);
+  const r = await db.query<DadosDaConta>(
+    'SELECT u.perfil, u.email, c.chave FROM "user" u LEFT JOIN chaves_ia c ON c.usuario_id = u.id WHERE u.id = $1',
+    [userId],
+  );
   return r.rows[0] ?? {};
 }
 
@@ -298,6 +306,7 @@ const PROTEGIDAS = new Set([
   "BETTER_AUTH_SECRET",
   "RESEND_API_KEY",
   "TEO_PERFIL",
+  "TEO_CHAVE_PROPRIA",
 ]);
 
 export function extrasPermitidos(extras: Record<string, unknown>): Record<string, string> {
@@ -330,6 +339,10 @@ export function ambienteDoAssistente(
   for (const k of HERDADAS) if (base[k]) env[k] = base[k]!;
   const webhook = o.cofre.decifrar(a.webhook_token);
   const extras = a.env_extra ? extrasPermitidos(JSON.parse(o.cofre.decifrar(a.env_extra)) as Record<string, unknown>) : {};
+  // Chave própria da Anthropic (chave_propria.ts): só vale enquanto o e-mail estiver na lista. Tirado
+  // da lista, o processo volta à chave da plataforma (e à franquia e ao teto) no próximo início.
+  const chavePropria =
+    conta.chave && chavePropriaPermitida(conta.email, listaDePermitidos(base.CHAVE_PROPRIA_PERMITIDA)) ? o.cofre.decifrar(conta.chave) : null;
   return {
     ...env,
     // Antes do resto: o que isola o assistente vem depois e não é sobrescrito.
@@ -354,6 +367,8 @@ export function ambienteDoAssistente(
     TEO_PRODUTO: "1",
     // Profissão do dono (perfis.ts): o PERFIL_FIXO do .env manda; senão, a escolha da pessoa.
     TEO_PERFIL: perfilEfetivo(conta.perfil, base.PERFIL_FIXO),
+    // Com a chave própria, a IA do processo é paga pela pessoa: sai da franquia e do teto da plataforma.
+    ...(chavePropria ? { ANTHROPIC_API_KEY: chavePropria, TEO_CHAVE_PROPRIA: "1" } : {}),
     // Avisos vão para a central do produto (Telegram do Teo, notificação do site, WhatsApp do
     // KoreOS), no mesmo container; sem canal ligado, o assistente usa o chat consigo mesmo.
     TEO_AVISOS_URL: `http://127.0.0.1:${base.PORT || 3100}/interno/avisos/${a.id}`,

@@ -43,6 +43,7 @@ import { transcrever } from "./transcricao.js";
 import { criarEvolution } from "./whatsapp/evolution.js";
 import { MARCA } from "./marca.js";
 import { trechoDoPerfil } from "./perfis.js";
+import { franquiaDoProcesso, tetoDoProcesso } from "./chave_propria.js";
 
 const cfg = lerConfig();
 const db = abrirDb(cfg.DATABASE_URL);
@@ -50,7 +51,10 @@ const aplicadas = await migrar(db);
 
 const evolution = criarEvolution(cfg.EVOLUTION_API_URL, cfg.EVOLUTION_INSTANCE_TOKEN, fetch, urlInterna(cfg));
 // Teto diário de gasto com IA (KoreOS Teo): sem IA_TETO_DIARIO_USD, sem teto.
-const tetoIa = cfg.IA_TETO_DIARIO_USD > 0 ? criarTetoDeIa({ db, teto: cfg.IA_TETO_DIARIO_USD, fuso: cfg.FUSO, avisar: (t) => avisar(t) }) : null;
+// Com a chave própria da Anthropic (TEO_CHAVE_PROPRIA, chave_propria.ts), o gasto é da pessoa: sem teto.
+const chavePropria = process.env.TEO_CHAVE_PROPRIA === "1";
+const tetoDoDia = tetoDoProcesso(cfg.IA_TETO_DIARIO_USD, chavePropria);
+const tetoIa = tetoDoDia > 0 ? criarTetoDeIa({ db, teto: tetoDoDia, fuso: cfg.FUSO, avisar: (t) => avisar(t) }) : null;
 const iaBase = criarIa({
   modelo: cfg.MODELO,
   modeloExtracao: cfg.MODELO_EXTRACAO,
@@ -236,7 +240,8 @@ async function sincronizarNomes(): Promise<void> {
 const depsControle: DepsControle = {
   ...base,
   // KoreOS Teo, planos Solo e Duo: franquia de perguntas livres e desvio para o agente da pessoa.
-  franquia: process.env.TEO_PRODUTO === "1" && cfg.TEO_PLANO !== "completo" ? { porDia: cfg.TEO_PERGUNTAS_DIA } : null,
+  // Quem paga a própria IA (chave própria) fica de fora, como no Completo.
+  franquia: franquiaDoProcesso({ produto: process.env.TEO_PRODUTO === "1", plano: cfg.TEO_PLANO, chavePropria, porDia: cfg.TEO_PERGUNTAS_DIA }),
   enviarResumo,
   evolution,
   expediente: expediente(cfg),
