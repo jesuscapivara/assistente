@@ -21,15 +21,39 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
   let db: Db;
   let pedidos: { metodo: string; url: string; corpo: any }[] = [];
   let pagas: { id: string; status: string; billingType: string; value: number }[] = [];
+  // O Asaas falso: `criar` decide o POST de assinatura; `primeira` é o status da 1ª cobrança;
+  // `naReferencia` é o que a busca pela referência acha.
+  let criar: "ok" | "recusa" | "sem_resposta" = "ok";
+  let primeira = "PENDING";
+  let naReferencia: { id: string; status: string; externalReference: string }[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     const corpo = init?.body ? JSON.parse(String(init.body)) : null;
-    pedidos.push({ metodo: String(init?.method), url: String(url), corpo });
-    if (String(url).endsWith("/customers")) return Response.json({ id: "cus_1" });
-    if (String(url).endsWith("/subscriptions")) return Response.json({ id: "sub_1" });
-    if (String(url).includes("/payments?limit=100")) return Response.json({ data: pagas });
-    if (String(url).includes("/payments?limit=1")) return Response.json({ data: [{ invoiceUrl: "https://asaas.exemplo/i/1" }] });
+    const u = String(url);
+    pedidos.push({ metodo: String(init?.method), url: u, corpo });
+    if (u.endsWith("/customers")) return Response.json({ id: "cus_1" });
+    if (u.endsWith("/subscriptions") && init?.method === "POST") {
+      if (criar === "recusa") return Response.json({ errors: [{ description: "Transação não autorizada" }] }, { status: 400 });
+      if (criar === "sem_resposta") throw new TypeError("fetch failed");
+      return Response.json({ id: "sub_1" });
+    }
+    if (u.includes("/subscriptions?customer=")) return Response.json({ data: naReferencia });
+    if (u.includes("/payments?limit=100")) return Response.json({ data: pagas });
+    if (u.includes("/payments?limit=1"))
+      return Response.json({
+        data: [{ id: "pay_1", status: primeira, value: 39, dueDate: "2026-11-29", invoiceUrl: "https://asaas.exemplo/i/1", bankSlipUrl: "https://asaas.exemplo/b/1" }],
+      });
+    if (u.endsWith("/pixQrCode")) return Response.json({ encodedImage: "QR", payload: "PIXCOPIA" });
+    if (u.endsWith("/identificationField")) return Response.json({ identificationField: "23790.00000" });
     return Response.json({});
   }) as unknown as typeof fetch;
+  const pix = { forma: "PIX" as const, documento: "123.456.789-09" };
+  const cartao = {
+    forma: "CREDIT_CARD" as const,
+    documento: "12345678909",
+    cartao: { nome: "ANA SILVA", numero: "4111111111111111", mes: "12", ano: "30", cvv: "123" },
+    titular: { cep: "78000-000", numero: "100", celular: "(65) 99999-1234" },
+  };
+  const ana = { id: "u1", nome: "Ana", email: "ana@x.com" };
   const cobranca = (ligada = true) =>
     criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", precoCentavos: 3900, testeDias: 0, garantiaDias: 7, ligada, fetcher });
   const pagar = (c: ReturnType<typeof cobranca>, id: string) =>
@@ -44,6 +68,9 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
   beforeEach(async () => {
     pedidos = [];
     pagas = [];
+    criar = "ok";
+    primeira = "PENDING";
+    naReferencia = [];
     await db.query(`TRUNCATE "user" CASCADE`);
     await db.query("TRUNCATE asaas_eventos");
     await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u1', 'Ana', 'ana@x.com', true)`);
@@ -52,9 +79,9 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
   it("sem teste grátis: sem acesso até pagar; a cobrança vence hoje e o webhook libera", async () => {
     const c = cobranca();
     expect(await c.situacao("u1")).toMatchObject({ acesso: false, status: "aguardando", garantia_ate: null });
-    expect(await c.assinar({ id: "u1", nome: "Ana", email: "ana@x.com" }, "123.456.789-09")).toBe("https://asaas.exemplo/i/1");
+    expect(await c.assinar(ana, pix)).toMatchObject({ ok: true, forma: "PIX", situacao: "aguardando", pix: { imagem: "QR", copiaECola: "PIXCOPIA" } });
     const assinatura = pedidos.find((p) => p.url.endsWith("/subscriptions"))!.corpo;
-    expect(assinatura).toMatchObject({ customer: "cus_1", billingType: "UNDEFINED", value: 39, cycle: "MONTHLY", externalReference: "teo|u1" });
+    expect(assinatura).toMatchObject({ customer: "cus_1", billingType: "PIX", value: 39, cycle: "MONTHLY", externalReference: "teo|u1" });
     expect(assinatura.nextDueDate).toBe(new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10));
 
     expect(await pagar(c, "evt_1")).toEqual({ usuario: "u1", acesso: true });
@@ -67,7 +94,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
 
   it("cancelar na garantia corta o acesso e estorna cartão e Pix; boleto fica para a devolução manual", async () => {
     const c = cobranca();
-    await c.assinar({ id: "u1", nome: "Ana", email: "ana@x.com" }, "12345678909");
+    await c.assinar(ana, pix);
     await pagar(c, "evt_2");
     pagas = [
       { id: "pay_cartao", status: "CONFIRMED", billingType: "CREDIT_CARD", value: 39 },
@@ -83,13 +110,65 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
 
   it("fora da garantia, cancelar só encerra a renovação e o acesso segue até o fim do período", async () => {
     const c = cobranca();
-    await c.assinar({ id: "u1", nome: "Ana", email: "ana@x.com" }, "12345678909");
+    await c.assinar(ana, pix);
     await pagar(c, "evt_3");
     await db.query("UPDATE assinaturas SET primeiro_pagamento_em = now() - interval '10 days', pago_ate = now() + interval '20 days' WHERE usuario_id = 'u1'");
     pagas = [{ id: "pay_cartao", status: "CONFIRMED", billingType: "CREDIT_CARD", value: 39 }];
     expect(await c.cancelar("u1")).toEqual({ garantia: false, estornadas: [], manual: [] });
     expect(pedidos.some((p) => p.url.includes("/refund"))).toBe(false);
     expect(await c.temAcesso("u1")).toBe(true);
+  });
+
+  it("checkout: o mesmo Pix é reaproveitado e trocar para boleto troca a assinatura", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await c.assinar(ana, { forma: "PIX" });
+    expect(pedidos.filter((p) => p.metodo === "POST" && p.url.endsWith("/subscriptions"))).toHaveLength(1);
+    expect(await c.situacao("u1")).toMatchObject({ tem_documento: true, forma: "PIX" });
+    const boleto = await c.assinar(ana, { forma: "BOLETO" });
+    expect(boleto).toMatchObject({ ok: true, boleto: { linhaDigitavel: "23790.00000", pdf: "https://asaas.exemplo/b/1" } });
+    expect(pedidos.some((p) => p.metodo === "DELETE" && p.url.endsWith("/subscriptions/sub_1"))).toBe(true);
+  });
+
+  it("checkout no cartão: recusado diz o motivo; aprovado não guarda o cartão, só o titular", async () => {
+    const c = cobranca();
+    criar = "recusa";
+    expect(await c.assinar(ana, cartao)).toMatchObject({ ok: false, status: 422, code: "CARTAO_RECUSADO", message: "Cartão não aprovado: Transação não autorizada" });
+    criar = "ok";
+    primeira = "CONFIRMED";
+    expect(await c.assinar(ana, cartao)).toMatchObject({ ok: true, forma: "CREDIT_CARD", situacao: "pago" });
+    const enviado = pedidos.filter((p) => p.metodo === "POST" && p.url.endsWith("/subscriptions")).at(-1)!.corpo;
+    expect(enviado.creditCard).toMatchObject({ number: "4111111111111111", expiryYear: "2030", ccv: "123" });
+    expect(enviado.creditCardHolderInfo).toMatchObject({ postalCode: "78000000", mobilePhone: "65999991234", cpfCnpj: "12345678909" });
+    const linha = (await db.query("SELECT row_to_json(a)::text AS t FROM assinaturas a WHERE usuario_id = 'u1'")).rows[0].t as string;
+    expect(linha).not.toContain("4111");
+    expect(linha).not.toContain("ANA SILVA");
+    expect(await c.situacao("u1")).toMatchObject({ titular_salvo: { cep: "78000000", numero: "100", celular: "65999991234" } });
+  });
+
+  it("checkout no cartão confere os dados antes de ir ao Asaas", async () => {
+    const r = await cobranca().assinar(ana, { ...cartao, titular: { cep: "78000-000", numero: "100", celular: "6533334444" } });
+    expect(r).toMatchObject({ ok: false, code: "TITULAR_INVALIDO" });
+    expect(pedidos.some((p) => p.url.endsWith("/subscriptions"))).toBe(false);
+  });
+
+  it("checkout sem resposta do Asaas: não cria outra; a próxima tentativa acha a assinatura pela referência", async () => {
+    const c = cobranca();
+    criar = "sem_resposta";
+    expect(await c.assinar(ana, pix)).toMatchObject({ ok: false, status: 409, code: "ASAAS_SEM_CONFIRMACAO" });
+    naReferencia = [{ id: "sub_1", status: "ACTIVE", externalReference: "teo|u1" }];
+    criar = "ok";
+    expect(await c.assinar(ana, pix)).toMatchObject({ ok: true, pix: { copiaECola: "PIXCOPIA" } });
+    expect(pedidos.filter((p) => p.metodo === "POST" && p.url.endsWith("/subscriptions"))).toHaveLength(1);
+  });
+
+  it("checkout: um por vez, e quem já paga não assina de novo", async () => {
+    const c = cobranca();
+    await c.situacao("u1");
+    await db.query("UPDATE assinaturas SET checkout_ate = now() + interval '1 minute' WHERE usuario_id = 'u1'");
+    expect(await c.assinar(ana, pix)).toMatchObject({ ok: false, code: "CHECKOUT_EM_ANDAMENTO" });
+    await db.query("UPDATE assinaturas SET checkout_ate = NULL, status = 'ativa', pago_ate = now() + interval '20 days' WHERE usuario_id = 'u1'");
+    expect(await c.assinar(ana, pix)).toMatchObject({ ok: false, code: "JA_ASSINANTE" });
   });
 
   it("evento do KoreOS (sem a referência do Teo) é ignorado", async () => {
@@ -109,7 +188,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
   it("painel do admin: cada conta com a situação, e o resumo com pagantes e receita", async () => {
     const c = cobranca();
     await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u2', 'Bia', 'bia@x.com', true), ('u3', 'Caio', 'caio@x.com', true)`);
-    await c.assinar({ id: "u1", nome: "Ana", email: "ana@x.com" }, "123.456.789-09");
+    await c.assinar(ana, pix);
     await pagar(c, "evt_p");
     await c.situacao("u2");
     await db.query("UPDATE assinaturas SET isento = TRUE WHERE usuario_id = 'u2'");

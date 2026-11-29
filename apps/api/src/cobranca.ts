@@ -1,5 +1,6 @@
 import { cadastroPermitido } from "./auth.js";
 import type { Db } from "./db.js";
+import { digitosNacionais, validarCelularBr } from "./telefone_br.js";
 
 /**
  * Cobrança do KoreOS Teo (28/11/2026, decisão do Lucas: mensal fixo, Asaas do KoreOS, sem
@@ -40,7 +41,87 @@ export interface Situacao {
   /** Até quando cancelar devolve o dinheiro (null antes do primeiro pagamento). */
   garantia_ate: Date | null;
   garantia_dias: number;
+  /** O CPF/CNPJ já foi informado: o checkout não pede de novo. */
+  tem_documento: boolean;
+  forma: FormaAsaas | null;
+  /** CEP, número e celular do titular do último cartão (o checkout só pede o que faltar). */
+  titular_salvo: Titular | null;
 }
+
+export type FormaAsaas = "CREDIT_CARD" | "PIX" | "BOLETO";
+export interface Titular {
+  cep: string | null;
+  numero: string | null;
+  celular: string | null;
+}
+
+/** O que a pessoa manda no checkout. O cartão vai ao Asaas e não é gravado nem logado aqui. */
+export interface PedidoDeAssinatura {
+  forma: FormaAsaas;
+  documento?: string;
+  cartao?: { nome?: string; numero?: string; mes?: string; ano?: string; cvv?: string };
+  titular?: { cep?: string; numero?: string; celular?: string };
+  remoteIp?: string;
+}
+
+/** O que a tela mostra da primeira cobrança (mesmo formato do checkout do KoreOS). */
+export interface DadosDaCobranca {
+  forma: FormaAsaas;
+  situacao: "pago" | "aguardando";
+  valor: number | null;
+  vencimento: string | null;
+  url: string | null;
+  pix?: { imagem: string | null; copiaECola: string | null };
+  boleto?: { linhaDigitavel: string | null; pdf: string | null };
+}
+
+export type ResultadoDoCheckout = ({ ok: true } & DadosDaCobranca) | { ok: false; status: number; code: string; message: string };
+
+/** Erro do Asaas com o status: 4xx é recusa antes de criar; o resto pode ter criado. */
+export class AsaasErro extends Error {
+  constructor(
+    readonly status: number,
+    readonly descricao: string,
+  ) {
+    super(`Asaas: ${descricao}`);
+    this.name = "AsaasErro";
+  }
+}
+
+/** Sem resposta, tempo esgotado ou 5xx: não dá para saber se o Asaas criou a cobrança. */
+const semCerteza = (err: unknown) => !(err instanceof AsaasErro && err.status >= 400 && err.status < 500);
+
+const MENSAGEM_SEM_CONFIRMACAO =
+  'O Asaas não confirmou a cobrança a tempo. Não pague por outro meio: se o pagamento passou, o Teo libera sozinho em alguns minutos. Aguarde e use "Conferir de novo".';
+/** Por quanto tempo uma tentativa sem resposta ainda é procurada no Asaas antes de criar outra. */
+const JANELA_INCERTA_MS = 30 * 60 * 1000;
+const FORMAS = new Set<FormaAsaas>(["CREDIT_CARD", "PIX", "BOLETO"]);
+const digitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+
+/** Confere o cartão e o titular antes de ir ao Asaas (mesma regra do backend do KoreOS). */
+export function validarCartaoETitular(cartao: PedidoDeAssinatura["cartao"], titular: Titular) {
+  const numero = digitos(cartao?.numero);
+  const mes = digitos(cartao?.mes).padStart(2, "0");
+  let ano = digitos(cartao?.ano);
+  if (ano.length === 2) ano = `20${ano}`;
+  const cvv = digitos(cartao?.cvv);
+  const nome = String(cartao?.nome ?? "").trim();
+  const cartaoOk = numero.length >= 13 && numero.length <= 19 && nome && /^(0[1-9]|1[0-2])$/.test(mes) && ano.length === 4 && cvv.length >= 3 && cvv.length <= 4;
+  if (!cartaoOk) return { ok: false as const, code: "CARTAO_INVALIDO", message: "Confira o nome, o número, a validade e o código do cartão." };
+  const cep = digitos(titular.cep);
+  const numeroEndereco = String(titular.numero ?? "").trim();
+  const celular = digitosNacionais(titular.celular);
+  if (cep.length !== 8 || !numeroEndereco) return { ok: false as const, code: "TITULAR_INVALIDO", message: "Confira o CEP e o número do endereço do titular." };
+  const problema = validarCelularBr(celular);
+  if (problema) return { ok: false as const, code: "TITULAR_INVALIDO", message: `Celular do titular: ${problema}` };
+  return {
+    ok: true as const,
+    cartao: { holderName: nome, number: numero, expiryMonth: mes, expiryYear: ano, ccv: cvv },
+    titular: { postalCode: cep, addressNumber: numeroEndereco.slice(0, 20), mobilePhone: celular, phone: celular },
+    guardar: { cep, numero: numeroEndereco.slice(0, 20), celular } satisfies Titular,
+  };
+}
+
 
 /** O que aconteceu no cancelamento. Boleto não aceita estorno: vira devolução manual por Pix. */
 export interface ResultadoCancelamento {
@@ -75,7 +156,7 @@ export function criarCobranca(o: OpcoesCobranca) {
     });
     const j = (await r.json().catch(() => null)) as { errors?: { description?: string }[] } | null;
     // A chave nunca aparece no erro: só a descrição que o Asaas devolveu.
-    if (!r.ok) throw new Error(`Asaas: ${j?.errors?.map((e) => e.description).join("; ") || r.status}`);
+    if (!r.ok) throw new AsaasErro(r.status, j?.errors?.map((e) => e.description).filter(Boolean).join("; ") || String(r.status));
     return j as T;
   }
 
@@ -92,9 +173,18 @@ export function criarCobranca(o: OpcoesCobranca) {
           cliente_id: string | null;
           assinatura_id: string | null;
           primeiro_pagamento_em: Date | null;
-        }>("SELECT isento, status, teste_ate, pago_ate, fatura_url, cliente_id, assinatura_id, primeiro_pagamento_em FROM assinaturas WHERE usuario_id = $1", [
-          usuarioId,
-        ])
+          documento: string | null;
+          forma: FormaAsaas | null;
+          titular: Titular | null;
+          checkout_incerto_em: Date | null;
+        }>(
+          `SELECT isento, status, teste_ate, pago_ate, fatura_url, cliente_id, assinatura_id, primeiro_pagamento_em,
+                  documento, forma, titular, checkout_incerto_em
+             FROM assinaturas WHERE usuario_id = $1`,
+          [
+            usuarioId,
+          ],
+        )
       ).rows[0];
     const l = await ler();
     if (l) return l;
@@ -118,6 +208,143 @@ export function criarCobranca(o: OpcoesCobranca) {
     return Boolean(l.pago_ate && new Date(l.pago_ate).getTime() + TOLERANCIA_DIAS * 86400_000 > agora.getTime());
   }
 
+  /** A primeira cobrança em aberto (ou paga) da assinatura, com o Pix ou o boleto para pagar na tela. */
+  async function dadosDaPrimeiraCobranca(assinaturaId: string, forma: FormaAsaas): Promise<DadosDaCobranca | null> {
+    const cobrancas = await asaas<{ data?: { id: string; status: string; value: number; dueDate?: string; invoiceUrl?: string; bankSlipUrl?: string }[] }>(
+      "GET",
+      `/subscriptions/${assinaturaId}/payments?limit=1`,
+    );
+    const c = cobrancas.data?.[0];
+    if (!c) return null;
+    const pago = PAGO.has(c.status);
+    const base: DadosDaCobranca = { forma, situacao: pago ? "pago" : "aguardando", valor: c.value ?? null, vencimento: c.dueDate ?? null, url: c.invoiceUrl ?? null };
+    if (pago) return base;
+    if (forma === "PIX") {
+      const qr = await asaas<{ encodedImage?: string; payload?: string }>("GET", `/payments/${c.id}/pixQrCode`);
+      return { ...base, pix: { imagem: qr.encodedImage ?? null, copiaECola: qr.payload ?? null } };
+    }
+    if (forma === "BOLETO") {
+      const linhaDigitavel = await asaas<{ identificationField?: string }>("GET", `/payments/${c.id}/identificationField`);
+      return { ...base, boleto: { linhaDigitavel: linhaDigitavel.identificationField ?? null, pdf: c.bankSlipUrl ?? null } };
+    }
+    return base;
+  }
+
+  /** A assinatura ativa desta pessoa no Asaas, pela referência (retomada de tentativa sem resposta). */
+  async function assinaturaPelaReferencia(clienteId: string, usuarioId: string) {
+    const r = await asaas<{ data?: { id: string; status: string; externalReference?: string }[] }>(
+      "GET",
+      `/subscriptions?customer=${encodeURIComponent(clienteId)}&externalReference=${encodeURIComponent(REFERENCIA(usuarioId))}&limit=10`,
+    );
+    return (r.data ?? []).find((a) => a.status === "ACTIVE" && a.externalReference === REFERENCIA(usuarioId)) ?? null;
+  }
+
+  async function contratar(
+    u: { id: string; nome: string; email: string },
+    pedido: PedidoDeAssinatura,
+    l: Awaited<ReturnType<typeof linha>>,
+  ): Promise<ResultadoDoCheckout> {
+    const doc = soDigitos(String(pedido.documento ?? "")) ?? l.documento;
+    if (!doc) return { ok: false, status: 400, code: "DOCUMENTO_INVALIDO", message: "CPF ou CNPJ inválido." };
+
+    // Cartão: o que a tela não pediu sai do que já foi informado da outra vez.
+    let cartao: Extract<ReturnType<typeof validarCartaoETitular>, { ok: true }> | null = null;
+    if (pedido.forma === "CREDIT_CARD") {
+      const salvo = l.titular ?? { cep: null, numero: null, celular: null };
+      const t: Titular = {
+        cep: digitos(pedido.titular?.cep) || salvo.cep,
+        numero: String(pedido.titular?.numero ?? "").trim() || salvo.numero,
+        celular: digitos(pedido.titular?.celular) || salvo.celular,
+      };
+      const v = validarCartaoETitular(pedido.cartao, t);
+      if (!v.ok) return { ok: false, status: 400, code: v.code, message: v.message };
+      cartao = v;
+    }
+
+    // Já existe uma assinatura sem pagamento confirmado: paga, só espera o webhook; mesma forma
+    // (fora o cartão), reaproveita a cobrança; outra forma, troca.
+    if (l.assinatura_id && l.status !== "cancelada") {
+      const atual = await dadosDaPrimeiraCobranca(l.assinatura_id, l.forma ?? pedido.forma);
+      if (atual?.situacao === "pago") return { ok: true, ...atual };
+      if (atual && l.forma === pedido.forma && pedido.forma !== "CREDIT_CARD") return { ok: true, ...atual };
+      await asaas("DELETE", `/subscriptions/${l.assinatura_id}`);
+      await db.query("UPDATE assinaturas SET assinatura_id = NULL, fatura_url = NULL, atualizado_em = now() WHERE usuario_id = $1", [u.id]);
+    }
+
+    let cliente = l.cliente_id;
+    const contato = cartao ? { mobilePhone: cartao.titular.mobilePhone, postalCode: cartao.titular.postalCode, addressNumber: cartao.titular.addressNumber } : {};
+    if (!cliente) {
+      cliente = (
+        await asaas<{ id: string }>("POST", "/customers", {
+          name: u.nome || u.email,
+          email: u.email,
+          cpfCnpj: doc,
+          externalReference: REFERENCIA(u.id),
+          notificationDisabled: false,
+          ...contato,
+        })
+      ).id;
+    } else if (doc !== l.documento) {
+      await asaas("POST", `/customers/${cliente}`, { cpfCnpj: doc, ...contato });
+    }
+    await db.query("UPDATE assinaturas SET cliente_id = $2, documento = $3 WHERE usuario_id = $1", [u.id, cliente, doc]);
+
+    // Tentativa anterior sem resposta: ela pode ter criado a assinatura. Confere antes.
+    const agora = new Date();
+    let assinatura: { id: string } | null =
+      l.checkout_incerto_em && agora.getTime() - new Date(l.checkout_incerto_em).getTime() < JANELA_INCERTA_MS
+        ? await assinaturaPelaReferencia(cliente, u.id).catch(() => null)
+        : null;
+
+    if (!assinatura) {
+      // A marca entra antes do POST: se o Asaas criar e a resposta se perder, a próxima confere.
+      await db.query("UPDATE assinaturas SET checkout_incerto_em = $2 WHERE usuario_id = $1", [u.id, agora]);
+      const corpo = {
+        customer: cliente,
+        billingType: pedido.forma,
+        value: o.precoCentavos / 100,
+        nextDueDate: new Date(agora.getTime() - 3 * 3600_000).toISOString().slice(0, 10),
+        cycle: "MONTHLY",
+        description: "KoreOS Teo, assinatura mensal",
+        externalReference: REFERENCIA(u.id),
+      };
+      try {
+        assinatura = await asaas<{ id: string }>(
+          "POST",
+          "/subscriptions",
+          cartao
+            ? {
+                ...corpo,
+                creditCard: cartao.cartao,
+                creditCardHolderInfo: { ...cartao.titular, name: cartao.cartao.holderName, email: u.email, cpfCnpj: doc },
+                ...(pedido.remoteIp ? { remoteIp: pedido.remoteIp } : {}),
+              }
+            : corpo,
+        );
+      } catch (err) {
+        if (!semCerteza(err)) {
+          await db.query("UPDATE assinaturas SET checkout_incerto_em = NULL WHERE usuario_id = $1", [u.id]);
+          if (cartao) return { ok: false, status: 422, code: "CARTAO_RECUSADO", message: `Cartão não aprovado: ${(err as AsaasErro).descricao}` };
+          throw err;
+        }
+        assinatura = await assinaturaPelaReferencia(cliente, u.id).catch(() => null);
+        if (!assinatura) return { ok: false, status: 409, code: "ASAAS_SEM_CONFIRMACAO", message: MENSAGEM_SEM_CONFIRMACAO };
+      }
+    }
+
+    await db.query(
+      `UPDATE assinaturas SET assinatura_id = $2, forma = $3, checkout_incerto_em = NULL,
+         titular = COALESCE($4::jsonb, titular),
+         status = CASE WHEN status IN ('teste', 'ativa', 'atrasada') THEN status ELSE 'aguardando' END, atualizado_em = now()
+       WHERE usuario_id = $1`,
+      [u.id, assinatura.id, pedido.forma, cartao ? JSON.stringify(cartao.guardar) : null],
+    );
+    const dados = await dadosDaPrimeiraCobranca(assinatura.id, pedido.forma);
+    if (!dados) return { ok: false, status: 409, code: "ASAAS_SEM_CONFIRMACAO", message: MENSAGEM_SEM_CONFIRMACAO };
+    await db.query("UPDATE assinaturas SET fatura_url = $2 WHERE usuario_id = $1", [u.id, dados.url]);
+    return { ok: true, ...dados };
+  }
+
   return {
     async situacao(usuarioId: string): Promise<Situacao> {
       const l = await linha(usuarioId);
@@ -132,6 +359,9 @@ export function criarCobranca(o: OpcoesCobranca) {
         cobranca_ligada: o.ligada,
         garantia_ate: l.primeiro_pagamento_em ? new Date(new Date(l.primeiro_pagamento_em).getTime() + o.garantiaDias * 86400_000) : null,
         garantia_dias: o.garantiaDias,
+        tem_documento: Boolean(l.documento),
+        forma: l.forma,
+        titular_salvo: l.titular,
       };
     },
 
@@ -139,37 +369,33 @@ export function criarCobranca(o: OpcoesCobranca) {
       return temAcesso(await linha(usuarioId));
     },
 
-    /** Cria (ou reaproveita) a assinatura e devolve o link da fatura no Asaas. */
-    async assinar(u: { id: string; nome: string; email: string }, documento: string): Promise<string> {
-      const doc = soDigitos(documento);
-      if (!doc) throw new Error("CPF ou CNPJ inválido");
+    /**
+     * Checkout dentro do Teo, como o do KoreOS (`services/billing/asaas/checkoutAsaas.js`):
+     * cartão (transparente: vai ao Asaas e não é guardado), Pix ou boleto, com o QR Code e a
+     * linha digitável devolvidos para a tela. Um por vez por pessoa. Uma assinatura ainda
+     * sem pagamento é reaproveitada (mesma forma) ou trocada; se a primeira cobrança já foi
+     * paga, nada novo é criado. Sem resposta do Asaas, confere pela referência antes de
+     * criar outra, para não cobrar duas vezes.
+     */
+    async assinar(u: { id: string; nome: string; email: string }, pedido: PedidoDeAssinatura): Promise<ResultadoDoCheckout> {
+      if (!FORMAS.has(pedido.forma)) return { ok: false, status: 400, code: "FORMA_INVALIDA", message: "Escolha cartão, Pix ou boleto." };
       const l = await linha(u.id);
-      if (l.assinatura_id && l.fatura_url && l.status !== "cancelada") return l.fatura_url;
-      const cliente =
-        l.cliente_id ??
-        (await asaas<{ id: string }>("POST", "/customers", { name: u.nome || u.email, email: u.email, cpfCnpj: doc, externalReference: REFERENCIA(u.id), notificationDisabled: false })).id;
-      // Sem teste, a primeira cobrança vence hoje (no fuso de Brasília); com teste, no fim dele.
-      const hoje = new Date(Date.now() - 3 * 3600_000);
-      const fimTeste = l.teste_ate && new Date(l.teste_ate) > new Date() ? new Date(l.teste_ate) : hoje;
-      const assinatura = await asaas<{ id: string }>("POST", "/subscriptions", {
-        customer: cliente,
-        billingType: "UNDEFINED",
-        value: o.precoCentavos / 100,
-        nextDueDate: fimTeste.toISOString().slice(0, 10),
-        cycle: "MONTHLY",
-        description: "KoreOS Teo — assinatura mensal",
-        externalReference: REFERENCIA(u.id),
-      });
-      const cobrancas = await asaas<{ data?: { invoiceUrl?: string }[] }>("GET", `/subscriptions/${assinatura.id}/payments?limit=1`);
-      const fatura = cobrancas.data?.[0]?.invoiceUrl ?? null;
-      await db.query(
-        `UPDATE assinaturas SET cliente_id = $2, assinatura_id = $3, fatura_url = $4,
-           status = CASE WHEN status = 'teste' THEN 'teste' WHEN status = 'ativa' THEN 'ativa' ELSE 'aguardando' END, atualizado_em = now()
-         WHERE usuario_id = $1`,
-        [u.id, cliente, assinatura.id, fatura],
+      if (l.isento || (l.status === "ativa" && temAcesso(l))) return { ok: false, status: 409, code: "JA_ASSINANTE", message: "A sua assinatura já está ativa." };
+      const reservou = await db.query(
+        `UPDATE assinaturas SET checkout_ate = now() + interval '3 minutes'
+          WHERE usuario_id = $1 AND (checkout_ate IS NULL OR checkout_ate < now()) RETURNING 1`,
+        [u.id],
       );
-      if (!fatura) throw new Error("o Asaas não devolveu a fatura; tente de novo em instantes");
-      return fatura;
+      if (!reservou.rowCount)
+        return { ok: false, status: 409, code: "CHECKOUT_EM_ANDAMENTO", message: "Já há um pagamento sendo processado. Aguarde alguns segundos e confira." };
+      try {
+        return await contratar(u, pedido, l);
+      } catch (err) {
+        if (semCerteza(err)) return { ok: false, status: 409, code: "ASAAS_SEM_CONFIRMACAO", message: MENSAGEM_SEM_CONFIRMACAO };
+        return { ok: false, status: 400, code: "ASAAS_RECUSOU", message: (err as AsaasErro).descricao };
+      } finally {
+        await db.query("UPDATE assinaturas SET checkout_ate = NULL WHERE usuario_id = $1", [u.id]).catch(() => undefined);
+      }
     },
 
     /**

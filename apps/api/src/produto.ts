@@ -28,7 +28,7 @@ import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
-import { criarCobranca } from "./cobranca.js";
+import { criarCobranca, type PedidoDeAssinatura } from "./cobranca.js";
 import { criarTelegram } from "./telegram.js";
 import { enderecoDeEntrada, tratarEmailRecebido, type EmailParaAssistente } from "./entrada_email.js";
 import { timingSafeEqual } from "node:crypto";
@@ -889,24 +889,42 @@ app.get("/api/teo/assinatura", async (req, reply) => {
   return cobranca.situacao(user.id);
 });
 
-app.post<{ Body: { documento?: string } }>("/api/teo/assinatura/assinar", async (req, reply) => {
+// Checkout dentro do Teo (como o do KoreOS): cartão, Pix ou boleto. O corpo traz o cartão: ele
+// vai ao Asaas e não é gravado nem logado (o log do Fastify leva só método e caminho).
+app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async (req, reply) => {
   const user = await usuarioDa(req);
-  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
-  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
-  if (!cfg.ASAAS_API_KEY) return reply.code(503).send({ erro: "A cobrança ainda não está ligada." });
-  try {
-    return { fatura: await cobranca.assinar({ id: user.id, nome: user.name, email: user.email }, String(req.body?.documento ?? "")) };
-  } catch (err) {
-    req.log.warn({ err: String(err).slice(0, 200) }, "assinatura falhou");
-    return reply.code(400).send({ erro: String((err as Error).message ?? err).replace(/^Asaas: /, "").slice(0, 200) });
+  if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
+  if (!cfg.ASAAS_API_KEY) return reply.code(503).send({ code: "SEM_COBRANCA", message: "A cobrança ainda não está ligada." });
+  const b = req.body ?? {};
+  const ip = String(req.headers["cf-connecting-ip"] ?? req.ip ?? "").split(",")[0].trim();
+  const r = await cobranca.assinar(
+    { id: user.id, nome: user.name, email: user.email },
+    {
+      forma: String(b.forma ?? "") as PedidoDeAssinatura["forma"],
+      documento: typeof b.cpfCnpj === "string" ? b.cpfCnpj : undefined,
+      cartao: (b.cartao ?? undefined) as PedidoDeAssinatura["cartao"],
+      titular: (b.titular ?? undefined) as PedidoDeAssinatura["titular"],
+      remoteIp: ip || undefined,
+    },
+  );
+  reply.header("Cache-Control", "no-store");
+  if (!r.ok) {
+    req.log.warn({ usuario: user.id, code: r.code }, "checkout do Teo recusado");
+    return reply.code(r.status).send({ code: r.code, message: r.message });
   }
+  req.log.info({ usuario: user.id, forma: r.forma, situacao: r.situacao }, "checkout do Teo");
+  return r;
 });
 
-app.post("/api/teo/assinatura/cancelar", async (req, reply) => {
+app.post<{ Body: { motivo?: unknown } }>("/api/teo/assinatura/cancelar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   const r = await cobranca.cancelar(user.id);
+  // O motivo (opcional, do diálogo de cancelar) fica no log para a equipe ler.
+  const motivo = String(req.body?.motivo ?? "").trim().slice(0, 500);
+  req.log.info({ usuario: user.id, garantia: r.garantia, motivo: motivo || undefined }, "assinatura do Teo cancelada");
   if (r.garantia) {
     const a = await assistenteDoUsuario(db, user.id);
     if (a) supervisor.parar(a.id);
