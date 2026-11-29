@@ -33,6 +33,8 @@ export interface DepsControle {
    * pessoal), sem limite.
    */
   franquia?: { limites: Limites; desviar: boolean } | null;
+  /** Resumo dos grupos acompanhados (grupos_resumo.ts), para o comando "grupos". */
+  resumoDosGrupos?(): Promise<string>;
   db: Db;
   ia: Ia;
   evolution: Evolution;
@@ -87,6 +89,7 @@ export type Comando =
   | { tipo: "esquecer"; id: number }
   | { tipo: "estudar" }
   | { tipo: "raiox" }
+  | { tipo: "grupos" }
   | { tipo: "cobrar"; nome: string }
   | { tipo: "autonomia"; nome?: string; nivel?: number }
   | { tipo: "pausa" }
@@ -135,6 +138,7 @@ export function lerComando(texto: string): Comando {
   if ((m = t.match(/^esquece(?:\s+(?:a\s+)?(?:regra|li[çc][ãa]o))?\s+#?(\d+)$/i))) return { tipo: "esquecer", id: Number(m[1]) };
   if (/^(estuda|estudar)[.!]?$/i.test(t)) return { tipo: "estudar" };
   if (/^raio[\s-]?x[.!?]?$/i.test(t)) return { tipo: "raiox" };
+  if (/^(grupos|resumo dos grupos)[.!?]?$/i.test(t)) return { tipo: "grupos" };
   if ((m = t.match(/^cobra(?:r)?\s+(.+)$/i))) return { tipo: "cobrar", nome: m[1].trim() };
   if (/^autonomia[.!?]?$/i.test(t)) return { tipo: "autonomia" };
   if ((m = t.match(/^autonomia\s+(.+?)\s+([0-3])$/i))) return { tipo: "autonomia", nome: m[1].trim(), nivel: Number(m[2]) };
@@ -228,6 +232,7 @@ const AJUDA_TOPICOS: Record<string, { titulo: string; linhas: string[] }> = {
       "",
       "`resumo` o que precisa de você hoje",
       "`raio-x` quem está sem resposta, o que você prometeu e quem esfriou",
+      "`grupos` o que rolou hoje nos grupos que você acompanha",
       "`caderno` o que estou acompanhando entre nós · `esquece caderno` zera",
     ],
   },
@@ -281,7 +286,8 @@ const AJUDA_TOPICOS: Record<string, { titulo: string; linhas: string[] }> = {
     linhas: [
       "Nos grupos eu só leio quando citam você. Para mudar:",
       "",
-      "`acompanha Obra do Largo` leio tudo e descrevo as fotos",
+      "`acompanha Obra do Largo` leio tudo, descrevo as fotos e resumo às 19h",
+      "`grupos` o resumo de hoje dos grupos que você acompanha",
       "`solta Obra do Largo` volta ao normal",
       "`promo Ofertas Tech` vira grupo de promoção (ver `ajuda ofertas`)",
       "`fora Grupo da Família` tiro o grupo do Teo",
@@ -360,7 +366,7 @@ const AJUDA_TUDO = [
   "📖 *Todos os comandos*",
   "",
   "📋 *Seu dia*",
-  "`resumo` · `raio-x` · `caderno` (o que estou acompanhando) · `esquece caderno`",
+  "`resumo` · `raio-x` · `grupos` · `caderno` (o que estou acompanhando) · `esquece caderno`",
   "",
   "🔤 *Pelas letras*",
   "`resolvi B` já resolveu por fora",
@@ -488,6 +494,8 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       const ok = await repo.desativarPerfil(deps.db, c.id);
       return deps.avisar(ok ? `🗑️ Esqueci o #${c.id}.` : `🔍 Não achei regra ou lição #${c.id}.`);
     }
+    case "grupos":
+      return deps.avisar(deps.resumoDosGrupos ? await deps.resumoDosGrupos() : "👥 O resumo dos grupos não está ligado aqui.");
     case "raiox":
       return deps.avisar((await raioXParaEnviar(deps.db)).texto);
     case "estudar": {
