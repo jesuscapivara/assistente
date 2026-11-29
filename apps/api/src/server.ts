@@ -246,6 +246,7 @@ export function criarServidor(opts: {
         messageId: txt("messageId"),
         emResposta: txt("emResposta"),
         referencias: txt("referencias"),
+        caixa: txt("caixa"),
         data: Number.isNaN(data.getTime()) ? new Date() : data,
       });
       return { ok: true };

@@ -25,6 +25,7 @@ export interface EmailRecebido {
   messageId: string;
   emResposta: string;
   referencias: string;
+  caixa?: string;
 }
 
 export interface DepsCaixa {
@@ -130,8 +131,8 @@ export function comCaixaEncaminhada(g: Google, db: Db): Google {
  */
 export async function receberEmail(deps: DepsCaixa, e: EmailRecebido): Promise<boolean> {
   const ins = await deps.db.query(
-    `INSERT INTO emails_recebidos (id, message_id, em_resposta, referencias, de, para, assunto, texto, data)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO NOTHING`,
+    `INSERT INTO emails_recebidos (id, message_id, em_resposta, referencias, de, para, assunto, texto, data, caixa)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING`,
     [
       e.id.slice(0, 200),
       e.messageId.slice(0, 500),
@@ -142,6 +143,7 @@ export async function receberEmail(deps: DepsCaixa, e: EmailRecebido): Promise<b
       e.assunto.slice(0, 500),
       e.texto.slice(0, 50_000),
       e.data,
+      (e.caixa ?? "").slice(0, 300),
     ],
   );
   if (!ins.rowCount) return false;

@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { assuntoBase, comCaixaEncaminhada, receberEmail, temGmail, type EmailRecebido } from "../src/caixa_email.js";
 import { abrirDb, migrar, type Db } from "../src/db.js";
-import { confirmacaoDoGmail, locaisCitados, tratarEmailRecebido } from "../src/entrada_email.js";
+import { caixaDeOrigem, confirmacaoDoGmail, locaisCitados, tratarEmailRecebido } from "../src/entrada_email.js";
 import type { Google } from "../src/google.js";
 import { vigiarEmail } from "../src/vigia.js";
 
@@ -28,6 +28,12 @@ describe("regras do e-mail encaminhado", () => {
     const h = { "X-Forwarded-To": "eabcdefghjkmn@mail.koreos.pro", To: "lucas@gmail.com" };
     expect(locaisCitados([["lucas@gmail.com"], h], DOMINIO)).toEqual(["eabcdefghjkmn"]);
     expect(locaisCitados(["teo@mail.koreos.pro", "eabc@mail.koreos.pro"], DOMINIO)).toEqual([]);
+  });
+
+  it("acha a caixa que encaminhou nos cabeçalhos", () => {
+    expect(caixaDeOrigem({ "x-forwarded-for": "Lucas@Gmail.com eabcdefghjkmn@mail.koreos.pro" }, DOMINIO)).toBe("lucas@gmail.com");
+    expect(caixaDeOrigem({ "Delivered-To": "eabcdefghjkmn@mail.koreos.pro", "X-Original-To": "obra@empresa.com.br" }, DOMINIO)).toBe("obra@empresa.com.br");
+    expect(caixaDeOrigem({}, DOMINIO)).toBe("");
   });
 
   it("reconhece a confirmação de encaminhamento do Gmail", () => {

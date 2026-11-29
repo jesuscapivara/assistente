@@ -142,11 +142,13 @@ export function Email() {
 
       <Card className="mt-3">
         <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>Seu endereço no Teo</CardTitle>
-            {e === null ? null : recebendo ? <Badge variant="success">Recebendo</Badge> : <Badge>Nenhum e-mail ainda</Badge>}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle>Seu endereço no Teo</CardTitle>
+              {e === null ? null : recebendo ? <Badge variant="success">Recebendo</Badge> : <Badge>Nenhum e-mail ainda</Badge>}
+            </div>
+            <CardSubtitle>Encaminhe para cá quantas caixas quiser: pessoal, da empresa, de outro provedor. O Teo reconhece cada uma sozinho.</CardSubtitle>
           </div>
-          <CardSubtitle>Encaminhe para cá quantas caixas quiser: pessoal, da empresa, de outro provedor. O Teo reconhece cada uma pelo destinatário.</CardSubtitle>
         </CardHeader>
         <CardBody>
           {e === null ? (

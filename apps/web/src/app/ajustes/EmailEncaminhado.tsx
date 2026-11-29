@@ -25,13 +25,15 @@ export function EmailEncaminhado() {
   return (
     <Card>
       <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>E-mail</CardTitle>
-          {n ? <Badge variant="success">{n === 1 ? "1 caixa encaminhando" : `${n} caixas encaminhando`}</Badge> : <Badge>Desligado</Badge>}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <CardTitle>E-mail</CardTitle>
+            {n ? <Badge variant="success">{n === 1 ? "1 caixa encaminhando" : `${n} caixas encaminhando`}</Badge> : <Badge>Desligado</Badge>}
+          </div>
+          <CardSubtitle>
+            Encaminhe uma cópia das suas caixas (pessoal, da empresa, de qualquer provedor) e o Teo avisa quando chega e-mail de quem importa.
+          </CardSubtitle>
         </div>
-        <CardSubtitle>
-          Encaminhe uma cópia das suas caixas (pessoal, da empresa, de qualquer provedor) e o Teo avisa quando chega e-mail de quem importa.
-        </CardSubtitle>
       </CardHeader>
       <CardBody>
         <Link href="/email" className={buttonVariants({ variant: "secondary", size: "sm" })}>

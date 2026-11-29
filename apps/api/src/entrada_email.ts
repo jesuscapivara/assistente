@@ -19,6 +19,8 @@ export interface EmailParaAssistente {
   messageId: string;
   emResposta: string;
   referencias: string;
+  /** A caixa que encaminhou (ex.: o Gmail da pessoa); vazia quando não dá para saber. */
+  caixa: string;
 }
 
 const LOCAL = /^e[a-z0-9]{12}$/;
@@ -65,6 +67,20 @@ const cabecalho = (h: unknown, nome: string): string => {
   for (const [k, v] of Object.entries(h as Record<string, unknown>)) if (k.toLowerCase() === nome) return Array.isArray(v) ? v.join(" ") : String(v ?? "");
   return "";
 };
+
+/**
+ * A caixa que encaminhou: o Gmail põe "X-Forwarded-For: caixa destino"; outros provedores, o
+ * Delivered-To ou o X-Original-To. O "Para" do Resend é o nosso endereço (o envelope).
+ */
+export function caixaDeOrigem(h: unknown, dominio: string): string {
+  const nossos = (x: string) => x.toLowerCase().endsWith(`@${dominio}`);
+  const enderecos = (v: string) => v.toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+[a-z]/g) ?? [];
+  for (const nome of ["x-forwarded-for", "delivered-to", "x-original-to"]) {
+    const achado = enderecos(cabecalho(h, nome)).find((x) => !nossos(x));
+    if (achado) return achado;
+  }
+  return "";
+}
 
 /** Confirmação de encaminhamento do Gmail: o código e o link que a pessoa precisa ver. */
 export function confirmacaoDoGmail(de: string, assunto: string, texto: string): { codigo: string; link: string } | null {
@@ -118,6 +134,7 @@ export async function tratarEmailRecebido(deps: DepsEntrada, evento: { type?: st
     messageId: String(m.message_id ?? cabecalho(m.headers, "message-id")),
     emResposta: cabecalho(m.headers, "in-reply-to"),
     referencias: cabecalho(m.headers, "references"),
+    caixa: caixaDeOrigem(m.headers, deps.dominio),
   };
   const conf = confirmacaoDoGmail(de, assunto, texto);
   for (const d of donos.rows) {
