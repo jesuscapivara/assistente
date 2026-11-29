@@ -9,3 +9,6 @@ export const EMPRESA = {
   cnpj: "67.218.207/0001-08",
   endereco: "Avenida Santo Antônio, 348, Coxipó, Cuiabá MT, 78085-630",
 };
+/** Contato das páginas legais e do suporte; o alternativo é o geral da KoreOS. */
+export const EMAIL_CONTATO = "teo@mail.koreos.pro";
+export const EMAIL_ALTERNATIVO = "contato@koreos.pro";

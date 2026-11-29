@@ -1,0 +1,46 @@
+/*
+ * Páginas legais do Teo (termos, privacidade, reembolso) na marca Limão. Copiado de
+ * ro7/vm/koreos-landing-next/components/pages/institucional.css, só com o comum e o
+ * bloco das legais (sumário à esquerda, texto longo à direita); as outras páginas
+ * institucionais do KoreOS não existem aqui. Cor só por token de marca.css.
+ */
+
+/* ---------- comum ---------- */
+.kore .inst-topo{padding-top:72px;padding-bottom:72px}
+.kore .inst-topo .t-hero{margin-top:26px;max-width:18ch}
+.kore .inst-topo .t-sec{margin-top:22px;max-width:22ch}
+/* ---------- legais: texto longo ---------- */
+.kore .legal-grade{display:grid;grid-template-columns:240px minmax(0,1fr);gap:56px;margin-top:48px;align-items:start}
+.kore .sumario{position:sticky;top:96px;border-top:1.5px solid var(--ink);padding-top:14px}
+.kore .sumario .rot{font:500 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+.kore .sumario ol{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.kore .sumario a{display:block;padding:6px 0;font-size:14px;line-height:1.35;color:var(--ink);text-decoration:none}
+.kore .sumario a:hover{text-decoration:underline;text-underline-offset:3px}
+.kore .legal-meta{margin-top:18px;display:grid;gap:4px}
+.kore .legal-meta p{margin:0}
+.kore .texto-longo{max-width:70ch;font-size:16.5px;line-height:1.7;color:var(--ink)}
+.kore .texto-longo section{padding:28px 0;border-top:1.5px solid var(--linha);scroll-margin-top:96px}
+.kore .texto-longo section:first-child{border-top:0;padding-top:0}
+.kore .texto-longo h2{font:300 clamp(24px,2.4cqi,30px)/1.15 var(--display);letter-spacing:-.02em;margin:0 0 14px}
+.kore .texto-longo h3{font:600 17px/1.35 var(--texto);margin:22px 0 8px}
+.kore .texto-longo p{margin:0 0 12px;color:var(--muted)}
+.kore .texto-longo strong{color:var(--ink);font-weight:600}
+.kore .texto-longo ul{list-style:disc;margin:0 0 12px;padding-left:1.2em;color:var(--muted);display:grid;gap:8px}
+.kore .texto-longo ol{list-style:decimal;margin:0 0 12px;padding-left:1.4em;color:var(--muted);display:grid;gap:8px}
+.kore .texto-longo li::marker{color:var(--ink)}
+.kore .texto-longo a{color:var(--ink);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px;overflow-wrap:anywhere}
+.kore .texto-longo code{font:400 13.5px var(--mono);background:var(--polpa);padding:2px 6px;border-radius:4px;overflow-wrap:anywhere}
+.kore .texto-longo blockquote{margin:16px 0;border-left:3px solid var(--ink);padding:4px 0 4px 18px;color:var(--muted);font-size:15px}
+.kore .texto-longo .tabela{overflow-x:auto;margin:8px 0 18px}
+.kore .texto-longo table{width:100%;min-width:520px;border-collapse:collapse;font-size:14.5px;font-variant-numeric:tabular-nums}
+.kore .texto-longo th,.kore .texto-longo td{padding:11px 10px 11px 0;border-bottom:1px solid var(--linha);text-align:left;vertical-align:top;color:var(--muted)}
+.kore .texto-longo thead th{font:500 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink);border-bottom:1.5px solid var(--ink)}
+.kore .texto-longo tr.total td{color:var(--ink);font-weight:600;border-bottom:1.5px solid var(--ink)}
+.kore .texto-longo .rodape-legal{margin-top:8px;padding-top:22px;border-top:1.5px solid var(--linha);font-size:14px}
+
+/* ---------- celular ---------- */
+@container kore (max-width:760px){
+  .kore .inst-topo{padding-top:64px;padding-bottom:56px}
+  .kore .legal-grade{grid-template-columns:minmax(0,1fr);gap:32px}
+  .kore .sumario{position:static}
+}

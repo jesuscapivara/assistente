@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { cookies } from "next/headers";
 import { Footer } from "@/componentes/site/Footer";
 import { Header } from "@/componentes/site/Header";
 import { Limao, LimaoPolpa } from "@/componentes/site/Limao";
 import { Plano } from "@/componentes/site/Plano";
 import { DIAS_GARANTIA, EMAIL_CONVITE } from "@/componentes/site/constantes";
 import { FAQS } from "@/componentes/site/faq";
+import { temSessao } from "@/componentes/site/sessao";
 
 /*
  * Landing de vendas do KoreOS Teo, na raiz de teo.koreos.pro. Visual das "pranchas"
@@ -44,14 +44,6 @@ function Chamada({ segundo }: { segundo?: React.ReactNode }) {
       </p>
     </>
   );
-}
-
-/**
- * Só a presença do cookie de sessão do Teo decide o "Entrar": a landing não chama a
- * API a cada visita. Cookie vencido leva a /inicio, que manda de volta para /entrar.
- */
-async function temSessao() {
-  return (await cookies()).getAll().some((c) => /^(__Secure-)?teo\.session_token$/.test(c.name));
 }
 
 export default async function Landing() {

@@ -31,6 +31,7 @@ export function Footer() {
           <h2>Legal</h2>
           <Link href="/termos">Termos de uso</Link>
           <Link href="/privacidade">Privacidade</Link>
+          <Link href="/reembolso">Reembolso</Link>
         </nav>
       </div>
       <div className="base">

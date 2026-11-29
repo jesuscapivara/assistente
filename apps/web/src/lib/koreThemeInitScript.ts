@@ -10,7 +10,7 @@
 export const CHAVE_TEMA = "teo-tema";
 
 /** Rotas sempre no claro: a landing, as telas de entrada e as páginas legais. */
-export const ROTAS_CLARAS = /^\/(entrar|cadastro|esqueci-senha|redefinir-senha|conectar-agente|termos|privacidade)?\/?$/;
+export const ROTAS_CLARAS = /^\/(entrar|cadastro|esqueci-senha|redefinir-senha|conectar-agente|termos|privacidade|reembolso)?\/?$/;
 
 export const KORE_THEME_INIT_SCRIPT = `(function(){
   try{
