@@ -2,7 +2,7 @@
 
 /**
  * "O Teo conhece as suas pessoas" (planos Solo e Duo; Lucas, 29/11/2026). Parte 1: a pessoa escolhe
- * até 3 conversas (um cliente, obrigatório; um amigo e um familiar, opcionais) e o Teo estuda essas
+ * até 3 conversas (um cliente, um amigo e um familiar; ao menos uma, qualquer) e o Teo estuda essas
  * por conta dele, mostrando o que entendeu. Parte 2: o agente de IA dela estuda o resto pelo MCP,
  * com o pedido pronto para abrir no Claude ou no ChatGPT, ou copiar.
  */
@@ -27,10 +27,10 @@ interface Pessoa {
   nome: string;
 }
 
-const PAPEIS: { papel: Papel; titulo: string; dica: string; Icone: LucideIcon; tom: "info" | "ok" | "alerta"; exigido: boolean }[] = [
-  { papel: "cliente", titulo: "Um cliente", dica: "alguém com quem você trabalha", Icone: Briefcase, tom: "info", exigido: true },
-  { papel: "amigo", titulo: "Um amigo", dica: "para o Teo ver o seu jeito informal", Icone: Smile, tom: "ok", exigido: false },
-  { papel: "familia", titulo: "Alguém da família", dica: "como você fala com quem é de casa", Icone: Heart, tom: "alerta", exigido: false },
+const PAPEIS: { papel: Papel; titulo: string; dica: string; Icone: LucideIcon; tom: "info" | "ok" | "alerta" }[] = [
+  { papel: "cliente", titulo: "Um cliente", dica: "alguém com quem você trabalha", Icone: Briefcase, tom: "info" },
+  { papel: "amigo", titulo: "Um amigo", dica: "para o Teo ver o seu jeito informal", Icone: Smile, tom: "ok" },
+  { papel: "familia", titulo: "Alguém da família", dica: "como você fala com quem é de casa", Icone: Heart, tom: "alerta" },
 ];
 
 function Escolher({
@@ -65,7 +65,7 @@ function Escolher({
         <LadrilhoIcone icone={p.Icone} tom={p.tom} tamanho="sm" />
         <div className="min-w-0">
           <p className="m-0 text-sm font-medium text-[var(--color-text-primary)]">
-            {p.titulo} <span className="text-caption font-normal text-[var(--color-text-tertiary)]">{p.exigido ? "obrigatório" : "opcional"}</span>
+            {p.titulo}
           </p>
           <p className="m-0 text-caption text-[var(--color-text-secondary)]">{p.dica}</p>
         </div>
@@ -147,8 +147,8 @@ export function EstudoDoTeo({ inicial, agenteLigado }: { inicial: Estudo; agente
     <div className="flex flex-col gap-5">
       <section className="flex flex-col gap-3">
         <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-          <strong className="text-[var(--color-text-primary)]">1. Escolha até 3 conversas.</strong> O Teo lê essas para aprender quem é quem e o seu jeito de
-          escrever com cada tipo de pessoa.
+          <strong className="text-[var(--color-text-primary)]">1. Escolha ao menos uma conversa (até 3).</strong> O Teo lê essas para aprender quem é quem e o
+          seu jeito de escrever com cada tipo de pessoa. Usa o Teo só para a vida pessoal? Pule o cliente.
         </p>
         {refazendo ? (
           <>
@@ -166,7 +166,7 @@ export function EstudoDoTeo({ inicial, agenteLigado }: { inicial: Estudo; agente
             </div>
             {erro ? <p className="m-0 text-sm text-[var(--state-bad-text)]">{erro}</p> : null}
             <div>
-              <Button type="button" variant="primary" disabled={!escolha.cliente || estudando} onClick={() => void estudar()}>
+              <Button type="button" variant="primary" disabled={!Object.values(escolha).some(Boolean) || estudando} onClick={() => void estudar()}>
                 <Sparkles size={15} aria-hidden /> {estudando ? "Estudando… (leva uns segundos)" : "Estudar estas conversas"}
               </Button>
             </div>

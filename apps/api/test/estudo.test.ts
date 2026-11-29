@@ -55,8 +55,8 @@ describe.skipIf(!URL_TESTE)("estudo das pessoas", () => {
     await conversa(GRUPO, 20, true);
   });
 
-  it("estuda as escolhidas com a relação dita pela pessoa; sem cliente, recusa", async () => {
-    await expect(estudarEscolhidas(deps(), [{ papel: "amigo", jid: AMIGO }])).rejects.toThrow(/cliente/);
+  it("estuda as escolhidas com a relação dita pela pessoa; basta uma, qualquer", async () => {
+    await expect(estudarEscolhidas(deps(), [])).rejects.toThrow(/ao menos uma/);
     const s = await estudarEscolhidas(deps(), [
       { papel: "cliente", jid: CLIENTE },
       { papel: "amigo", jid: AMIGO },
@@ -77,7 +77,8 @@ describe.skipIf(!URL_TESTE)("estudo das pessoas", () => {
   });
 
   it("o agente estuda o resto pelo MCP: recebe as conversas sem ficha e grava cada uma", async () => {
-    await estudarEscolhidas(deps(), [{ papel: "cliente", jid: CLIENTE }]);
+    // Só a família, sem cliente: vale.
+    await estudarEscolhidas(deps(), [{ papel: "familia", jid: CLIENTE }]);
     const app = criarServidor({
       webhookToken: "w".repeat(20),
       aoEvento: async () => {},

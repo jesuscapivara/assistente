@@ -1,6 +1,6 @@
 /**
  * Estudo das pessoas nos planos Solo e Duo do KoreOS Teo (Lucas, 29/11/2026): no onboarding, a
- * pessoa escolhe até 3 conversas (um cliente, obrigatório; um amigo e um familiar, opcionais) e o
+ * pessoa escolhe até 3 conversas (um cliente, um amigo e um familiar; ao menos uma, qualquer) e o
  * Teo estuda essas por conta dele, no modelo leve, com o retrato do dono tirado delas. O resto
  * das conversas é estudado pelo agente de IA da pessoa, pelo MCP (`conversas_para_estudar` e
  * `gravar_estudo`), na assinatura dela: a IA nossa fica só com o fundo mínimo.
@@ -37,7 +37,8 @@ export async function escolhidas(db: Db): Promise<Escolha[]> {
  */
 export async function estudarEscolhidas(deps: DepsConhecer, lista: Escolha[]) {
   const validas = lista.filter((e) => PAPEIS.includes(e.papel) && e.jid).slice(0, 3);
-  if (!validas.some((e) => e.papel === "cliente")) throw new Error("Escolha ao menos a conversa com um cliente.");
+  // Ao menos uma, qualquer: quem usa o Teo só para a vida pessoal não tem cliente.
+  if (!validas.length) throw new Error("Escolha ao menos uma conversa.");
   const jids = new Set<string>();
   const finais: Escolha[] = [];
   for (const e of validas) {

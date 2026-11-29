@@ -181,7 +181,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
               resumo={resumoDe("estudo")}
               aberto={aberto === "estudo"}
               travado={!whatsapp ? "Depois do WhatsApp." : undefined}
-              dica="Escolha um cliente (e, se quiser, um amigo e um familiar). O seu agente estuda o resto."
+              dica="Escolha ao menos uma conversa: um cliente, um amigo ou alguém da família. O seu agente estuda o resto."
             >
               {estudo ? <EstudoDoTeo inicial={estudo} agenteLigado={agente} /> : <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>}
             </Passo>
