@@ -27,6 +27,12 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
   const [enviando, setEnviando] = useState(false);
   const [confirmarSaida, setConfirmarSaida] = useState(false);
 
+  // A página trouxe o estado novo (`AtualizarSozinho`): conectou ou caiu em outro lugar. Só a
+  // virada de/para conectado vale, para não apagar o código que está na tela durante o pareamento.
+  useEffect(() => {
+    setS((atual) => ((inicial.estado === "conectado") !== (atual.estado === "conectado") ? inicial : atual));
+  }, [inicial]);
+
   // Pareando: confere a cada 4 s se o celular confirmou; no QR, troca a imagem a cada 20 s.
   useEffect(() => {
     if (s.estado !== "pareando") return;

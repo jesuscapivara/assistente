@@ -401,7 +401,11 @@ app.get("/api/teo/conexoes", async (req, reply) => {
   };
 });
 
-app.get<{ Params: { provedor: string } }>("/api/teo/conexoes/:provedor/ligar", async (req, reply) => {
+// Para onde a autorização volta: o passo a passo (`/comecar`) ou as Conexões. Lista fechada, para
+// a volta nunca virar redirecionamento aberto.
+const VOLTAS = new Set(["conexoes", "comecar"]);
+
+app.get<{ Params: { provedor: string }; Querystring: { volta?: string } }>("/api/teo/conexoes/:provedor/ligar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.redirect("/entrar?volta=%2Fconexoes", 303);
   const achado = provedorDe(req.params.provedor);
@@ -409,8 +413,10 @@ app.get<{ Params: { provedor: string } }>("/api/teo/conexoes/:provedor/ligar", a
   const [nome, p] = achado;
   const a = await assistenteDoUsuario(db, user.id);
   if (!a || a.estado === "novo") return reply.redirect("/conexoes?erro=whatsapp", 303);
-  // O estado amarra a volta a este navegador (CSRF do OAuth): cookie só do host, 10 min.
-  const estado = `${nome}.${randomBytes(24).toString("base64url")}`;
+  // O estado amarra a volta a este navegador (CSRF do OAuth): cookie só do host, 10 min. A tela de
+  // volta vai no fim do estado, que o cookie confere inteiro.
+  const volta = VOLTAS.has(String(req.query.volta)) ? String(req.query.volta) : "conexoes";
+  const estado = `${nome}.${randomBytes(24).toString("base64url")}.${volta}`;
   reply.header("Set-Cookie", `${COOKIE_ESTADO}=${estado}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${seguro}`);
   const u = new URL(p.autorizar);
   u.search = new URLSearchParams({
@@ -434,12 +440,14 @@ app.get<{ Params: { provedor: string }; Querystring: { code?: string; state?: st
     const [nome, p] = achado;
     const estado = lerCookie(req, COOKIE_ESTADO);
     reply.header("Set-Cookie", `${COOKIE_ESTADO}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${seguro}`);
-    if (req.query.error) return reply.redirect(`/conexoes?${nome}=cancelado`, 303);
+    const fim = String(estado ?? "").split(".").at(-1) ?? "";
+    const destino = `/${VOLTAS.has(fim) ? fim : "conexoes"}`;
+    if (req.query.error) return reply.redirect(`${destino}?${nome}=cancelado`, 303);
     if (!estado || estado !== req.query.state || !estado.startsWith(`${nome}.`) || !req.query.code) {
-      return reply.redirect(`/conexoes?${nome}=erro`, 303);
+      return reply.redirect(`${destino}?${nome}=erro`, 303);
     }
     const a = await assistenteDoUsuario(db, user.id);
-    if (!a) return reply.redirect("/conexoes", 303);
+    if (!a) return reply.redirect(destino, 303);
     const r = await fetch(p.token, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -454,7 +462,7 @@ app.get<{ Params: { provedor: string }; Querystring: { code?: string; state?: st
     const t = (await r?.json().catch(() => null)) as { refresh_token?: string; id_token?: string; scope?: string } | null;
     if (!r?.ok || !t?.refresh_token) {
       req.log.warn({ status: r?.status, provedor: nome, assistente: a.id }, "troca do código OAuth falhou");
-      return reply.redirect(`/conexoes?${nome}=erro`, 303);
+      return reply.redirect(`${destino}?${nome}=erro`, 303);
     }
     // A conta vem no id_token, que o provedor acabou de entregar por canal direto.
     let conta: string | null = null;
@@ -472,7 +480,7 @@ app.get<{ Params: { provedor: string }; Querystring: { code?: string; state?: st
       [a.id, nome, cofre.cifrar(t.refresh_token), conta, escopos],
     );
     await reiniciarAssistente(user.id);
-    return reply.redirect(`/conexoes?${nome}=ok`, 303);
+    return reply.redirect(`${destino}?${nome}=ok`, 303);
   },
 );
 
@@ -669,7 +677,7 @@ app.post("/mcp", async (req, reply) => {
   const acesso = await oauth.acessoDoToken(req.headers.authorization);
   const id = acesso?.assistente;
   if (id && !(await acessoDoAssistente(id)))
-    return reply.code(402).send({ jsonrpc: "2.0", error: { code: -32000, message: `O Teo está sem assinatura ativa. Assine em ${origem}/inicio para continuar.` }, id: null });
+    return reply.code(402).send({ jsonrpc: "2.0", error: { code: -32000, message: `O Teo está sem assinatura ativa. Assine em ${origem}/ajustes para continuar.` }, id: null });
   if (!id) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
   const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
   if (!a || !supervisor.rodando(a.id)) {
@@ -1185,7 +1193,7 @@ async function vigiarConexoes() {
       const pode = await cobranca.temAcesso(a.user_id);
       if (!pode && supervisor.rodando(a.id)) {
         // Teste acabou ou pagamento em atraso além da tolerância: o assistente para (a memória fica).
-        await central.entregar(a.id, { texto: `O seu teste grátis do Teo acabou. Para ele voltar a ler e avisar, assine em ${origem}/inicio.` }).catch(() => []);
+        await central.entregar(a.id, { texto: `O Teo está sem assinatura ativa. Para ele voltar a ler e avisar, assine em ${origem}/ajustes.` }).catch(() => []);
         supervisor.parar(a.id);
         app.log.info({ assistente: a.id }, "assistente parado: sem assinatura");
       }

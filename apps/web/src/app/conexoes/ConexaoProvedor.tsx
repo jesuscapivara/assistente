@@ -41,6 +41,8 @@ export function ConexaoProvedor(p: {
   situacao: Situacao;
   habilitado: boolean;
   aviso?: string;
+  /** Tela para onde a autorização volta (o passo a passo ou as Conexões). */
+  volta?: "conexoes" | "comecar";
 }) {
   const router = useRouter();
   const [desligando, setDesligando] = useState(false);
@@ -80,7 +82,7 @@ export function ConexaoProvedor(p: {
           ) : (
             <div className="flex gap-2">
               {/* Link comum: a autorização passa pela API e pelo site do provedor. */}
-              <a href={`/api/teo/conexoes/${p.provedor}/ligar`} className={buttonVariants({ variant: s.ligado ? "secondary" : "primary", size: "sm" })}>
+              <a href={`/api/teo/conexoes/${p.provedor}/ligar?volta=${p.volta ?? "conexoes"}`} className={buttonVariants({ variant: s.ligado ? "secondary" : "primary", size: "sm" })}>
                 {s.ligado ? "Ligar de novo" : `Ligar ${p.nome}`}
               </a>
               {s.ligado ? (

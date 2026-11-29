@@ -36,6 +36,21 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
     const r = await fetch("/api/teo/avisos", { cache: "no-store" }).catch(() => null);
     if (r?.ok) setS(await r.json());
   }
+  // O Telegram liga lá no app (Iniciar): confere a cada 5 s com a aba à vista e na volta para ela.
+  useEffect(() => {
+    const conferir = () => {
+      if (document.visibilityState === "visible") void recarregar();
+    };
+    const t = setInterval(conferir, 5000);
+    window.addEventListener("focus", conferir);
+    document.addEventListener("visibilitychange", conferir);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", conferir);
+      document.removeEventListener("visibilitychange", conferir);
+    };
+  }, []);
+
   useEffect(() => {
     void recarregar();
     setIos({

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
+import { useEffect, useState } from "react";
+import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input, cn } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import type { Agentes } from "@/lib/tipos";
 import { PERMISSOES, rotuloDaPermissao, type Permissao } from "@/lib/permissoes";
@@ -9,7 +9,7 @@ import { PERMISSOES, rotuloDaPermissao, type Permissao } from "@/lib/permissoes"
 const data = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "nunca";
 
-function Copiar({ texto }: { texto: string }) {
+function Copiar({ texto, rotulo = "Copiar" }: { texto: string; rotulo?: string }) {
   const [feito, setFeito] = useState(false);
   return (
     <Button
@@ -21,20 +21,38 @@ function Copiar({ texto }: { texto: string }) {
         setTimeout(() => setFeito(false), 1500);
       }}
     >
-      {feito ? "Copiado" : "Copiar"}
+      {feito ? "Copiado" : rotulo}
     </Button>
   );
 }
 
-/** Claude, Claude Code e outros agentes MCP: como ligar, quem está ligado, revogar, chave. */
+type Qual = "claude" | "chatgpt" | "code" | "outro";
+
+const AGENTES: { id: Qual; nome: string }[] = [
+  { id: "claude", nome: "Claude" },
+  { id: "chatgpt", nome: "ChatGPT" },
+  { id: "code", nome: "Claude Code" },
+  { id: "outro", nome: "Outro" },
+];
+
+/**
+ * O agente de IA da pessoa (Claude, ChatGPT, Claude Code ou outro MCP): o passo a passo de
+ * cada um, quem está ligado, revogar e a chave pessoal (em "Avançado", porque quase ninguém
+ * precisa). A lista se atualiza sozinha: a autorização acontece na aba do agente, e a página
+ * que usa este cartão roda o `AtualizarSozinho`, que traz o `inicial` novo.
+ */
 export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habilitado: boolean }) {
   const [agentes, setAgentes] = useState(inicial);
+  const [qual, setQual] = useState<Qual>("claude");
   const [rotulo, setRotulo] = useState("");
   const [permissao, setPermissao] = useState<Permissao>("enviar");
   const [chave, setChave] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
   const comando = `claude mcp add --transport http teo ${agentes.endereco}`;
+
+  // A página trouxe o estado novo (o agente autorizou em outra aba): vale o do servidor.
+  useEffect(() => setAgentes(inicial), [inicial]);
 
   async function recarregar() {
     const r = await fetch("/api/teo/agentes", { cache: "no-store" }).catch(() => null);
@@ -63,14 +81,57 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
     await recarregar();
   }
 
+  const endereco = (
+    <div className="flex items-center gap-2">
+      <code className="min-w-0 flex-1 truncate rounded-lg bg-[var(--color-surface-hover)] px-3 py-2 text-sm">{agentes.endereco}</code>
+      <Copiar texto={agentes.endereco} rotulo="Copiar endereço" />
+    </div>
+  );
+
+  const passos: Record<Qual, React.ReactNode[]> = {
+    claude: [
+      <>
+        Abra o{" "}
+        <a className="underline" href="https://claude.ai/settings/connectors" target="_blank" rel="noreferrer">
+          Claude › Configurações › Conectores
+        </a>{" "}
+        (na web; depois vale no celular também).
+      </>,
+      <>Clique em “Adicionar conector personalizado”, dê o nome “Teo” e cole o endereço acima.</>,
+      <>Clique em Conectar e autorize com esta mesma conta do Teo.</>,
+    ],
+    chatgpt: [
+      <>
+        No{" "}
+        <a className="underline" href="https://chatgpt.com/#settings/Connectors" target="_blank" rel="noreferrer">
+          ChatGPT › Configurações › Apps e conectores
+        </a>
+        , abra “Configurações avançadas” e ligue o Modo desenvolvedor.
+      </>,
+      <>Volte, clique em Criar, dê o nome “Teo”, cole o endereço acima e escolha autenticação OAuth.</>,
+      <>Autorize com esta mesma conta do Teo. Numa conversa, ligue o Teo em “+” › Mais.</>,
+    ],
+    code: [
+      <>No terminal, rode o comando abaixo.</>,
+      <>
+        No Claude Code, digite <code>/mcp</code>, escolha “teo” e autorize com esta mesma conta do Teo.
+      </>,
+    ],
+    outro: [
+      <>No app ou cliente do seu agente, procure “servidor MCP remoto” (ou “conector personalizado”) e cole o endereço acima.</>,
+      <>Autorize com esta mesma conta do Teo quando o navegador abrir.</>,
+      <>Se ele pedir um cabeçalho Authorization em vez de abrir o navegador, crie uma chave pessoal em Avançado, aqui embaixo.</>,
+    ],
+  };
+
   return (
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>Seu agente de IA (obrigatório)</CardTitle>
+          <CardTitle>Seu agente de IA</CardTitle>
           <CardSubtitle>
-            O Teo é a memória e as mãos; o cérebro é o seu agente: Claude, ChatGPT, Gemini ou qualquer um compatível com MCP, no seu próprio
-            plano. É por ele que você conversa com o Teo, pergunta e pede. Nada sai sem o seu sim.
+            O Teo é a memória e as mãos; o cérebro é o seu agente, no plano que você já tem. É nele que você conversa com o Teo. Nada sai sem
+            o seu sim.
           </CardSubtitle>
         </div>
         {agentes.conexoes.length ? (
@@ -84,35 +145,8 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
           <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>
         ) : (
           <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              <p className="text-sm font-medium text-[var(--color-text-primary)]">Endereço do servidor</p>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 truncate rounded-lg bg-[var(--color-surface-hover)] px-3 py-2 text-sm">{agentes.endereco}</code>
-                <Copiar texto={agentes.endereco} />
-              </div>
-              <ul className="list-disc pl-5 text-sm text-[var(--color-text-secondary)]">
-                <li>
-                  <strong>claude.ai</strong> (web e celular): Configurações › Conectores › Adicionar conector personalizado, cole o endereço e
-                  autorize nesta conta.
-                </li>
-                <li>
-                  <strong>Claude Code</strong>: rode o comando abaixo e, no Claude Code, <code>/mcp</code> para autorizar.
-                </li>
-                <li>
-                  <strong>ChatGPT, Gemini e outros</strong>: em qualquer app ou cliente que aceite servidor MCP remoto, cole o endereço e
-                  autorize nesta conta. Se ele pedir um cabeçalho <code>Authorization</code> em vez de autorização pelo navegador, use uma
-                  chave pessoal (abaixo).
-                </li>
-              </ul>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 truncate rounded-lg bg-[var(--color-surface-hover)] px-3 py-2 text-sm">{comando}</code>
-                <Copiar texto={comando} />
-              </div>
-            </div>
-
             {agentes.conexoes.length ? (
               <div className="flex flex-col gap-2">
-                <p className="text-sm font-medium text-[var(--color-text-primary)]">Ligados agora</p>
                 {agentes.conexoes.map((c) => (
                   <div key={c.id} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] px-3 py-2">
                     <div className="min-w-0">
@@ -129,47 +163,90 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
                   </div>
                 ))}
               </div>
-            ) : null}
-
-            <form onSubmit={criarChave} className="flex flex-col gap-2" noValidate>
-              <p className="text-sm font-medium text-[var(--color-text-primary)]">Chave pessoal</p>
-              <p className="text-sm text-[var(--color-text-secondary)]">
-                Para scripts e agentes que usam o cabeçalho <code>Authorization: Bearer</code> em vez de autorização pelo navegador.
+            ) : (
+              <p className="flex items-center gap-2 rounded-lg bg-[var(--color-surface-hover)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
+                <span className="relative flex size-2.5 shrink-0">
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-[var(--color-primary)] opacity-60" />
+                  <span className="relative inline-flex size-2.5 rounded-full bg-[var(--color-primary)]" />
+                </span>
+                Esperando o seu agente se conectar. Esta tela muda sozinha quando ele autorizar.
               </p>
-              {chave ? (
-                <div className="flex flex-col gap-2">
-                  <Aviso tipo="ok">Copie agora: ela não aparece de novo.</Aviso>
-                  <div className="flex items-center gap-2">
-                    <code className="flex-1 truncate rounded-lg bg-[var(--color-surface-hover)] px-3 py-2 text-sm">{chave}</code>
-                    <Copiar texto={chave} />
-                  </div>
+            )}
+
+            <div className="flex flex-col gap-3">
+              <p className="text-sm font-medium text-[var(--color-text-primary)]">{agentes.conexoes.length ? "Ligar outro agente" : "Qual você usa?"}</p>
+              <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--color-surface-hover)] p-1 text-sm sm:grid-cols-4">
+                {AGENTES.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={qual === a.id}
+                    onClick={() => setQual(a.id)}
+                    className={cn(
+                      "rounded-md px-3 py-1.5",
+                      qual === a.id ? "bg-[var(--color-surface)] font-medium text-[var(--color-text-primary)] shadow-sm" : "text-[var(--color-text-secondary)]",
+                    )}
+                  >
+                    {a.nome}
+                  </button>
+                ))}
+              </div>
+              {endereco}
+              <ol className="list-decimal space-y-1.5 pl-5 text-sm text-[var(--color-text-secondary)]">
+                {passos[qual].map((p, i) => (
+                  <li key={i}>{p}</li>
+                ))}
+              </ol>
+              {qual === "code" ? (
+                <div className="flex items-center gap-2">
+                  <code className="min-w-0 flex-1 truncate rounded-lg bg-[var(--color-surface-hover)] px-3 py-2 text-sm">{comando}</code>
+                  <Copiar texto={comando} rotulo="Copiar comando" />
                 </div>
-              ) : (
-                <div className="flex items-end gap-2">
-                  <div className="flex-1">
-                    <Input label="Para que é" placeholder="Meu notebook" value={rotulo} onChange={(e) => setRotulo(e.target.value)} fullWidth />
+              ) : null}
+            </div>
+
+            <details className="rounded-lg border border-[var(--color-border)] px-3 py-2">
+              <summary className="cursor-pointer text-sm font-medium text-[var(--color-text-primary)]">Avançado: chave pessoal</summary>
+              <form onSubmit={criarChave} className="mt-2 flex flex-col gap-2" noValidate>
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  Para scripts e agentes que usam o cabeçalho <code>Authorization: Bearer</code> em vez de autorização pelo navegador.
+                </p>
+                {chave ? (
+                  <div className="flex flex-col gap-2">
+                    <Aviso tipo="ok">Copie agora: ela não aparece de novo.</Aviso>
+                    <div className="flex items-center gap-2">
+                      <code className="min-w-0 flex-1 truncate rounded-lg bg-[var(--color-surface-hover)] px-3 py-2 text-sm">{chave}</code>
+                      <Copiar texto={chave} />
+                    </div>
                   </div>
-                  <label className="flex flex-col gap-1 text-sm text-[var(--color-text-primary)]">
-                    Pode
-                    <select
-                      value={permissao}
-                      onChange={(e) => setPermissao(e.target.value as Permissao)}
-                      className="h-10 rounded-lg border border-[var(--color-border)] bg-transparent px-2 text-sm"
-                    >
-                      {PERMISSOES.map((p) => (
-                        <option key={p.valor} value={p.valor}>
-                          {p.titulo}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <Button type="submit" variant="secondary" loading={enviando}>
-                    Criar chave
-                  </Button>
-                </div>
-              )}
-              {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
-            </form>
+                ) : (
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="min-w-40 flex-1">
+                      <Input label="Para que é" placeholder="Meu notebook" value={rotulo} onChange={(e) => setRotulo(e.target.value)} fullWidth />
+                    </div>
+                    <label className="flex flex-col gap-1 text-sm text-[var(--color-text-primary)]">
+                      Pode
+                      <select
+                        value={permissao}
+                        onChange={(e) => setPermissao(e.target.value as Permissao)}
+                        className="h-10 rounded-lg border border-[var(--color-border)] bg-transparent px-2 text-sm"
+                      >
+                        {PERMISSOES.map((p) => (
+                          <option key={p.valor} value={p.valor}>
+                            {p.titulo}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <Button type="submit" variant="secondary" loading={enviando}>
+                      Criar chave
+                    </Button>
+                  </div>
+                )}
+                {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
+              </form>
+            </details>
           </div>
         )}
       </CardBody>

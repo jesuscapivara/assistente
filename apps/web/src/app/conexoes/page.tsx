@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { AtualizarSozinho } from "@/componentes/AtualizarSozinho";
 import { Casca, PageHeader } from "@/componentes/casca";
 import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Agentes, Conexoes } from "@/lib/tipos";
@@ -27,6 +28,7 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
 
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }} titulo="Ajustes · Conexões">
+      <AtualizarSozinho />
       <div className="mx-auto max-w-6xl">
       <PageHeader sobretitulo="Ajustes" titulo="Conexões" descricao="O que o Teo alcança. Você liga e desliga cada uma quando quiser." />
 

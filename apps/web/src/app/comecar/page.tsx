@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Badge } from "ui";
 import { buttonVariants } from "ui/lib/button-variants";
+import { AtualizarSozinho } from "@/componentes/AtualizarSozinho";
+import { Aviso } from "@/componentes/TelaDeAcesso";
 import { Casca, PageHeader, Panel, PanelBody } from "@/componentes/casca";
 import type { Numeros } from "@/lib/app";
 import { lerApi, lerSessao } from "@/lib/sessao";
@@ -19,16 +20,28 @@ interface Avisos {
   whatsapp: { ligado: boolean };
 }
 
+const RESULTADO: Record<string, string> = {
+  ok: "Conexão feita. O Teo já pode usar.",
+  cancelado: "Você cancelou a autorização. Nada mudou.",
+  erro: "Não deu certo agora. Tente de novo.",
+};
+
 /**
- * Primeiro uso: ligar tudo em uma tela, na ordem que importa. É o que decide se a pessoa
- * fica: WhatsApp e agente são obrigatórios, avisos quase; Google e Microsoft, opcionais.
- * O passo em aberto mais cedo fica aberto; os feitos viram uma linha. No fim, o que o Teo
- * já encontrou, para a pessoa ver valor antes de qualquer outra coisa.
+ * Primeiro uso, como um passo a passo (Lucas, 29/11/2026: "a parte do onboarding tá confusa").
+ * Um passo aberto por vez, na ordem que importa: WhatsApp e agente são obrigatórios, avisos e
+ * agenda opcionais. Os feitos viram uma linha com o que ficou ligado; os que dependem de um
+ * anterior ficam travados até a vez deles. A página se atualiza sozinha (`AtualizarSozinho`):
+ * o celular, o agente e o Telegram ligam fora desta aba, e o passo seguinte abre sozinho.
  */
-export default async function Comecar() {
+export default async function Comecar({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const sessao = await lerSessao();
   if (!sessao) redirect("/entrar?volta=%2Fcomecar");
-  const [c, agentes, avisos] = await Promise.all([lerApi<Conexoes>("/api/teo/conexoes"), lerApi<Agentes>("/api/teo/agentes"), lerApi<Avisos>("/api/teo/avisos")]);
+  const [c, agentes, avisos, q] = await Promise.all([
+    lerApi<Conexoes>("/api/teo/conexoes"),
+    lerApi<Agentes>("/api/teo/agentes"),
+    lerApi<Avisos>("/api/teo/avisos"),
+    searchParams,
+  ]);
   if (!c) redirect("/entrar?volta=%2Fcomecar");
 
   const whatsapp = c.whatsapp.estado === "conectado";
@@ -36,64 +49,130 @@ export default async function Comecar() {
   const avisa = Boolean(avisos && (avisos.telegram.ligado || avisos.push.aparelhos > 0 || avisos.whatsapp.ligado));
   const agenda = c.google.ligado || c.microsoft.ligado;
   const numeros = whatsapp ? await lerApi<Numeros>("/api/teo/app/numeros") : null;
+  const pronto = whatsapp && agente;
+
+  const canais = avisos
+    ? [avisos.telegram.ligado && "Telegram", avisos.push.aparelhos > 0 && "notificação no celular", avisos.whatsapp.ligado && "WhatsApp do KoreOS"].filter(Boolean).join(", ")
+    : "";
   const passos = [
-    { chave: "whatsapp", feito: whatsapp, obrigatorio: true },
-    { chave: "agente", feito: agente, obrigatorio: true },
-    { chave: "avisos", feito: avisa, obrigatorio: false },
-    { chave: "agenda", feito: agenda, obrigatorio: false },
+    { chave: "whatsapp", feito: whatsapp, resumo: whatsapp ? `Conectado, número terminado em ${c.whatsapp.numero?.slice(-4) ?? ""}` : "" },
+    {
+      chave: "agente",
+      feito: agente,
+      resumo: agente ? `${agentes!.conexoes.map((x) => x.rotulo).join(", ")} ligado${agentes!.conexoes.length > 1 ? "s" : ""}` : "",
+    },
+    { chave: "avisos", feito: avisa, resumo: avisa ? `Chegam por ${canais}` : "" },
+    {
+      chave: "agenda",
+      feito: agenda,
+      resumo: [c.google.ligado && `Google${c.google.conta ? ` (${c.google.conta})` : ""}`, c.microsoft.ligado && "Microsoft"].filter(Boolean).join(" e "),
+    },
   ];
   const aberto = passos.find((p) => !p.feito)?.chave ?? null;
   const feitos = passos.filter((p) => p.feito).length;
-  const pronto = whatsapp && agente;
+  const avisoOAuth = RESULTADO[q.google ?? q.microsoft ?? ""];
 
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }} titulo="Começar">
+      <AtualizarSozinho />
       <div className="mx-auto max-w-3xl">
         <PageHeader
-          sobretitulo={`${feitos} de ${passos.length}`}
+          sobretitulo={`${feitos} de ${passos.length} prontos`}
           titulo={pronto ? "O Teo está ligado." : "Vamos ligar o seu Teo."}
-          descricao={pronto ? "Falta pouco para ele avisar na hora certa." : "Dois passos obrigatórios e dois que fazem diferença. Leva uns 5 minutos."}
+          descricao={
+            pronto
+              ? "O essencial está feito. Os passos que faltam deixam os avisos mais certeiros."
+              : "Siga na ordem. Cada passo se marca sozinho quando termina, e o próximo abre."
+          }
         />
         <div className="mb-6 h-1.5 overflow-hidden rounded-full bg-[var(--color-surface-hover)]">
           <div className="h-full rounded-full bg-[var(--color-primary)] transition-all" style={{ width: `${(feitos / passos.length) * 100}%` }} />
         </div>
 
-        {numeros && numeros.mensagens > 0 ? (
+        {avisoOAuth ? (
+          <div className="mb-4">
+            <Aviso tipo={q.google === "ok" || q.microsoft === "ok" ? "ok" : "erro"}>{avisoOAuth}</Aviso>
+          </div>
+        ) : null}
+
+        {pronto ? (
           <Panel className="mb-4">
             <PanelBody>
-              <p className="text-sm text-[var(--color-text-primary)]">
-                O Teo já leu <strong>{numeros.mensagens.toLocaleString("pt-BR")}</strong> mensagens e conhece <strong>{numeros.pessoas}</strong> pessoas.
-                {numeros.esperando ? (
+              <p className="text-sm font-medium text-[var(--color-text-primary)]">Agora é com o seu agente.</p>
+              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+                Abra o Claude ou o ChatGPT e pergunte: <strong>“Teo, o que precisa de mim hoje?”</strong>
+                {numeros && numeros.mensagens > 0 ? (
                   <>
                     {" "}
-                    <strong>{numeros.esperando}</strong> {numeros.esperando === 1 ? "espera" : "esperam"} resposta sua.
-                  </>
-                ) : null}
-                {numeros.compromissos ? (
-                  <>
-                    {" "}
-                    Achou <strong>{numeros.compromissos}</strong> compromisso{numeros.compromissos === 1 ? "" : "s"} nas conversas.
+                    Ele já leu {numeros.mensagens.toLocaleString("pt-BR")} mensagens e conhece {numeros.pessoas} pessoas
+                    {numeros.esperando ? `; ${numeros.esperando} ${numeros.esperando === 1 ? "espera" : "esperam"} resposta sua` : ""}.
                   </>
                 ) : null}
               </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Link href="/inicio" className={buttonVariants({ variant: "primary", size: "sm" })}>
+                  Ver o que precisa de mim agora
+                </Link>
+                <Link href="/pessoas?filtro=clientes" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+                  Marcar quem é importante
+                </Link>
+              </div>
             </PanelBody>
           </Panel>
         ) : null}
 
-        <div className="flex flex-col gap-3">
-          <Passo n={1} titulo="Conectar o seu WhatsApp" feito={whatsapp} obrigatorio aberto={aberto === "whatsapp"}>
+        <ol className="flex flex-col gap-3">
+          <Passo n={1} titulo="Conectar o WhatsApp" exigido feito={whatsapp} resumo={passos[0].resumo} aberto={aberto === "whatsapp"}>
             <ConexaoWhatsApp inicial={c.whatsapp} />
           </Passo>
-          <Passo n={2} titulo="Ligar o seu agente de IA" feito={agente} obrigatorio aberto={aberto === "agente"} dica="Claude, ChatGPT ou outro: é ele quem conversa e pensa.">
+          <Passo
+            n={2}
+            titulo="Ligar o seu agente de IA"
+            exigido
+            feito={agente}
+            resumo={passos[1].resumo}
+            aberto={aberto === "agente"}
+            travado={!whatsapp && c.whatsapp.estado !== "pareando" ? "Depois do WhatsApp." : undefined}
+          >
             <ConexaoAgentes inicial={agentes ?? { endereco: "", conexoes: [] }} habilitado={whatsapp || c.whatsapp.estado === "pareando"} />
           </Passo>
-          <Passo n={3} titulo="Receber os avisos" feito={avisa} aberto={aberto === "avisos"} dica="O WhatsApp não notifica mensagem sua para você mesmo.">
+          <Passo
+            n={3}
+            titulo="Receber os avisos no celular"
+            feito={avisa}
+            resumo={passos[2].resumo}
+            aberto={aberto === "avisos"}
+            travado={!whatsapp ? "Depois do WhatsApp." : undefined}
+            dica="O WhatsApp não notifica mensagem sua para você mesmo: escolha por onde o Teo te chama."
+          >
             <ConexaoAvisos habilitado={whatsapp} />
           </Passo>
-          <Passo n={4} titulo="Agenda e e-mail" feito={agenda} aberto={aberto === "agenda"} dica="Resumo antes das reuniões, horários livres e arquivos no Drive.">
+          <Passo
+            n={4}
+            titulo="Agenda, contatos e arquivos"
+            feito={agenda}
+            resumo={passos[3].resumo}
+            aberto={aberto === "agenda"}
+            travado={!whatsapp ? "Depois do WhatsApp." : undefined}
+            dica="Resumo antes das reuniões, horários livres e arquivos numa pasta do Teo."
+          >
             <div className="flex flex-col gap-3">
-              <ConexaoProvedor provedor="google" nome="Google" descricao="Agenda com Meet, Contatos (só leitura) e uma pasta do Teo no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente." situacao={c.google} habilitado={whatsapp} />
-              <ConexaoProvedor provedor="microsoft" nome="Microsoft" descricao="Outlook (e-mail e agenda), OneDrive, Contatos e To Do." situacao={c.microsoft} habilitado={whatsapp} />
+              <ConexaoProvedor
+                provedor="google"
+                nome="Google"
+                descricao="Agenda com Meet, Contatos (só leitura) e uma pasta do Teo no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente."
+                situacao={c.google}
+                habilitado={whatsapp}
+                volta="comecar"
+              />
+              <ConexaoProvedor
+                provedor="microsoft"
+                nome="Microsoft"
+                descricao="Outlook (e-mail e agenda), OneDrive, Contatos e To Do."
+                situacao={c.microsoft}
+                habilitado={whatsapp}
+                volta="comecar"
+              />
               <p className="text-sm text-[var(--color-text-secondary)]">
                 E-mail do Gmail ou de outras caixas:{" "}
                 <Link href="/email" className="underline">
@@ -103,41 +182,76 @@ export default async function Comecar() {
               </p>
             </div>
           </Passo>
-        </div>
-
-        {pronto ? (
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <Link href="/inicio" className={buttonVariants({ variant: "primary", size: "md" })}>
-              Ver o que precisa de mim agora
-            </Link>
-            <Link href="/pessoas?filtro=clientes" className={buttonVariants({ variant: "ghost", size: "md" })}>
-              Marcar quem é importante
-            </Link>
-          </div>
-        ) : null}
+        </ol>
       </div>
     </Casca>
   );
 }
 
-function Passo(p: { n: number; titulo: string; feito: boolean; obrigatorio?: boolean; aberto: boolean; dica?: string; children: React.ReactNode }) {
+function Passo(p: {
+  n: number;
+  titulo: string;
+  feito: boolean;
+  exigido?: boolean;
+  resumo?: string;
+  aberto: boolean;
+  /** Motivo de o passo ainda não abrir (depende de um anterior). */
+  travado?: string;
+  dica?: string;
+  children: React.ReactNode;
+}) {
+  const bolinha = (
+    <span
+      className={`grid size-8 shrink-0 place-items-center rounded-full text-sm font-medium ${
+        p.feito
+          ? "bg-[var(--color-primary)] text-[var(--color-on-primary,#0b0b0b)]"
+          : p.aberto
+            ? "border-2 border-[var(--color-primary)] text-[var(--color-text-primary)]"
+            : "border border-[var(--color-border)] text-[var(--color-text-tertiary)]"
+      }`}
+    >
+      {p.feito ? "✓" : p.n}
+    </span>
+  );
+  const texto = (
+    <span className="min-w-0">
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <span className={`text-sm font-medium ${p.travado && !p.feito ? "text-[var(--color-text-tertiary)]" : "text-[var(--color-text-primary)]"}`}>{p.titulo}</span>
+        <span className="text-caption text-[var(--color-text-tertiary)]">{p.exigido ? "obrigatório" : "opcional"}</span>
+      </span>
+      <span className="block text-caption text-[var(--color-text-secondary)]">
+        {p.feito ? p.resumo : p.travado && !p.aberto ? p.travado : p.dica}
+      </span>
+    </span>
+  );
+
+  // Travado: só a linha, sem abrir, para não mostrar um formulário que ainda não funciona.
+  if (p.travado && !p.feito && !p.aberto) {
+    return (
+      <li className="flex items-center gap-3 rounded-2xl border border-dashed border-[var(--color-border)] px-4 py-3 opacity-80">
+        {bolinha}
+        {texto}
+      </li>
+    );
+  }
+
   return (
-    <details open={p.aberto} className="group rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
-        <span className="flex items-center gap-3">
-          <span
-            className={`grid size-7 place-items-center rounded-full text-sm font-medium ${p.feito ? "bg-[var(--color-primary)] text-[var(--color-on-primary,#0b0b0b)]" : "border border-[var(--color-border)] text-[var(--color-text-secondary)]"}`}
-          >
-            {p.feito ? "✓" : p.n}
+    <li>
+      <details
+        open={p.aberto}
+        className={`group rounded-2xl border bg-[var(--color-surface)] ${p.aberto ? "border-[var(--color-primary)] shadow-[var(--shadow-sm)]" : "border-[var(--color-border)]"}`}
+      >
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+          <span className="flex min-w-0 items-center gap-3">
+            {bolinha}
+            {texto}
           </span>
-          <span>
-            <span className="block text-sm font-medium text-[var(--color-text-primary)]">{p.titulo}</span>
-            {p.dica ? <span className="block text-caption text-[var(--color-text-secondary)]">{p.dica}</span> : null}
+          <span aria-hidden className="text-caption text-[var(--color-text-tertiary)] group-open:hidden">
+            {p.feito ? "Ver" : "Abrir"}
           </span>
-        </span>
-        {p.feito ? <Badge variant="success">Feito</Badge> : p.obrigatorio ? <Badge variant="warning">Obrigatório</Badge> : <Badge>Recomendado</Badge>}
-      </summary>
-      <div className="px-4 pb-4">{p.children}</div>
-    </details>
+        </summary>
+        <div className="px-4 pb-4">{p.children}</div>
+      </details>
+    </li>
   );
 }
