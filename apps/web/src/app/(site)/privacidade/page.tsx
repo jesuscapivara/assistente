@@ -174,16 +174,13 @@ const SECOES: SecaoLegal[] = [
             Meet, quando você pede.
           </li>
           <li>
-            <strong>Drive (só a pasta do Teo), Documentos, Planilhas e Apresentações:</strong> salvar no seu Drive, numa pasta que o
-            próprio Teo cria, os arquivos que você manda guardar (como anexos recebidos no WhatsApp); ler os arquivos que o Teo criou ou
-            salvou; e ler ou criar o documento, a planilha ou a apresentação que você pede. O Teo não enxerga o resto do seu Drive.
+            <strong>Drive (só a pasta do Teo):</strong> salvar no seu Drive, numa pasta que o próprio Teo cria, os arquivos que você
+            manda guardar (como anexos recebidos no WhatsApp), e ler o que o Teo criou ou salvou ali. O Teo não enxerga o resto do seu
+            Drive.
           </li>
           <li>
-            <strong>Contatos:</strong> nomes, telefones, e-mails e aniversários, para montar as fichas das pessoas e reconhecer quem
-            está escrevendo.
-          </li>
-          <li>
-            <strong>Tarefas:</strong> ler e criar tarefas quando você pede.
+            <strong>Contatos (só leitura):</strong> nomes, telefones, e-mails e aniversários, para montar as fichas das pessoas e
+            reconhecer quem está escrevendo. O Teo não altera os seus contatos.
           </li>
         </ul>
         <p>

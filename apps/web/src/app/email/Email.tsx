@@ -30,7 +30,7 @@ const PROVEDORES: { id: string; nome: string; quem: string; passos: React.ReactN
       </>,
       <>Clique em “Adicionar um endereço de encaminhamento”, cole o endereço do Teo e clique em Avançar e depois em Prosseguir.</>,
       <>O Google pode pedir para você confirmar no celular que é você. É normal: aprove e volte para a tela.</>,
-      <>O Gmail manda um código de confirmação para o Teo, e o Teo te mostra esse código nos avisos. Clique em “Verificar” no Gmail e cole o código.</>,
+      <>O Gmail manda um e-mail de confirmação para o Teo, e o Teo te mostra o link (ou o código) nos seus avisos. Abra o link e clique em Confirmar.</>,
       <>Marque “Encaminhar uma cópia dos e-mails recebidos para”, escolha o endereço do Teo e “manter cópia do Gmail na Caixa de entrada”. Clique em Salvar alterações.</>,
     ],
     atencao: <>Quer mandar só alguns e-mails? Em vez do passo 5, crie um filtro (por remetente, assunto ou marcador) e escolha “Encaminhar para” o endereço do Teo.</>,
@@ -41,7 +41,7 @@ const PROVEDORES: { id: string; nome: string; quem: string; passos: React.ReactN
     quem: "E-mail da empresa no Google (ex.: voce@suaempresa.com.br)",
     passos: [
       <>O caminho é o mesmo do Gmail: Configurações → Encaminhamento e POP/IMAP → Adicionar um endereço de encaminhamento.</>,
-      <>Confirme com o código que aparece nos avisos do Teo e ligue o encaminhamento mantendo a cópia na caixa.</>,
+      <>Confirme pelo link que aparece nos avisos do Teo e ligue o encaminhamento mantendo a cópia na caixa.</>,
     ],
     atencao: (
       <>

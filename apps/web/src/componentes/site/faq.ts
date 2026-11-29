@@ -35,7 +35,7 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Quais contas ele conecta?",
-    a: "O seu WhatsApp, comum ou Business (o histórico real, não um número novo), o Google (Agenda com Meet, Drive, Docs e Planilhas) e a Microsoft (Outlook e OneDrive). E o seu agente de IA, pelo MCP. O Gmail você lê e responde pelo conector do seu agente; para o Teo avisar o que chega, basta encaminhar a caixa para ele.",
+    a: "O seu WhatsApp, comum ou Business (o histórico real, não um número novo), o Google (Agenda com Meet, Contatos e uma pasta no Drive) e a Microsoft (Outlook e OneDrive). E o seu agente de IA, pelo MCP. O Gmail você lê e responde pelo conector do seu agente; para o Teo avisar o que chega, basta encaminhar a caixa para ele.",
   },
   {
     q: "Como eu cancelo?",

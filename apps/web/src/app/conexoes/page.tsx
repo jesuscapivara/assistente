@@ -48,7 +48,7 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
           <ConexaoProvedor
             provedor="google"
             nome="Google"
-            descricao="Agenda com Meet, Docs, Planilhas, Apresentações, Contatos, Tarefas e uma pasta do Teo no Drive. O Gmail é com o conector do seu agente; o aviso de e-mail é pelo encaminhamento, em Ajustes."
+            descricao="Agenda com Meet, Contatos (só leitura) e uma pasta do Teo no Drive. Gmail, Docs e Planilhas são com o conector do seu agente; o aviso de e-mail é pelo encaminhamento, em E-mail."
             situacao={conexoes.google}
             habilitado={pronto}
             aviso={RESULTADO[q.google ?? ""]}

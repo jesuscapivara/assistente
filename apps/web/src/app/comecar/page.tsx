@@ -92,7 +92,7 @@ export default async function Comecar() {
           </Passo>
           <Passo n={4} titulo="Agenda e e-mail" feito={agenda} aberto={aberto === "agenda"} dica="Resumo antes das reuniões, horários livres e arquivos no Drive.">
             <div className="flex flex-col gap-3">
-              <ConexaoProvedor provedor="google" nome="Google" descricao="Agenda com Meet, Docs, Planilhas, Contatos, Tarefas e uma pasta do Teo no Drive. O Gmail fica com o conector do seu agente." situacao={c.google} habilitado={whatsapp} />
+              <ConexaoProvedor provedor="google" nome="Google" descricao="Agenda com Meet, Contatos (só leitura) e uma pasta do Teo no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente." situacao={c.google} habilitado={whatsapp} />
               <ConexaoProvedor provedor="microsoft" nome="Microsoft" descricao="Outlook (e-mail e agenda), OneDrive, Contatos e To Do." situacao={c.microsoft} habilitado={whatsapp} />
               <p className="text-sm text-[var(--color-text-secondary)]">
                 E-mail do Gmail ou de outras caixas:{" "}

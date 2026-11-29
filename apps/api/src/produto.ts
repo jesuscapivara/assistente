@@ -309,15 +309,12 @@ const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
             // exige avaliação de segurança paga todo ano. E-mail é com o conector do Gmail do
             // agente da pessoa, mais o encaminhamento ao Teo (caixa_email.ts); no Drive, o Teo
             // trabalha na pasta que ele mesmo cria (drive.file).
+            // Só o que o Teo usa sozinho (29/11/2026): agenda (com o Meet dos eventos), contatos para as
+            // fichas e aniversários, e a pasta do Teo no Drive. Docs, Planilhas, Apresentações e Tarefas
+            // ficam com o conector do Google do agente da pessoa.
             "https://www.googleapis.com/auth/calendar",
-            // Meet avulso (sala sem evento); o Meet dentro de evento já vem com a agenda.
-            "https://www.googleapis.com/auth/meetings.space.created",
+            "https://www.googleapis.com/auth/contacts.readonly",
             "https://www.googleapis.com/auth/drive.file",
-            "https://www.googleapis.com/auth/documents",
-            "https://www.googleapis.com/auth/spreadsheets",
-            "https://www.googleapis.com/auth/presentations",
-            "https://www.googleapis.com/auth/contacts",
-            "https://www.googleapis.com/auth/tasks",
           ],
           // consent: garante o refresh token mesmo para quem já autorizou antes.
           extras: { access_type: "offline", prompt: "consent", include_granted_scopes: "false" },
