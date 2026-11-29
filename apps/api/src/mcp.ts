@@ -21,7 +21,7 @@ import {
 } from "./arquivos_nuvem.js";
 import type { Microsoft } from "./ferramentas_microsoft.js";
 import { motivoDeDisparo } from "./anti_disparo.js";
-import { janelasLivres, ocupadoNasAgendas } from "./horarios.js";
+import { faixasLivres, ocupadoNasAgendas } from "./horarios.js";
 import { dataComAno } from "./formato.js";
 import { adicionarInteresse, descreverInteresse, lerValor, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import * as repo from "./repo.js";
@@ -1104,7 +1104,7 @@ const FERRAMENTAS = [
   ferramenta({
     nome: "horarios_livres",
     descricao:
-      "Janelas livres na agenda do dono (Google e Microsoft juntos), no horário de trabalho, para propor reunião: \"quando você pode?\". Devolve algumas opções por dia; o agente escolhe e escreve a proposta. Marcar o evento só depois do sim do dono.",
+      "Faixas livres na agenda do dono (Google e Microsoft juntos), dia a dia, dentro do horário pedido, para propor reunião: \"quando você pode?\". Devolve cada faixa livre inteira, não uma amostra. Sábado e domingo ficam de fora, a menos que passe fim_de_semana: true. O agente escolhe e escreve a proposta; marcar o evento só depois do sim do dono.",
     entrada: z.object({
       dias: z.number().int().min(1).max(30).default(7),
       duracao_min: z.number().int().min(15).max(480).default(60),
@@ -1117,11 +1117,15 @@ const FERRAMENTAS = [
       const de = new Date();
       const ate = new Date(de.getTime() + a.dias * 86400_000);
       const ocupado = await ocupadoNasAgendas(de, ate, deps.google, deps.microsoft);
-      const livres = janelasLivres(ocupado, { de, dias: a.dias, duracaoMin: a.duracao_min, inicioHora: a.inicio_hora, fimHora: a.fim_hora, fuso: deps.fuso, fimDeSemana: a.fim_de_semana });
-      if (!livres.length) return `Sem janela de ${a.duracao_min} min livre nos próximos ${a.dias} dias, entre ${a.inicio_hora}h e ${a.fim_hora}h.`;
-      const fmt = new Intl.DateTimeFormat("pt-BR", { timeZone: deps.fuso, weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const dias = faixasLivres(ocupado, { de, dias: a.dias, duracaoMin: a.duracao_min, inicioHora: a.inicio_hora, fimHora: a.fim_hora, fuso: deps.fuso, fimDeSemana: a.fim_de_semana });
+      const fmtDia = new Intl.DateTimeFormat("pt-BR", { timeZone: deps.fuso, weekday: "short", day: "2-digit", month: "2-digit" });
       const hora = new Intl.DateTimeFormat("pt-BR", { timeZone: deps.fuso, hour: "2-digit", minute: "2-digit" });
-      return [`Livres (${a.duracao_min} min, ${a.inicio_hora}h–${a.fim_hora}h):`, ...livres.map((x) => `- ${fmt.format(x.inicio)}–${hora.format(x.fim)} [${x.inicio.toISOString()}]`)].join("\n");
+      const linhas = dias.map((d) => {
+        if (d.fimDeSemana && !a.fim_de_semana) return `- ${fmtDia.format(d.dia)}: fim de semana, fora da busca (passe fim_de_semana: true para incluir)`;
+        if (!d.faixas.length) return `- ${fmtDia.format(d.dia)}: nenhuma faixa de ${a.duracao_min} min livre`;
+        return `- ${fmtDia.format(d.dia)}: ${d.faixas.map((x) => `${hora.format(x.inicio)}–${hora.format(x.fim)} [${x.inicio.toISOString()}]`).join(", ")}`;
+      });
+      return [`Faixas livres de pelo menos ${a.duracao_min} min, entre ${a.inicio_hora}h e ${a.fim_hora}h (já descontado o que está ocupado):`, ...linhas].join("\n");
     },
   }),
   // ─── Compatibilidade com o ChatGPT (pesquisa aprofundada e conhecimento da empresa) ───

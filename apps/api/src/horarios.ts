@@ -64,6 +64,45 @@ export function janelasLivres(
   return saida;
 }
 
+/**
+ * As faixas livres de verdade, dia a dia (o complemento do ocupado dentro do horário), só as
+ * que cabem `duracaoMin`. Diferente de `janelasLivres`, que dá uma amostra para propor: aqui o
+ * agente vê o dia como ele é, sem concluir que está lotado só porque a amostra é curta.
+ */
+export function faixasLivres(
+  ocupado: Intervalo[],
+  o: { de: Date; dias: number; duracaoMin: number; inicioHora: number; fimHora: number; fuso: string; fimDeSemana?: boolean },
+): { dia: Date; fimDeSemana: boolean; faixas: Intervalo[] }[] {
+  const dur = o.duracaoMin * 60_000;
+  const hojeLocal = new Date(o.de.getTime() + deslocamento(o.de.getTime(), o.fuso));
+  const ordenado = [...ocupado].sort((a, b) => a.inicio.getTime() - b.inicio.getTime());
+  const saida: { dia: Date; fimDeSemana: boolean; faixas: Intervalo[] }[] = [];
+  for (let d = 0; d < o.dias; d++) {
+    const base = new Date(Date.UTC(hojeLocal.getUTCFullYear(), hojeLocal.getUTCMonth(), hojeLocal.getUTCDate() + d));
+    const semana = base.getUTCDay();
+    const fds = semana === 0 || semana === 6;
+    const abre = instanteLocal(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), o.inicioHora, 0, o.fuso).getTime();
+    const fecha = instanteLocal(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), o.fimHora, 0, o.fuso).getTime();
+    if (fds && !o.fimDeSemana) {
+      saida.push({ dia: new Date(abre), fimDeSemana: true, faixas: [] });
+      continue;
+    }
+    let t = Math.max(abre, o.de.getTime());
+    const faixas: Intervalo[] = [];
+    for (const x of ordenado) {
+      const i = x.inicio.getTime();
+      const f = x.fim.getTime();
+      if (f <= t || i >= fecha) continue;
+      if (i > t && i - t >= dur) faixas.push({ inicio: new Date(t), fim: new Date(Math.min(i, fecha)) });
+      t = Math.max(t, f);
+      if (t >= fecha) break;
+    }
+    if (fecha - t >= dur) faixas.push({ inicio: new Date(t), fim: new Date(fecha) });
+    saida.push({ dia: new Date(abre), fimDeSemana: fds, faixas });
+  }
+  return saida;
+}
+
 /** O ocupado do Google e do Microsoft juntos (cada um que estiver ligado). */
 export async function ocupadoNasAgendas(de: Date, ate: Date, g?: Google, ms?: Microsoft): Promise<Intervalo[]> {
   const lista: Intervalo[] = [];
