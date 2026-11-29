@@ -4,6 +4,7 @@ import { Header } from "@/componentes/site/Header";
 import { Limao } from "@/componentes/site/Limao";
 import { MascoteKore } from "@/componentes/mascote/MascoteKore";
 import { TeoConversa } from "@/componentes/site/TeoConversa";
+import { DemoWhatsApp } from "@/componentes/site/DemoWhatsApp";
 import { Plano } from "@/componentes/site/Plano";
 import { DIAS_GARANTIA } from "@/componentes/site/constantes";
 import { FAQS } from "@/componentes/site/faq";
@@ -239,9 +240,29 @@ export default async function Landing() {
           </div>
         </section>
 
+        {/* 04 · Veja o Teo agir (demonstração) */}
+        <section className="dobra" id="veja" aria-labelledby="t04d">
+          <Carimbo n={4} nome="Veja" />
+          <div className="miolo">
+            <div className="demo">
+              <div>
+                <span className="pilula">Demonstração</span>
+                <h2 className="t-sec" id="t04d" style={{ marginTop: 22 }}>
+                  Veja o Teo <b className="grifo">trabalhando.</b>
+                </h2>
+                <p className="lead">
+                  Este é o grupo “🤖 Teo” no seu WhatsApp. Ele avisa quem está esperando, prepara a resposta no seu tom e só envia
+                  quando você diz ok. Escolha uma situação e acompanhe.
+                </p>
+              </div>
+              <DemoWhatsApp />
+            </div>
+          </div>
+        </section>
+
         {/* 04 · O que ele faz por você */}
         <section className="dobra noite" id="faz" aria-labelledby="t04">
-          <Carimbo n={4} nome="Na hora" />
+          <Carimbo n={5} nome="Na hora" />
           <div className="miolo">
             <h2 className="t-sec" id="t04">
               Ele avisa <b className="grifo">na hora que importa.</b>
@@ -333,7 +354,7 @@ export default async function Landing() {
 
         {/* 05 · Nada sai sem você */}
         <section className="dobra polpa" id="sem-voce" aria-labelledby="t05">
-          <Carimbo n={5} nome="Travas" />
+          <Carimbo n={6} nome="Travas" />
           <div className="miolo">
             <h2 className="t-sec" id="t05">
               Nada sai <b>sem o seu sim.</b>
@@ -403,7 +424,7 @@ export default async function Landing() {
 
         {/* 06 · Preço e garantia */}
         <section className="dobra" id="preco" aria-labelledby="t06">
-          <Carimbo n={6} nome="Preço" />
+          <Carimbo n={7} nome="Preço" />
           <div className="miolo">
             <h2 className="t-sec" id="t06">
               A partir de R$ 39 por mês. <b>Menos que um cliente que fecha com outro.</b>
@@ -437,7 +458,7 @@ export default async function Landing() {
 
         {/* 07 · Perguntas */}
         <section className="dobra rosa" id="faq" aria-labelledby="t07">
-          <Carimbo n={7} nome="Perguntas" />
+          <Carimbo n={8} nome="Perguntas" />
           <div className="miolo">
             <h2 className="t-sec" id="t07">
               Perguntas <b>de quem vai ligar o WhatsApp.</b>
@@ -455,7 +476,7 @@ export default async function Landing() {
 
         {/* 08 · Fecho */}
         <section className="dobra noite" id="fecho" aria-labelledby="t08">
-          <Carimbo n={8} nome="Fecho" />
+          <Carimbo n={9} nome="Fecho" />
           <div className="miolo">
             <div className="mega" aria-hidden="true">
               <b>Respondido</b>
