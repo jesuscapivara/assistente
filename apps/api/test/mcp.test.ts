@@ -104,6 +104,7 @@ describe("protocolo do MCP", () => {
         "quem_esfriou",
         "search",
         "sem_resposta_do_dono",
+        "sobre_o_dono",
         "sugestoes_de_agenda",
       ],
     );

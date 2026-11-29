@@ -22,6 +22,7 @@ import {
 import type { Microsoft } from "./ferramentas_microsoft.js";
 import { motivoDeDisparo } from "./anti_disparo.js";
 import { faixasLivres, ocupadoNasAgendas } from "./horarios.js";
+import { lerVoz, vozEmInstrucoes } from "./voz.js";
 import { dataComAno } from "./formato.js";
 import { adicionarInteresse, descreverInteresse, lerValor, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import * as repo from "./repo.js";
@@ -714,6 +715,18 @@ const FERRAMENTAS = [
     },
   }),
   ferramenta({
+    nome: "sobre_o_dono",
+    descricao:
+      "Quem é o dono e como ele quer ser respondido: como chamá-lo, o que faz, tom, tamanho das respostas, emojis, o que mais importa para ele e o que contou de si, mais as regras que ele deu. Chame no começo da conversa e siga.",
+    entrada: z.object({}),
+    async rodar(_args, { db }) {
+      const v = await lerVoz(db).catch(() => null);
+      const regras = repo.perfilEmTexto(await repo.lerPerfil(db));
+      if (!v && !regras) return "O dono ainda não configurou como quer ser respondido. Use um tom amigável e respostas médias.";
+      return [vozEmInstrucoes(v).trim(), regras].filter(Boolean).join("\n\n");
+    },
+  }),
+  ferramenta({
     nome: "pessoas_importantes",
     descricao: "Lista quem o dono marcou como importante e quem está silenciado.",
     entrada: z.object({}),
@@ -1236,7 +1249,7 @@ export async function tratarMcp(p: Pedido, deps: DepsMcp, permissao: Permissao =
         // (TEO_PRODUTO=1) ele não existe e a instrução confundiria o agente.
         instructions:
           process.env.TEO_PRODUTO === "1"
-            ? INSTRUCOES_PRODUTO + (deps.envio ? INSTRUCOES_ENVIO : "")
+            ? INSTRUCOES_PRODUTO + (deps.envio ? INSTRUCOES_ENVIO : "") + vozEmInstrucoes(await lerVoz(deps.db).catch(() => null))
             : deps.envio
               ? INSTRUCOES + INSTRUCOES_ENVIO + VIGIA.replace('"<jid>"', "<jid da conversa>")
               : INSTRUCOES,

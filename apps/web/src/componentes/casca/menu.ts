@@ -20,7 +20,7 @@ export const MENU: ItemDoMenu[] = [
   // Item próprio desde 29/11/2026 (Lucas: "um usuário sem conhecimento não entende que é ali que
   // ele vai conectar as coisas"). Morava escondido num botão dentro de Ajustes.
   { href: "/conexoes", label: "Conectar", icon: IconeConectar, tambem: ["/email"] },
-  { href: "/ajustes", label: "Ajustes", icon: IconeConfiguracoes },
+  { href: "/ajustes", label: "Ajustes", icon: IconeConfiguracoes, tambem: ["/voz"] },
 ];
 
 function casa(pathname: string, href: string): boolean {
@@ -39,6 +39,7 @@ const TITULOS: Record<string, string> = {
   "/ajustes": "Ajustes",
   "/conexoes": "Conectar",
   "/email": "E-mail",
+  "/voz": "Como o Teo fala",
 };
 
 export function tituloDaPagina(pathname: string): string {

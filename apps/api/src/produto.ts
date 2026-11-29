@@ -29,6 +29,7 @@ import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
 import { criarCobranca, type PedidoDeAssinatura } from "./cobranca.js";
+import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
 import { criarTelegram } from "./telegram.js";
 import { enderecoDeEntrada, tratarEmailRecebido, type EmailParaAssistente } from "./entrada_email.js";
 import { timingSafeEqual } from "node:crypto";
@@ -853,6 +854,21 @@ app.get("/api/teo/ajustes", async (req, reply) => {
     ]);
     return { vigias, importantes: importantes.rows, pastas, webhook, acoes: acoes.rows };
   });
+});
+
+// Como o Teo fala com o dono (onboarding e Ajustes): mora no esquema do assistente (voz.ts).
+app.get("/api/teo/voz", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  reply.header("Cache-Control", "no-store");
+  return noEsquema(a, async (d) => (await lerVoz(d).catch(() => null)) ?? { ...VOZ_PADRAO, atualizado_em: null });
+});
+
+app.put<{ Body: Record<string, unknown> }>("/api/teo/voz", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  return noEsquema(a, (d) => gravarVoz(d, req.body ?? {}));
 });
 
 app.get<{ Querystring: { busca?: string } }>("/api/teo/ajustes/contatos", async (req, reply) => {

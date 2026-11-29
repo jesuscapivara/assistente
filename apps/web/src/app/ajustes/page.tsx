@@ -1,3 +1,5 @@
+import { MessageCircleHeart } from "lucide-react";
+import { LadrilhoIcone } from "@/componentes/marca/Logos";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { buttonVariants } from "ui/lib/button-variants";
@@ -34,6 +36,20 @@ export default async function PaginaAjustes() {
             .
           </p>}
         <div className="mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-2 [&>*]:min-w-0">
+          <Panel>
+            <PanelBody>
+              <div className="flex items-start gap-3">
+                <LadrilhoIcone icone={MessageCircleHeart} tom="ok" tamanho="lg" />
+                <div className="min-w-0 flex-1">
+                  <PanelTitle>Como o Teo fala com você</PanelTitle>
+                  <PanelSubtitle>Tom, tamanho das respostas, emojis e o que mais importa para você.</PanelSubtitle>
+                  <Link href="/voz" className={`${buttonVariants({ variant: "secondary", size: "sm" })} mt-3`}>
+                    Ajustar
+                  </Link>
+                </div>
+              </div>
+            </PanelBody>
+          </Panel>
           <EmailEncaminhado />
           <Assinatura />
           <Panel>

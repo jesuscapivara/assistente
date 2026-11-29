@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { buttonVariants } from "ui/lib/button-variants";
-import { Bell, CalendarDays, Sparkles } from "lucide-react";
+import { Bell, CalendarDays, MessageCircleHeart, Sparkles } from "lucide-react";
 import { AtualizarSozinho } from "@/componentes/AtualizarSozinho";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 import { Aviso } from "@/componentes/TelaDeAcesso";
@@ -13,6 +13,7 @@ import { ConexaoAgentes } from "../conexoes/ConexaoAgentes";
 import { ConexaoAvisos } from "../conexoes/ConexaoAvisos";
 import { ConexaoProvedor } from "../conexoes/ConexaoProvedor";
 import { ConexaoWhatsApp } from "../conexoes/ConexaoWhatsApp";
+import { VozDoTeo } from "@/componentes/voz/VozDoTeo";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,11 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
   const avisa = Boolean(avisos && (avisos.telegram.ligado || avisos.push.aparelhos > 0 || avisos.whatsapp.ligado));
   const agenda = c.google.ligado || c.microsoft.ligado;
   const numeros = whatsapp ? await lerApi<Numeros>("/api/teo/app/numeros") : null;
+  // A voz mora no espaço do assistente, que nasce com o WhatsApp.
+  const voz = c.whatsapp.estado !== "novo" ? await lerApi<{ tom: string; tamanho: string; atualizado_em: string | null }>("/api/teo/voz") : null;
+  const conhece = Boolean(voz?.atualizado_em);
+  const NOME_TOM: Record<string, string> = { direto: "direto", amigavel: "amigável", formal: "formal", descontraido: "descontraído" };
+  const NOME_TAMANHO: Record<string, string> = { curto: "respostas curtas", medio: "respostas médias", detalhado: "respostas detalhadas" };
   const pronto = whatsapp && agente;
 
   const canais = avisos
@@ -63,6 +69,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
       feito: agente,
       resumo: agente ? `${agentes!.conexoes.map((x) => x.rotulo).join(", ")} ligado${agentes!.conexoes.length > 1 ? "s" : ""}` : "",
     },
+    { chave: "voz", feito: conhece, resumo: conhece && voz ? `Tom ${NOME_TOM[voz.tom] ?? voz.tom}, ${NOME_TAMANHO[voz.tamanho] ?? ""}` : "" },
     { chave: "avisos", feito: avisa, resumo: avisa ? `Chegam por ${canais}` : "" },
     {
       chave: "agenda",
@@ -141,10 +148,22 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
           </Passo>
           <Passo
             n={3}
+            visual={<LadrilhoIcone icone={MessageCircleHeart} tom="ok" tamanho="sm" />}
+            titulo="Como o Teo fala com você"
+            feito={conhece}
+            resumo={passos[2].resumo}
+            aberto={aberto === "voz"}
+            travado={!whatsapp ? "Depois do WhatsApp." : undefined}
+            dica="Conte um pouco sobre você e escolha o tom e o tamanho das respostas. Leva 1 minuto."
+          >
+            <VozDoTeo compacto nomeSugerido={sessao.user.name.split(/\s+/)[0] ?? ""} />
+          </Passo>
+          <Passo
+            n={4}
             visual={<LadrilhoIcone icone={Bell} tom="alerta" tamanho="sm" />}
             titulo="Receber os avisos no celular"
             feito={avisa}
-            resumo={passos[2].resumo}
+            resumo={passos[3].resumo}
             aberto={aberto === "avisos"}
             travado={!whatsapp ? "Depois do WhatsApp." : undefined}
             dica="O WhatsApp não notifica mensagem sua para você mesmo: escolha por onde o Teo te chama."
@@ -152,11 +171,11 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
             <ConexaoAvisos habilitado={whatsapp} />
           </Passo>
           <Passo
-            n={4}
+            n={5}
             visual={<LadrilhoIcone icone={CalendarDays} tom="info" tamanho="sm" />}
             titulo="Agenda, contatos e arquivos"
             feito={agenda}
-            resumo={passos[3].resumo}
+            resumo={passos[4].resumo}
             aberto={aberto === "agenda"}
             travado={!whatsapp ? "Depois do WhatsApp." : undefined}
             dica="Resumo antes das reuniões, horários livres e arquivos numa pasta do Teo."
