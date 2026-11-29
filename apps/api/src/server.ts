@@ -1,3 +1,4 @@
+import { montarRaioX } from "./raio_x.js";
 import type { EmailRecebido } from "./caixa_email.js";
 import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -159,6 +160,8 @@ export function criarServidor(opts: {
       return ok ? { ok: true } : reply.code(404).send();
     });
     app.get("/app/atividade", async () => dados.atividade(db));
+    // Raio-X do WhatsApp (raio_x.ts), sem IA, para os cards do site.
+    app.get("/app/raio-x", async () => montarRaioX(db));
     const estudo = painel.estudo;
     if (estudo) {
       app.get("/app/estudo", async () => estudo.situacao());

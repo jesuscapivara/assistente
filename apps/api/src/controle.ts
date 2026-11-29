@@ -1,4 +1,6 @@
-import { avisoDeOitenta, INSTRUCAO_DESVIO, mensagemDeUsoEsgotado, mensagemDoAgente, pedidoDesviado, quandoVolta, situacaoDoUso, type Limites } from "./franquia.js";
+import { raioXParaEnviar } from "./raio_x.js";
+import { promptDoEstudo } from "./estudo.js";
+import { avisoDeOitenta, INSTRUCAO_DESVIO, linksDoAgente, mensagemDeUsoEsgotado, mensagemDoAgente, pedidoDesviado, quandoVolta, situacaoDoUso, type Limites } from "./franquia.js";
 import { limiteDeEnvioPorHora, naFilaDeEnvio } from "./teto_envio.js";
 import { adicionarInteresse, descreverInteresse, lerInteresse, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
@@ -84,6 +86,7 @@ export type Comando =
   | { tipo: "regra"; texto: string }
   | { tipo: "esquecer"; id: number }
   | { tipo: "estudar" }
+  | { tipo: "raiox" }
   | { tipo: "cobrar"; nome: string }
   | { tipo: "autonomia"; nome?: string; nivel?: number }
   | { tipo: "pausa" }
@@ -131,6 +134,7 @@ export function lerComando(texto: string): Comando {
   if ((m = t.match(/^regra[\s:,-]+([\s\S]+)$/i))) return { tipo: "regra", texto: m[1].trim() };
   if ((m = t.match(/^esquece(?:\s+(?:a\s+)?(?:regra|li[çc][ãa]o))?\s+#?(\d+)$/i))) return { tipo: "esquecer", id: Number(m[1]) };
   if (/^(estuda|estudar)[.!]?$/i.test(t)) return { tipo: "estudar" };
+  if (/^raio[\s-]?x[.!?]?$/i.test(t)) return { tipo: "raiox" };
   if ((m = t.match(/^cobra(?:r)?\s+(.+)$/i))) return { tipo: "cobrar", nome: m[1].trim() };
   if (/^autonomia[.!?]?$/i.test(t)) return { tipo: "autonomia" };
   if ((m = t.match(/^autonomia\s+(.+?)\s+([0-3])$/i))) return { tipo: "autonomia", nome: m[1].trim(), nivel: Number(m[2]) };
@@ -176,6 +180,7 @@ export function itemDoComando(t: string): Extract<Comando, { tipo: "item" }> | n
 }
 
 const AJUDA = `*Comandos*
+• raio-x — quem está sem resposta, o que você prometeu e quem esfriou
 • ok N — envia o rascunho N (sem número: só se houver um aguardando)
 • ajusta N <o quê> — refaz o rascunho
 • descarta N
@@ -298,7 +303,14 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       const ok = await repo.desativarPerfil(deps.db, c.id);
       return deps.avisar(ok ? `Esqueci o #${c.id}.` : `Não achei regra ou lição #${c.id}.`);
     }
+    case "raiox":
+      return deps.avisar((await raioXParaEnviar(deps.db)).texto);
     case "estudar": {
+      // Solo e Duo: quem estuda é o agente da pessoa (estudo.ts); a IA nossa não roda aqui.
+      if (deps.franquia?.desviar) {
+        const l = linksDoAgente(promptDoEstudo());
+        return deps.avisar(`Quem estuda as suas conversas é o seu agente de IA. Toque para abrir já com o pedido:\n\n• Claude: ${l.claude}\n• ChatGPT: ${l.chatgpt}`);
+      }
       await deps.avisar("Estudando as conversas, leva alguns minutos…");
       return deps.avisar(`Pronto: ${await estudar(deps, { fichas: 40, forcarPerfil: true })}.`);
     }

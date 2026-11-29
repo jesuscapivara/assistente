@@ -1,3 +1,4 @@
+import { primeiroRaioX } from "./raio_x.js";
 import { estudarEscolhidas, situacaoDoEstudo, type Escolha } from "./estudo.js";
 import { limitesDo } from "./franquia.js";
 import { iniciarAgenda, type TarefaDiaria } from "./agenda.js";
@@ -396,6 +397,7 @@ function agendarEstudoDoHistorico(n: number): void {
       await avisar(`Recebi ${total} mensagens antigas. Vou ler para conhecer as pessoas, leva alguns minutos.`);
       const r = await estudar(base, { fichas: 60, forcarPerfil: true });
       await avisar(`Pronto: ${r}. Mande *perfil* para ver o que eu sei de você.`);
+      await primeiroRaioX(db, avisar).catch((err) => log({ err: String(err) }, "raio-x falhou"));
     } catch (err) {
       app.log.error({ err: String(err) }, "estudo do histórico falhou");
     }
@@ -518,7 +520,12 @@ const app = criarServidor({
         dados: { db, fuso: cfg.FUSO },
         estudo: {
           situacao: () => situacaoDoEstudo(db),
-          estudar: (lista) => estudarEscolhidas(base, lista as Escolha[]),
+          // Depois do estudo, o primeiro Raio-X vai para o grupo (uma vez só por conta).
+          estudar: async (lista) => {
+            const r = await estudarEscolhidas(base, lista as Escolha[]);
+            void primeiroRaioX(db, avisar).catch((err) => log({ err: String(err) }, "raio-x falhou"));
+            return r;
+          },
         },
         pagina: (b, aviso, consulta) => paginaDoPainel(base, b, { fuso: cfg.FUSO, dono: cfg.DONO_NOME, niveis: NIVEIS, padrao: cfg.AUTONOMIA_PADRAO }, aviso, consulta),
         acao: async (campos) => {

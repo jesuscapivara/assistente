@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { Briefcase, Check, Copy, Heart, Search, Smile, Sparkles, X, type LucideIcon } from "lucide-react";
 import { Button } from "ui";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
+import { RaioX } from "./RaioX";
 
 type Papel = "cliente" | "amigo" | "familia";
 
@@ -204,6 +205,8 @@ export function EstudoDoTeo({ inicial, agenteLigado }: { inicial: Estudo; agente
           </>
         )}
       </section>
+
+      {!refazendo ? <RaioX /> : null}
 
       <section className="flex flex-col gap-3 rounded-[var(--radius-lg)] bg-[var(--color-surface-hover)] p-4">
         <p className="m-0 text-sm text-[var(--color-text-secondary)]">
