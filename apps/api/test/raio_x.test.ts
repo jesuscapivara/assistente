@@ -89,3 +89,13 @@ describe.skipIf(!URL_TESTE)("raio-x", () => {
     expect(enviados).toHaveLength(1);
   });
 });
+
+describe("tempo poupado", () => {
+  it("6 s por mensagem lida, 1 min por aviso, 3 min por resposta pronta", async () => {
+    const { tempoPoupado } = await import("../src/proativo.js");
+    expect(tempoPoupado(100, 5, 1)).toBe("~18 min");
+    expect(tempoPoupado(1240, 14, 6)).toBe("~2 h 40");
+    expect(tempoPoupado(1200, 0, 0)).toBe("~2 h");
+    expect(tempoPoupado(0, 0, 0)).toBe("~1 min");
+  });
+});

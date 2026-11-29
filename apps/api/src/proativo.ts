@@ -1,3 +1,4 @@
+import { gravarPauta, type Item } from "./pauta.js";
 import { orcamentosSemResposta } from "./orcamentos.js";
 import type { Db } from "./db.js";
 import { eventoEmTexto } from "./ferramentas_google.js";
@@ -226,56 +227,88 @@ export async function padroesDaSemana(db: Db, agora = new Date()): Promise<{
   };
 }
 
-/** Domingo à tarde: a semana que passou e a que vem. */
+/**
+ * Domingo à tarde: o relatório da semana em card (Lucas, 29/11/2026: provar o valor toda semana,
+ * contra o cancelamento). Sem IA: o que o Teo fez (mensagens lidas, avisos, respostas, tempo
+ * poupado) e o que pede atenção na semana que vem, com letras na pauta para agir.
+ */
 export async function revisaoSemanal(deps: DepsProativo, agora = new Date()): Promise<void> {
+  const { texto, itens } = await relatorioDaSemana(deps, agora);
+  if (itens.length) await gravarPauta(deps.db, itens);
+  await deps.avisar(texto);
+}
+
+/** Minutos que o Teo poupou: ler (6 s por mensagem), cada aviso (1 min), cada resposta pronta (3 min). */
+export function tempoPoupado(lidas: number, avisos: number, enviadas: number): string {
+  const min = Math.round(lidas * 0.1 + avisos + enviadas * 3);
+  if (min < 60) return `~${Math.max(min, 1)} min`;
+  const h = Math.floor(min / 60);
+  const resto = Math.round((min % 60) / 10) * 10;
+  return resto ? `~${h} h ${resto}` : `~${h} h`;
+}
+
+export async function relatorioDaSemana(deps: Pick<DepsProativo, "db" | "fuso" | "google">, agora = new Date()): Promise<{ texto: string; itens: Item[] }> {
   const semana = new Date(agora.getTime() - 7 * 86400_000);
-  const feitos = await deps.db.query<{ n: number }>(
-    "SELECT count(*)::int AS n FROM compromissos WHERE status = 'feito' AND criado_em > $1",
-    [semana],
-  );
+  const um = async (sql: string) => (await deps.db.query<{ n: number }>(sql, [semana, agora])).rows[0]?.n ?? 0;
+  const [lidas, conversas, avisos, enviadas, cumpridos, novos] = await Promise.all([
+    um(`SELECT count(*)::int AS n FROM mensagens m JOIN contatos c ON c.jid = m.chat_jid WHERE NOT c.excluido AND NOT c.sistema AND NOT c.canal AND NOT c.promo AND m.enviada_em BETWEEN $1 AND $2`),
+    um(`SELECT count(DISTINCT m.chat_jid)::int AS n FROM mensagens m JOIN contatos c ON c.jid = m.chat_jid WHERE NOT c.excluido AND NOT c.sistema AND NOT c.canal AND NOT c.promo AND m.enviada_em BETWEEN $1 AND $2`),
+    um(`SELECT count(*)::int AS n FROM dialogo WHERE autor = 'assistente' AND criado_em BETWEEN $1 AND $2`),
+    um(`SELECT count(*)::int AS n FROM rascunhos WHERE status = 'enviado' AND decidido_em BETWEEN $1 AND $2`),
+    um(`SELECT count(*)::int AS n FROM compromissos WHERE status = 'feito' AND criado_em BETWEEN $1 AND $2`),
+    um(`SELECT count(*)::int AS n FROM compromissos WHERE criado_em BETWEEN $1 AND $2`),
+  ]);
   const atrasados = (await repo.compromissosAbertos(deps.db, agora)).filter((k) => k.quando && k.responsavel !== "contato");
-  const enviados = await deps.db.query<{ n: number }>(
-    "SELECT count(*)::int AS n FROM rascunhos WHERE status = 'enviado' AND decidido_em > $1",
-    [semana],
-  );
-  const esperando = await repo.esperandoResposta(deps.db, 24);
-  const sumidos = await radar(deps.db);
-  const orcamentos = await orcamentosSemResposta(deps.db, 3, agora);
-  const padroes = await padroesDaSemana(deps.db, agora);
+  const esperando = (await repo.esperandoResposta(deps.db, 24, 20)).slice(0, 4);
+  const orcamentos = (await orcamentosSemResposta(deps.db, 3, agora)).slice(0, 3);
+  const sumidos = (await radar(deps.db, 4)).filter((x) => !esperando.some((e) => e.jid === x.jid));
   const { dia } = relogio(agora, deps.fuso);
   const [ano, mes, d] = dia.split("-").map(Number);
-  const datas = await repo.datasProximas(deps.db, { ano, mes, dia: d }, 7);
-  let proxima = "";
-  if (deps.google) {
-    const evs = await deps.google.eventos(agora, new Date(agora.getTime() + 7 * 86400_000)).catch(() => []);
-    proxima = evs.map((e) => eventoEmTexto(e, deps.fuso)).join("\n");
-  }
+  const datas = (await repo.datasProximas(deps.db, { ano, mes, dia: d }, 7)).slice(0, 4);
+  const eventos = deps.google ? await deps.google.eventos(agora, new Date(agora.getTime() + 7 * 86400_000)).catch(() => []) : [];
 
-  const dados = [
-    `Compromissos cumpridos na semana: ${feitos.rows[0].n}`,
-    `Respostas enviadas pelo assistente: ${enviados.rows[0].n}`,
-    atrasados.length ? `Atrasados:\n${atrasados.map((k) => `#${k.id} ${k.descricao} (${k.contato_nome ?? "?"})`).join("\n")}` : "",
-    esperando.length ? `Esperando resposta dele há mais de 1 dia:\n${esperando.map((e) => `${e.nome}: ${e.situacao || `"${e.ultima.slice(0, 80)}"`}`).join("\n")}` : "",
-    orcamentos.length ? `Orçamentos e propostas sem resposta:\n${orcamentos.map((o) => `${o.nome} (há ${o.dias} dias): "${o.trecho}"`).join("\n")}` : "",
-    sumidos.length ? `Faz tempo que não fala com:\n${sumidos.map((x) => `${x.nome} (${x.relacao || "cadência"}, ${x.dias} dias)`).join("\n")}` : "",
-    padroes.mais_conversas.length ? `Com quem mais falou:\n${padroes.mais_conversas.slice(0, 5).map((x) => `${x.nome} (${x.mensagens} mensagens)`).join("\n")}` : "",
-    padroes.vigias_sem_resposta ? `Mensagens enviadas que ficaram sem resposta: ${padroes.vigias_sem_resposta}` : "",
-    datas.length ? `Datas da semana:\n${datas.map((x) => `${String(x.dia).padStart(2, "0")}/${String(x.mes).padStart(2, "0")} ${x.descricao} — ${x.nome}`).join("\n")}` : "",
-    proxima ? `Agenda da próxima semana:\n${proxima}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const data = (x: Date) => {
+    const r = relogio(x, deps.fuso).dia.split("-");
+    return `${r[2]}/${r[1]}`;
+  };
+  const quando = (x: Date) => {
+    const dias = Math.floor((agora.getTime() - new Date(x).getTime()) / 86400_000);
+    return dias <= 1 ? "desde ontem" : `há ${dias} dias`;
+  };
+  const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const itens: Item[] = [
+    ...esperando.map((e) => ({ tipo: "espera" as const, titulo: e.nome, jid: e.jid })),
+    ...orcamentos.map((o) => ({ tipo: "espera" as const, titulo: `${o.nome} (orçamento)`, jid: o.jid })),
+  ].map((x, i) => ({ ...x, letra: LETRAS[i] }));
 
-  const texto = await deps.ia
-    .escrever({
-      sistema: `Você faz a revisão semanal de ${deps.dono} no WhatsApp, domingo à tarde. Curta e útil: o que travou, o que pede atenção na semana que vem, quem ele deveria procurar. *Negrito* nos títulos. Mantenha os #N. Só o que está nos dados.`,
-      conteudo: `Agora: ${agoraPorExtenso(agora, deps.fuso)}\n\n${dados}`,
-      esforco: "low",
-      peso: "leve",
-      funcao: "revisao_semanal",
-    })
-    .catch(() => "");
-  await deps.avisar(`🗓️ *Revisão da semana*\n\n${texto || dados}`);
+  const blocos: string[] = [
+    [
+      `📊 *Sua semana com o Teo*`,
+      `_${data(semana)} a ${data(agora)}_`,
+      "",
+      `👀 Li *${lidas.toLocaleString("pt-BR")} mensagens* em *${conversas} conversas*`,
+      `⏱️ Te poupei *${tempoPoupado(lidas, avisos, enviadas)}*`,
+      `🔔 *${avisos}* ${avisos === 1 ? "aviso" : "avisos"} · ✉️ *${enviadas}* ${enviadas === 1 ? "resposta enviada" : "respostas enviadas"}`,
+      ...(novos || cumpridos || atrasados.length
+        ? [`📌 Compromissos: *${cumpridos}* cumpridos · *${novos}* anotados${atrasados.length ? ` · *${atrasados.length}* atrasados` : ""}`]
+        : []),
+    ].join("\n"),
+  ];
+
+  const proxima: string[] = [];
+  if (esperando.length) proxima.push(["⏳ *Esperando você*", ...esperando.map((e, k) => `*${itens[k].letra}.* ${e.nome} — ${quando(e.quando)}`)].join("\n"));
+  if (orcamentos.length)
+    proxima.push(["💼 *Orçamentos parados*", ...orcamentos.map((o, k) => `*${itens[esperando.length + k].letra}.* ${o.nome} — há ${o.dias} dias`)].join("\n"));
+  if (atrasados.length) proxima.push(["⚠️ *Atrasados*", ...atrasados.slice(0, 3).map((k) => `#${k.id} ${k.descricao} (${k.contato_nome ?? "?"})`)].join("\n"));
+  if (sumidos.length) proxima.push(`❄️ *Esfriaram:* ${sumidos.map((x) => `${x.nome} (${x.dias} dias)`).join(", ")}`);
+  if (datas.length)
+    proxima.push(`🎂 *Datas:* ${datas.map((x) => `${String(x.dia).padStart(2, "0")}/${String(x.mes).padStart(2, "0")} ${x.descricao} — ${x.nome}`).join(" · ")}`);
+  if (eventos.length) proxima.push(`🗓️ *Agenda:* ${eventos.length} ${eventos.length === 1 ? "compromisso marcado" : "compromissos marcados"}`);
+
+  if (proxima.length) blocos.push(`➡️ *Para a semana que vem*\n\n${proxima.join("\n\n")}`);
+  else blocos.push("✨ Nada pendente para a semana que vem. Bom descanso!");
+  if (itens.length) blocos.push(`👉 \`responde ${itens[0].letra}\` · \`resolvi ${itens[0].letra}\` · \`adia ${itens[0].letra} segunda\``);
+  return { texto: blocos.join("\n\n"), itens };
 }
 
 /**

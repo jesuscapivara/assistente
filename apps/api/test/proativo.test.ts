@@ -497,9 +497,12 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
     await repo.atualizarFicha(db, JOAO, { relacao: "cliente" });
     expect((await radar(db)).map((x) => x.nome)).toEqual(["João"]);
 
+    // Sem IA: o card sai só do banco.
+    const escritosAntes = ia.escritos.length;
     await revisaoSemanal(deps, hoje);
-    expect(avisos.at(-1)).toMatch(/🗓️ \*Revisão da semana\*/);
-    expect(ia.escritos.at(-1)!.conteudo).toMatch(/Faz tempo que não fala com:\nJoão \(cliente, 30 dias\)/);
+    expect(ia.escritos).toHaveLength(escritosAntes);
+    expect(avisos.at(-1)).toMatch(/^📊 \*Sua semana com o Teo\*\n_\d\d\/\d\d a \d\d\/\d\d_\n\n👀 Li \*\d+ mensagens\* em \*\d+ conversas\*\n⏱️ Te poupei \*~\d+/);
+    expect(avisos.at(-1)).toMatch(/❄️ \*Esfriaram:\* João \(30 dias\)/);
   });
 
   it("painel: página com a fila, e as rotas exigem o token", async () => {
