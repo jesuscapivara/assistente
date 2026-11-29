@@ -28,7 +28,7 @@ export function Ajustes({ inicial }: { inicial: DadosAjustes }) {
   };
 
   return (
-    <div className="grid items-start gap-3 lg:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 [&>*]:min-w-0">
       <Vigias d={d} recarregar={recarregar} />
       <Importantes d={d} recarregar={recarregar} />
       <PastasDeArquivo d={d} />

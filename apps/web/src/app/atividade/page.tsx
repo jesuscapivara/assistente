@@ -54,7 +54,7 @@ export default async function PaginaAtividade() {
         {!d ? (
           <p className="text-sm text-[var(--color-text-secondary)]">O seu assistente não respondeu agora. Recarregue em instantes.</p>
         ) : (
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] [&>*]:min-w-0">
             <Panel padding="none">
               <PanelHeader className="px-4 pt-4">
                 <div>

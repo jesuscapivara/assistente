@@ -31,7 +31,7 @@ export default async function PaginaAjustes() {
           }
         />
         {dados ? <Ajustes inicial={dados} /> : <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>}
-        <div className="mt-3 grid items-start gap-3 lg:grid-cols-2">
+        <div className="mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-2 [&>*]:min-w-0">
           <Assinatura />
           <Panel>
             <PanelHeader>

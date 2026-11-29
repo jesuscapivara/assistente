@@ -30,7 +30,7 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
       <div className="mx-auto max-w-6xl">
       <PageHeader sobretitulo="Ajustes" titulo="Conexões" descricao="O que o Teo alcança. Você liga e desliga cada uma quando quiser." />
 
-      <div className="grid items-start gap-x-4 gap-y-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3 lg:grid-cols-2 [&>*]:min-w-0">
         <Secao titulo="WhatsApp">
           <ConexaoWhatsApp inicial={conexoes.whatsapp} />
         </Secao>

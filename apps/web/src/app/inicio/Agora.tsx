@@ -48,7 +48,7 @@ export function Agora({ d }: { d: DadosAgora }) {
 
       {/* No monitor largo, duas colunas: à esquerda o que pede ação sua agora, à direita o
           que acompanhar. No celular, uma só, na mesma ordem. */}
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] [&>*]:min-w-0">
       <div className="flex flex-col gap-6">
       {d.rascunhos.length ? (
         <Secao titulo="Para aprovar" contagem={d.rascunhos.length} largo>
@@ -175,7 +175,7 @@ function Rascunho({
           Última mensagem: “<Formatado texto={r.ultima_dele.slice(0, 200)} />”
         </p>
       ) : null}
-      <div className="rounded-xl bg-[var(--color-surface-hover)] px-3 py-2 text-sm whitespace-pre-wrap text-[var(--color-text-primary)]">
+      <div className="rounded-xl bg-[var(--color-surface-hover)] px-3 py-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--color-text-primary)]">
         {r.anexo ? <span className="mb-1 block text-caption">📎 {r.anexo}</span> : null}
         <div className={inteiro ? "" : "line-clamp-6"}>
           <Formatado texto={r.texto} />
