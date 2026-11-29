@@ -24,7 +24,7 @@ export const TEXTO_DO_PLANO: Record<IdPlano, { frase: string; paraQuem: string; 
   solo: {
     frase: "O Teo no agente de IA que você já usa.",
     paraQuem: "Para quem já usa Claude ou ChatGPT",
-    itens: ["1 WhatsApp", "Conversa no seu Claude ou ChatGPT", "Avisos no grupo do Teo, com notificação", "Perguntas rápidas no grupo, com uso diário"],
+    itens: ["1 WhatsApp", "Conversa no seu Claude ou ChatGPT", "Avisos no grupo do Teo, com notificação", "Perguntas no grupo abrem o seu Claude ou ChatGPT"],
   },
   duo: {
     frase: "Empresa e pessoal, cada um no seu lugar.",

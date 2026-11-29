@@ -56,7 +56,7 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
 
 4.3 Ao ligar o agente, você escolhe a permissão dele: só ler, ler e preparar rascunhos, ou enviar. Você revoga o acesso a qualquer momento, em Conexões. Você responde pelo que o agente que autorizou fizer com esse acesso.
 
-4.4 A IA própria do Teo (modelos da Anthropic, usados pela API, sem uso do seu conteúdo para treinamento) faz o trabalho de fundo: ler as conversas novas, manter as fichas e preparar avisos, resumos e os rascunhos da Autonomia. Ela também responde a perguntas rápidas no grupo do Teo (nos planos Solo e Duo, com um limite menor) e, no plano Completo, conversa com você no lugar do agente. A transcrição de áudio roda no servidor do Teo e, quando ele está sobrecarregado, vai para a OpenAI, pela API, sem uso para treinamento.`,
+4.4 A IA própria do Teo (modelos da Anthropic, usados pela API, sem uso do seu conteúdo para treinamento) faz o trabalho de fundo: ler as conversas novas, manter as fichas e preparar avisos, resumos e os rascunhos da Autonomia. No plano Completo, ela também conversa com você no grupo do Teo, no lugar do agente; nos planos Solo e Duo, as perguntas feitas no grupo vão para o seu Agente de IA. A transcrição de áudio roda no servidor do Teo e, quando ele está sobrecarregado, vai para a OpenAI, pela API, sem uso para treinamento.`,
   },
   {
     titulo: "5. A conexão com o WhatsApp não é oficial",

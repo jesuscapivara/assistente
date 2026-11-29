@@ -72,7 +72,25 @@ export function UsoDoTeo() {
   }, []);
   if (!uso) return null;
 
-  const completo = uso.plano === "completo";
+  // Solo e Duo: as perguntas vão ao agente da pessoa; não há uso nosso para medir.
+  if (uso.plano !== "completo") {
+    return (
+      <Panel>
+        <PanelBody>
+          <div className="flex items-start gap-3">
+            <LadrilhoIcone icone={Gauge} tom="acento" tamanho="lg" />
+            <div className="min-w-0 flex-1">
+              <PanelTitle>Perguntas no grupo</PanelTitle>
+              <PanelSubtitle>
+                No seu plano, quem responde é o seu Claude ou ChatGPT. Pergunte no grupo do Teo e ele abre o seu agente já com a pergunta. Sem
+                limite de uso por aqui. Quer o Teo respondendo direto no WhatsApp? É o plano Completo.
+              </PanelSubtitle>
+            </div>
+          </div>
+        </PanelBody>
+      </Panel>
+    );
+  }
   return (
     <Panel>
       <PanelBody className="space-y-4">
@@ -88,9 +106,7 @@ export function UsoDoTeo() {
         <Barra rotulo="Hoje" pct={uso.pct_dia} nota={quando(uso.renova_dia, true)} />
         <Barra rotulo="Últimos 7 dias" pct={uso.pct_semana} nota={quando(uso.renova_semana, false)} />
         <p className="m-0 rounded-xl bg-[var(--color-surface-hover)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
-          {completo
-            ? "Perguntas rápidas gastam pouco; pedir que o Teo “pense com calma” usa o modelo mais forte e gasta bem mais."
-            : "No seu plano, o que passa do uso ou pede mais raciocínio continua no seu Claude ou ChatGPT, com um toque. No Completo, o Teo responde tudo por aqui."}
+          Perguntas rápidas gastam pouco; pedir que o Teo “pense com calma” usa o modelo mais forte e gasta bem mais.
         </p>
       </PanelBody>
     </Panel>

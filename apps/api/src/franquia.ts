@@ -5,9 +5,9 @@
  * por token seja melhor". Conta só a conversa (funções `agente*` da tabela `consumo`); a leitura
  * de fundo não entra. Planos e roadmap em docs/planos/ROADMAP-PLANOS-E-CANAL.md.
  *
- * Solo e Duo: o cérebro é o agente da pessoa (Claude, ChatGPT) pelo MCP; o que é complexo ou
- * passa do uso vai para ele por um link que já abre com a pergunta. Completo: o Teo responde
- * tudo, com um limite maior; passou, avisa quando volta.
+ * Solo e Duo: o cérebro é o agente da pessoa (Claude, ChatGPT) pelo MCP; toda pergunta livre vai
+ * para ele por um link que já abre com ela, sem modelo nosso. Completo: o Teo responde tudo,
+ * até o limite; passou, avisa quando volta.
  */
 import { custoDe } from "./consumo.js";
 import { gravarEstado, lerEstado, type Db } from "./db.js";
@@ -134,12 +134,14 @@ export function linksDoAgente(pergunta: string): { claude: string; chatgpt: stri
 }
 
 /** Solo e Duo: a mensagem que leva o pedido ao agente da pessoa. */
-export function mensagemDoAgente(pergunta: string, motivo: "complexo" | "franquia", quando = "à meia-noite"): string {
+export function mensagemDoAgente(pergunta: string, motivo: "plano" | "complexo" | "franquia", quando = "à meia-noite"): string {
   const l = linksDoAgente(pergunta);
   const abertura =
-    motivo === "complexo"
-      ? "Essa é melhor no seu agente de IA: ele tem o raciocínio mais forte e o Teo à mão. Toque para abrir já com a pergunta:"
-      : `Acabou o seu uso de perguntas por aqui (volta ${quando}). Continue no seu agente, já com a pergunta:`;
+    motivo === "plano"
+      ? "Quem responde isso é o seu agente de IA, com o Teo à mão. Toque para abrir já com a pergunta:"
+      : motivo === "complexo"
+        ? "Essa é melhor no seu agente de IA: ele tem o raciocínio mais forte e o Teo à mão. Toque para abrir já com a pergunta:"
+        : `Acabou o seu uso de perguntas por aqui (volta ${quando}). Continue no seu agente, já com a pergunta:`;
   return `${abertura}\n\n• Claude: ${l.claude}\n• ChatGPT: ${l.chatgpt}`;
 }
 

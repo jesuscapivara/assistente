@@ -631,7 +631,11 @@ export function sistemaAgente(dono: string, perfil: string, extras: string[]): s
 
 /** Pedido em linguagem livre: vai para o Claude com as ferramentas de consulta. */
 async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
-  // Acabou o uso (do dia ou da semana): nem chama o modelo. Solo e Duo vão ao agente da pessoa.
+  // Solo e Duo: o cérebro é o agente da pessoa (Lucas, 29/11/2026: "99% pelo MCP, a gente não
+  // pode ter gasto com isso"). Pergunta livre vira o link que abre o agente já com ela; nenhum
+  // modelo nosso é chamado, nem o caderno.
+  if (deps.franquia?.desviar) return deps.avisar(mensagemDoAgente(texto, "plano"));
+  // Completo: acabou o uso (do dia ou da semana), nem chama o modelo.
   if (deps.franquia) {
     const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites);
     if (s.esgotado)
@@ -652,6 +656,8 @@ async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
  * WhatsApp: o chat usa via `atenderPedido`, e o painel mostra a resposta na tela.
  */
 export async function responderPedido(deps: DepsControle, texto: string): Promise<string> {
+  // Solo e Duo: também pelo painel, a pergunta vai ao agente da pessoa, sem modelo nosso.
+  if (deps.franquia?.desviar) return mensagemDoAgente(texto, "plano");
   const perfil = repo.perfilEmTexto(await repo.lerPerfil(deps.db));
   const extras: string[] = [];
   const ferramentas: any[] = criarFerramentas(deps);

@@ -358,21 +358,22 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
   it("uso em %: aos 80% a resposta ganha o aviso, uma vez; a leitura de fundo não conta", async () => {
     await db.query("TRUNCATE consumo");
     await db.query("INSERT INTO consumo (funcao, modelo, entrada, saida, cache_leitura, cache_escrita) VALUES ('extracao', 'claude-haiku-5-5', 9000000, 0, 0, 0)");
-    await gastar(0.042);
-    await tratarComando({ ...deps, franquia: SOLO }, "quem me escreveu hoje?");
+    await gastar(0.252);
+    await tratarComando({ ...deps, franquia: COMPLETO }, "quem me escreveu hoje?");
     expect(avisos[0]).toMatch(/^resposta do agente\n\n⚠️ Você já usou 84% do uso de hoje/);
-    await tratarComando({ ...deps, franquia: SOLO }, "e a Fernanda?");
+    await tratarComando({ ...deps, franquia: COMPLETO }, "e a Fernanda?");
     expect(avisos[1]).toBe("resposta do agente");
   });
 
-  it("Solo e Duo: acabou o uso, nem chama o modelo e manda o link do agente da pessoa", async () => {
-    await db.query("TRUNCATE consumo");
-    await gastar(0.05);
+  it("Solo e Duo: pergunta livre vira o link do agente da pessoa, sem chamar modelo nosso", async () => {
     await tratarComando({ ...deps, franquia: SOLO }, "o que falta da obra?");
     expect(ia.agentes).toHaveLength(0);
-    expect(avisos[0]).toMatch(/^Acabou o seu uso de perguntas por aqui \(volta à meia-noite\)/);
+    expect(avisos[0]).toMatch(/^Quem responde isso é o seu agente de IA/);
     expect(avisos[0]).toContain(`https://claude.ai/new?q=${encodeURIComponent("Use o Teo: o que falta da obra?")}`);
     expect(avisos[0]).toContain("https://chatgpt.com/?q=");
+    // Comando fixo continua sem IA e sem link.
+    await tratarComando({ ...deps, franquia: SOLO }, "ajuda");
+    expect(avisos[1]).not.toContain("claude.ai");
   });
 
   it("Completo: acabou o uso da semana, diz quando volta, sem link", async () => {
@@ -382,17 +383,6 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect(ia.agentes).toHaveLength(0);
     expect(avisos[0]).toMatch(/^Acabou o seu uso da semana para perguntas por aqui\. Volta n[ao] \S+, \d{2}\/\d{2}, às \d{2}:\d{2}\./);
     expect(avisos[0]).not.toContain("claude.ai");
-  });
-
-  it("Solo e Duo: pedido complexo vira link que abre no agente da pessoa; sem franquia, não", async () => {
-    await db.query("TRUNCATE consumo");
-    ia.respostaDoAgente = "AGENTE: escrever a proposta da obra do Largo";
-    await tratarComando({ ...deps, franquia: SOLO }, "escreve uma proposta completa para a obra do Largo");
-    expect(ia.sistemasDoAgente[0]).toMatch(/AGENTE:/);
-    expect(avisos[0]).toMatch(/^Essa é melhor no seu agente/);
-    expect(avisos[0]).toContain(encodeURIComponent("Use o Teo: escrever a proposta da obra do Largo"));
-    await tratarComando(deps, "outra coisa");
-    expect(ia.sistemasDoAgente[1]).not.toMatch(/AGENTE:/);
   });
 
   it("Completo: tudo no leve, sem desvio; o forte só quando a pessoa pede", async () => {
