@@ -51,8 +51,15 @@ const aplicadas = await migrar(db);
 const evolution = criarEvolution(cfg.EVOLUTION_API_URL, cfg.EVOLUTION_INSTANCE_TOKEN, fetch, urlInterna(cfg));
 // Teto diário de gasto com IA (KoreOS Teo): sem IA_TETO_DIARIO_USD, sem teto.
 const tetoIa = cfg.IA_TETO_DIARIO_USD > 0 ? criarTetoDeIa({ db, teto: cfg.IA_TETO_DIARIO_USD, fuso: cfg.FUSO, avisar: (t) => avisar(t) }) : null;
+/**
+ * Planos Solo e Duo do KoreOS Teo: o cérebro é o agente da pessoa, e a IA nossa só faz o fundo,
+ * no modelo leve (o retrato e os rascunhos também; benchmark de 29/11/2026: o Haiku com bom
+ * prompt chega perto do Sonnet a 1/25 do custo).
+ */
+const planoEnxuto = process.env.TEO_PRODUTO === "1" && cfg.TEO_PLANO !== "completo";
+
 const iaBase = criarIa({
-  modelo: cfg.MODELO,
+  modelo: planoEnxuto ? cfg.MODELO_LEVE : cfg.MODELO,
   modeloExtracao: cfg.MODELO_EXTRACAO,
   modeloLeve: cfg.MODELO_LEVE,
   apiKey: cfg.ANTHROPIC_API_KEY,
@@ -569,6 +576,7 @@ const pararAgenda = iniciarAgenda({
       rodadaDeExtracao({
         ...base,
         quietoMin: cfg.EXTRACAO_QUIETO_MIN,
+        lote: planoEnxuto ? { quietoMin: cfg.EXTRACAO_LOTE_QUIETO_MIN, maxMin: cfg.EXTRACAO_LOTE_MAX_MIN } : undefined,
         mencoes,
         aoPrecisarResposta: async (jid) => {
           await responderSozinho(depsAutonomia, jid);

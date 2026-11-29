@@ -215,14 +215,21 @@ export async function ultimasMensagens(db: Db, chatJid: string, limite: number):
  * Chats com mensagem ainda não extraída e quietos há `quietoMin` minutos: a conversa
  * terminou a rajada, então uma chamada só cobre o trecho inteiro.
  */
-export async function chatsParaExtrair(db: Db, quietoMin: number, limite = 20): Promise<string[]> {
+/**
+ * Conversas prontas para ler: paradas há `quietoMin`. Com `lote` (planos Solo e Duo do KoreOS
+ * Teo, para gastar menos IA), as conversas comuns esperam `lote.quietoMin` de silêncio, mas
+ * nunca mais que `lote.maxMin` desde a primeira mensagem não lida: uma conversa longa vira uma
+ * leitura só. Pessoa importante segue no ritmo de sempre.
+ */
+export async function chatsParaExtrair(db: Db, quietoMin: number, limite = 20, lote?: { quietoMin: number; maxMin: number }): Promise<string[]> {
   const r = await db.query<{ chat_jid: string }>(
     `SELECT m.chat_jid FROM mensagens m JOIN contatos c ON c.jid = m.chat_jid
      WHERE NOT m.extraida AND NOT c.excluido
      GROUP BY m.chat_jid
-     HAVING max(m.enviada_em) < now() - make_interval(mins => $1)
+     HAVING max(m.enviada_em) < now() - make_interval(mins => CASE WHEN bool_or(c.importancia = 'importante') THEN $1::int ELSE $3::int END)
+         OR min(m.enviada_em) < now() - make_interval(mins => $4::int)
      ORDER BY max(m.enviada_em) LIMIT $2`,
-    [quietoMin, limite],
+    [quietoMin, limite, lote?.quietoMin ?? quietoMin, lote?.maxMin ?? 525600],
   );
   return r.rows.map((x) => x.chat_jid);
 }

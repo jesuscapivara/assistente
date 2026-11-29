@@ -385,6 +385,20 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect(avisos[0]).not.toContain("claude.ai");
   });
 
+  it("Solo e Duo: conversa comum lida em lote; pessoa importante, no ritmo de sempre", async () => {
+    const msgEm = (id: string, jid: string, minAtras: number) =>
+      db.query(`INSERT INTO mensagens (id, chat_jid, de_mim, tipo, texto, enviada_em) VALUES ($1, $2, false, 'texto', 'oi', now() - make_interval(mins => $3))`, [id, jid, minAtras]);
+    await db.query(`INSERT INTO contatos (jid, importancia) VALUES ('a@s.whatsapp.net', 'normal'), ('b@s.whatsapp.net', 'importante'), ('c@s.whatsapp.net', 'normal')`);
+    await msgEm("A1", "a@s.whatsapp.net", 10); // comum, parada há 10 min: espera o lote
+    await msgEm("B1", "b@s.whatsapp.net", 10); // importante: já pode ler
+    await msgEm("C1", "c@s.whatsapp.net", 100); // comum, conversa longa: passou do teto de 90 min
+    await msgEm("C2", "c@s.whatsapp.net", 1);
+    const lote = { quietoMin: 30, maxMin: 90 };
+    expect((await repo.chatsParaExtrair(db, 3, 20, lote)).sort()).toEqual(["b@s.whatsapp.net", "c@s.whatsapp.net"]);
+    // Sem lote (assistente pessoal e Completo), tudo o que parou há 3 min.
+    expect((await repo.chatsParaExtrair(db, 3)).sort()).toEqual(["a@s.whatsapp.net", "b@s.whatsapp.net"]);
+  });
+
   it("Completo: tudo no leve, sem desvio; o forte só quando a pessoa pede", async () => {
     await db.query("TRUNCATE consumo");
     ia.respostaDoForte = "Proposta pronta, com calma: …";

@@ -9,6 +9,8 @@ export interface DepsExtracao {
   dono: string;
   fuso: string;
   quietoMin: number;
+  /** Solo e Duo: conversas comuns lidas em lote (ver `repo.chatsParaExtrair`). */
+  lote?: { quietoMin: number; maxMin: number };
   /** Aviso no canal de controle. */
   avisar(texto: string): Promise<void>;
   /** Conversa individual em que o contato espera algo do dono (autonomia decide o que fazer). */
@@ -49,7 +51,7 @@ export function grupoEnvolveDono(novas: Pick<repo.Mensagem, "de_mim" | "texto">[
  * e o trecho dela fica para a próxima rodada.
  */
 export async function rodadaDeExtracao(deps: DepsExtracao): Promise<number> {
-  const chats = await repo.chatsParaExtrair(deps.db, deps.quietoMin);
+  const chats = await repo.chatsParaExtrair(deps.db, deps.quietoMin, 20, deps.lote);
   let feitas = 0;
   for (const jid of chats) {
     try {
