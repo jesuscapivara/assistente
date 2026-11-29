@@ -1,3 +1,4 @@
+import { cadastroPermitido } from "./auth.js";
 import type { Db } from "./db.js";
 
 /**
@@ -22,6 +23,8 @@ export interface OpcoesCobranca {
   garantiaDias: number;
   /** Desligada (beta), todo mundo usa; ligada, vale a regra do acesso. */
   ligada: boolean;
+  /** Convidados do beta (CADASTRO_PERMITIDO): a conta nasce isenta. */
+  convidados?: string[];
   fetcher?: typeof fetch;
 }
 
@@ -76,27 +79,37 @@ export function criarCobranca(o: OpcoesCobranca) {
     return j as T;
   }
 
-  /** Garante a linha da pessoa: sem teste, começa aguardando o primeiro pagamento. */
+  /** Garante a linha da pessoa: convidado do beta nasce isento; os outros, aguardando o primeiro pagamento. */
   async function linha(usuarioId: string) {
+    const ler = async () =>
+      (
+        await db.query<{
+          isento: boolean;
+          status: Situacao["status"];
+          teste_ate: Date | null;
+          pago_ate: Date | null;
+          fatura_url: string | null;
+          cliente_id: string | null;
+          assinatura_id: string | null;
+          primeiro_pagamento_em: Date | null;
+        }>("SELECT isento, status, teste_ate, pago_ate, fatura_url, cliente_id, assinatura_id, primeiro_pagamento_em FROM assinaturas WHERE usuario_id = $1", [
+          usuarioId,
+        ])
+      ).rows[0];
+    const l = await ler();
+    if (l) return l;
+    const email = o.convidados?.length
+      ? (await db.query<{ email: string }>('SELECT email FROM "user" WHERE id = $1', [usuarioId])).rows[0]?.email
+      : undefined;
+    const isento = Boolean(email && cadastroPermitido(email, o.convidados!));
     await db.query(
-      `INSERT INTO assinaturas (usuario_id, status, teste_ate)
-       VALUES ($1, CASE WHEN $2::int > 0 THEN 'teste' ELSE 'aguardando' END, CASE WHEN $2::int > 0 THEN now() + make_interval(days => $2::int) END)
+      `INSERT INTO assinaturas (usuario_id, isento, status, teste_ate)
+       VALUES ($1, $3, CASE WHEN $3 THEN 'ativa' WHEN $2::int > 0 THEN 'teste' ELSE 'aguardando' END,
+               CASE WHEN NOT $3 AND $2::int > 0 THEN now() + make_interval(days => $2::int) END)
        ON CONFLICT (usuario_id) DO NOTHING`,
-      [usuarioId, o.testeDias],
+      [usuarioId, o.testeDias, isento],
     );
-    const r = await db.query<{
-      isento: boolean;
-      status: Situacao["status"];
-      teste_ate: Date | null;
-      pago_ate: Date | null;
-      fatura_url: string | null;
-      cliente_id: string | null;
-      assinatura_id: string | null;
-      primeiro_pagamento_em: Date | null;
-    }>("SELECT isento, status, teste_ate, pago_ate, fatura_url, cliente_id, assinatura_id, primeiro_pagamento_em FROM assinaturas WHERE usuario_id = $1", [
-      usuarioId,
-    ]);
-    return r.rows[0];
+    return (await ler())!;
   }
 
   function temAcesso(l: { isento: boolean; teste_ate: Date | null; pago_ate: Date | null }, agora = new Date()): boolean {

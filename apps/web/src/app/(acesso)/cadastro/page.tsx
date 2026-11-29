@@ -32,7 +32,7 @@ export default function Cadastro() {
   }
 
   return (
-    <TelaDeAcesso titulo="Criar conta" subtitulo="O Teo está em beta fechado: use o e-mail do seu convite.">
+    <TelaDeAcesso titulo="Criar conta" subtitulo="Crie a conta e assine em seguida, por Pix, boleto ou cartão.">
       <form onSubmit={cadastrar} className="flex flex-col gap-4" noValidate>
         <Input label="Seu nome" autoComplete="name" required value={nome} onChange={(e) => setNome(e.target.value)} fullWidth />
         <Input label="E-mail" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} fullWidth />

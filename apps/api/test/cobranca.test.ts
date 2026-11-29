@@ -96,6 +96,16 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(await cobranca().webhook({ id: "evt_k", event: "PAYMENT_CONFIRMED", payment: { subscription: "sub_x", externalReference: "org123|pro|mensal", dueDate: "2026-12-01" } })).toBeNull();
   });
 
+  it("convidado do beta (lista, com e-mail ou @domínio) nasce isento; os outros pagam", async () => {
+    const c = criarCobranca({
+      db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", precoCentavos: 3900, testeDias: 0, garantiaDias: 7, ligada: true, fetcher,
+      convidados: ["@convidado.com"],
+    });
+    await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u2', 'Bia', 'Bia@Convidado.com', true)`);
+    expect(await c.situacao("u2")).toMatchObject({ acesso: true, isento: true, status: "ativa" });
+    expect(await c.situacao("u1")).toMatchObject({ acesso: false, isento: false, status: "aguardando" });
+  });
+
   it("com a cobrança desligada (beta) ou isento, sempre tem acesso", async () => {
     expect(await cobranca(false).temAcesso("u1")).toBe(true);
     await cobranca().situacao("u1");

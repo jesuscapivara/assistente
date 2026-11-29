@@ -16,7 +16,7 @@ const INCLUI = [
 export function Plano() {
   return (
     <article className="plano" aria-labelledby="plano-teo">
-      <span className="selo">Beta por convite</span>
+      <span className="selo">Beta</span>
       <div>
         <h3 id="plano-teo">Teo</h3>
         <div className="preco" style={{ marginTop: 14 }}>

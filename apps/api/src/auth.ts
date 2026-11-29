@@ -11,7 +11,8 @@
  *   o outro; com domínio do apex, o cookie do Teo valeria também no KoreOS.
  * - Origem confiável: só a URL pública do Teo. Nada de curinga do apex (o achado S-06 do
  *   KoreOS foi justamente esse).
- * - Beta fechado: só cria conta quem está em CADASTRO_PERMITIDO.
+ * - Cadastro: com a cobrança ligada, aberto (quem não paga não usa: o acesso é da assinatura);
+ *   sem ela, só quem está em CADASTRO_PERMITIDO.
  */
 import { betterAuth, APIError } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
@@ -64,6 +65,8 @@ export interface OpcoesAuth {
   /** Endereço público do Teo (https://teo.koreos.pro). Base dos links e única origem confiável. */
   urlPublica: string;
   cadastroPermitido: string[];
+  /** Cobrança ligada: qualquer um cria a conta e o acesso fica por conta da assinatura. */
+  cadastroAberto?: boolean;
   enviarEmail(e: Email): Promise<void>;
   log?: { warn(o: object, m: string): void; error(o: object, m: string): void };
 }
@@ -140,7 +143,7 @@ export function criarAuth(o: OpcoesAuth) {
         }
         if (ctx.path === "/sign-up/email") {
           const email = (ctx.body as { email?: unknown } | undefined)?.email;
-          if (!cadastroPermitido(email, o.cadastroPermitido)) {
+          if (!o.cadastroAberto && !cadastroPermitido(email, o.cadastroPermitido)) {
             throw new APIError("FORBIDDEN", {
               message: "O KoreOS Teo está em beta fechado. Peça um convite para entrar.",
             });

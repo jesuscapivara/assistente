@@ -90,11 +90,16 @@ const aplicadas = await migrar(db, pastaMigracoesProduto);
 const cofre = criarCofre(cfg.BETTER_AUTH_SECRET);
 const origem = new URL(cfg.URL_PUBLICA).origin;
 
+const convidados = cfg.CADASTRO_PERMITIDO.split(",").filter((s) => s.trim());
+const cobrancaLigada = cfg.TEO_COBRANCA === "1" && Boolean(cfg.ASAAS_API_KEY);
+
 const auth = criarAuth({
   db,
   segredo: cfg.BETTER_AUTH_SECRET,
   urlPublica: cfg.URL_PUBLICA,
-  cadastroPermitido: cfg.CADASTRO_PERMITIDO.split(",").filter((s) => s.trim()),
+  cadastroPermitido: convidados,
+  // Com a cobrança ligada, qualquer um cria a conta: quem não assina não tem o assistente rodando.
+  cadastroAberto: cobrancaLigada,
   enviarEmail: cfg.RESEND_API_KEY ? emailPeloResend(cfg.RESEND_API_KEY, cfg.EMAIL_REMETENTE) : semEmail,
   log: { warn: (o, m) => app.log.warn(o, m), error: (o, m) => app.log.error(o, m) },
 });
@@ -662,7 +667,7 @@ app.post("/mcp", async (req, reply) => {
   const acesso = await oauth.acessoDoToken(req.headers.authorization);
   const id = acesso?.assistente;
   if (id && !(await acessoDoAssistente(id)))
-    return reply.code(402).send({ jsonrpc: "2.0", error: { code: -32000, message: `O teste grátis do Teo acabou. Assine em ${origem}/inicio para continuar.` }, id: null });
+    return reply.code(402).send({ jsonrpc: "2.0", error: { code: -32000, message: `O Teo está sem assinatura ativa. Assine em ${origem}/inicio para continuar.` }, id: null });
   if (!id) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
   const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
   if (!a || !supervisor.rodando(a.id)) {
@@ -866,7 +871,8 @@ const cobranca = criarCobranca({
   precoCentavos: cfg.TEO_PRECO_CENTAVOS,
   testeDias: cfg.TEO_TESTE_DIAS,
   garantiaDias: cfg.TEO_GARANTIA_DIAS,
-  ligada: cfg.TEO_COBRANCA === "1",
+  ligada: cobrancaLigada,
+  convidados,
 });
 
 async function acessoDoAssistente(id: string): Promise<boolean> {

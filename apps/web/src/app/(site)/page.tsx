@@ -3,7 +3,7 @@ import { Footer } from "@/componentes/site/Footer";
 import { Header } from "@/componentes/site/Header";
 import { Limao, LimaoPolpa } from "@/componentes/site/Limao";
 import { Plano } from "@/componentes/site/Plano";
-import { DIAS_GARANTIA, EMAIL_CONVITE } from "@/componentes/site/constantes";
+import { DIAS_GARANTIA } from "@/componentes/site/constantes";
 import { FAQS } from "@/componentes/site/faq";
 import { temSessao } from "@/componentes/site/sessao";
 
@@ -27,7 +27,7 @@ function Carimbo({ n, nome }: { n: number; nome: string }) {
   );
 }
 
-/** O botão principal e, logo abaixo, a linha do beta por convite. */
+/** O botão principal e, logo abaixo, o preço e a garantia. */
 function Chamada({ segundo }: { segundo?: React.ReactNode }) {
   return (
     <>
@@ -38,9 +38,7 @@ function Chamada({ segundo }: { segundo?: React.ReactNode }) {
         {segundo}
       </div>
       <p className="miudo garante">
-        Beta por convite. Ainda sem convite?{" "}
-        <a href={`mailto:${EMAIL_CONVITE}?subject=Convite%20para%20o%20Teo&body=${encodeURIComponent("Quero testar o Teo. Trabalho com: ")}`}>Peça por e-mail</a> e use o
-        mesmo endereço no cadastro. R$ 39/mês, {DIAS_GARANTIA} dias de garantia.
+        R$ 39/mês por Pix, boleto ou cartão. Sem fidelidade e com {DIAS_GARANTIA} dias de garantia.
       </p>
     </>
   );
@@ -423,7 +421,7 @@ export default async function Landing() {
                   cancele e devolvemos tudo o que você pagou, sem pergunta.
                 </p>
                 <ol className="passos" role="list">
-                  <li>Peça o seu convite e crie a conta com o mesmo e-mail.</li>
+                  <li>Crie a conta e assine por Pix, boleto ou cartão.</li>
                   <li>Conecte o WhatsApp, o Google ou a Microsoft e o seu agente.</li>
                   <li>Pergunte ao agente o que está pendente e veja o que volta.</li>
                 </ol>

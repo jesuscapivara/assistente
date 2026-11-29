@@ -22,7 +22,7 @@ O KoreOS Teo é desenvolvido e oferecido por ${EMPRESA.razao}, pessoa jurídica 
 
 O aceite eletrônico é manifestação de vontade válida e vinculante (art. 107 do Código Civil e art. 10 da Medida Provisória nº 2.200-2/2001).
 
-O Teo está em beta fechado: por enquanto, só cria conta quem recebeu convite.`,
+O Teo está em beta. Qualquer pessoa pode criar a conta e assinar; algumas contas convidadas no início do beta são isentas da cobrança.`,
   },
   {
     titulo: "2. Definições",

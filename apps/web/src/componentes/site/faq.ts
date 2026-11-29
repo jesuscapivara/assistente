@@ -42,7 +42,7 @@ export const FAQS: { q: string; a: string }[] = [
     a: `Sem fidelidade: você cancela quando quiser. Se cancelar nos ${DIAS_GARANTIA} primeiros dias, devolvemos tudo o que você pagou, sem pergunta. O pagamento é por Pix, boleto ou cartão.`,
   },
   {
-    q: "Por que preciso de convite?",
-    a: "O Teo está em beta, e a gente abre as vagas aos poucos para acompanhar cada conta de perto. Peça o seu acesso por e-mail e use o mesmo endereço no cadastro.",
+    q: "Preciso de convite?",
+    a: "Não. Crie a conta, assine e conecte o WhatsApp. O Teo ainda está em beta: se algo não funcionar como você espera, escreva para teo@mail.koreos.pro.",
   },
 ];

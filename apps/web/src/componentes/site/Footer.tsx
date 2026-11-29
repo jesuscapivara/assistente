@@ -25,7 +25,7 @@ export function Footer() {
           <h2>Conta</h2>
           <Link href="/entrar">Entrar</Link>
           <Link href="/cadastro">Criar conta</Link>
-          <a href={`mailto:${EMAIL_CONVITE}?subject=Convite%20para%20o%20Teo`}>Pedir convite</a>
+          <a href={`mailto:${EMAIL_CONVITE}?subject=Teo`}>Fale com a gente</a>
         </nav>
         <nav aria-label="Legal">
           <h2>Legal</h2>

@@ -149,9 +149,8 @@ const SECOES: SecaoLegal[] = [
     titulo: "7. Beta",
     conteudo: (
       <p>
-        Durante o beta, por convite, a cobrança pode estar desligada ou a sua conta pode estar isenta. Sem cobrança, não há o que
-        devolver; quando a cobrança começar, avisamos por e-mail antes, e a garantia de {DIAS_GARANTIA} dias passa a contar do primeiro
-        pagamento.
+        Durante o beta, algumas contas convidadas são isentas da cobrança. Sem cobrança, não há o que devolver; para quem assina, a
+        garantia de {DIAS_GARANTIA} dias conta do primeiro pagamento.
       </p>
     ),
   },

@@ -83,6 +83,29 @@ describe.skipIf(!URL_TESTE)("login com banco", () => {
     expect(r.json().message).toMatch(/beta fechado/);
   });
 
+  it("com a cobrança ligada, o cadastro é aberto (o acesso fica com a assinatura)", async () => {
+    const aberto = criarAuth({
+      db,
+      segredo: "s3gr3do-de-teste-com-32-caracteres-ou-mais",
+      urlPublica: PUBLICA,
+      cadastroPermitido: ["lucas@exemplo.com"],
+      cadastroAberto: true,
+      enviarEmail: async () => {},
+    });
+    const outro = criarServidor({ webhookToken: "w".repeat(20), aoEvento: async () => {}, auth: { handler: aberto.handler, urlPublica: PUBLICA } });
+    try {
+      const r = await outro.inject({
+        method: "POST",
+        url: "/api/auth/sign-up/email",
+        headers: { "content-type": "application/json", origin: PUBLICA },
+        payload: { email: "cliente@pagante.com", password: SENHA, name: "Cliente" },
+      });
+      expect(r.statusCode).toBe(200);
+    } finally {
+      await outro.close();
+    }
+  });
+
   it("recusa senha fraca mesmo para quem pode se cadastrar", async () => {
     const r = await post("/api/auth/sign-up/email", { email: "lucas@exemplo.com", password: "fraca123", name: "Lucas" });
     expect(r.statusCode).toBe(400);
