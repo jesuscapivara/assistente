@@ -183,7 +183,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
   it("chat excluído não grava nada, e excluir apaga o que havia", async () => {
     await ing(msg(GRUPO, "bom dia grupo", { grupo: true, nome: "Tia" }));
     await tratarComando(deps, `fora ${GRUPO.split("@")[0]}`);
-    expect(avisos.at(-1)).toMatch(/saiu do assistente/);
+    expect(avisos.at(-1)).toMatch(/^🚫 .* saiu do Teo/);
     expect((await db.query("SELECT count(*)::int AS n FROM mensagens")).rows[0].n).toBe(0);
     expect(await ing(msg(GRUPO, "alguém aí?", { grupo: true }))).toBe("excluido");
 
@@ -331,7 +331,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect(avisos.at(-1)).toMatch(/Rascunho #\d+ para \*Fernanda\*/);
 
     await tratarComando(deps, "resolvi Z");
-    expect(avisos.at(-1)).toMatch(/Não há item Z no último resumo \(A, B\)/);
+    expect(avisos.at(-1)).toMatch(/Não tem item Z agora\. Letras de agora: A, B/);
   });
 
   it("o pedido livre leva o diálogo recente e o caderno", async () => {

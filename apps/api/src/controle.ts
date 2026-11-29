@@ -95,7 +95,7 @@ export type Comando =
   | { tipo: "errado"; id: number; texto: string }
   | { tipo: "item"; acao: "resolvi" | "adia" | "ignora" | "responde" | "cobra"; letra: string; resto: string; texto: string }
   | { tipo: "caderno"; limpar: boolean }
-  | { tipo: "ajuda" }
+  | { tipo: "ajuda"; tudo: boolean }
   | { tipo: "pedido"; texto: string };
 
 export function lerComando(texto: string): Comando {
@@ -146,7 +146,8 @@ export function lerComando(texto: string): Comando {
   if (item) return item;
   if (/^caderno[.!?]?$/i.test(t)) return { tipo: "caderno", limpar: false };
   if (/^(esquece|limpa)\s+(o\s+)?caderno[.!]?$/i.test(t)) return { tipo: "caderno", limpar: true };
-  if (/^(ajuda|help|\?)$/i.test(t)) return { tipo: "ajuda" };
+  if (/^(ajuda|help|\?)$/i.test(t)) return { tipo: "ajuda", tudo: false };
+  if (/^(ajuda|help)\s+(tudo|completa|todos|comandos)[.!?]?$/i.test(t)) return { tipo: "ajuda", tudo: true };
   return { tipo: "pedido", texto: t };
 }
 
@@ -179,38 +180,77 @@ export function itemDoComando(t: string): Extract<Comando, { tipo: "item" }> | n
   return { tipo: "item", acao: VERBOS_ITEM[m[1].toLowerCase()], letra: letra.toUpperCase(), resto: m[3].trim(), texto: t };
 }
 
-const AJUDA = `*Comandos*
-• raio-x — quem está sem resposta, o que você prometeu e quem esfriou
-• ok N — envia o rascunho N (sem número: só se houver um aguardando)
-• ajusta N <o quê> — refaz o rascunho
-• descarta N
-• confirma N · feito N · ignora N — compromissos
-• fora <nome> — tira a conversa ou o grupo do assistente (e apaga o que já tinha)
-• volta <nome> — põe de volta
-• acompanha <grupo> — leio o grupo sempre (obra, projeto), não só quando citam você, e descrevo as fotos · solta <grupo> desfaz
-• promo <grupo> — grupo de promoção: sai do assistente, mas as ofertas passam pelos seus interesses
-• promo telegram <grupo> / solta telegram <grupo> — o mesmo para um grupo ou canal do seu Telegram
-• interesse <palavras> até <valor> — me avisa quando sair oferta assim ("interesse monitor 27 até 900"; "-palavra" exclui)
-• interesses — a lista, os grupos vigiados e as últimas ofertas · esquece interesse N
-• resumo
-• perfil — o que eu sei de você
-• regra <texto> — uma regra sua ("regra nunca marco nada antes das 9")
-• esquece N — apaga a regra ou lição N
-• estuda — atualiza agora as fichas e o seu perfil
-• cobra <nome> — rascunho cobrando o que a pessoa ficou de mandar
-• autonomia — quem tem qual nível e a sua taxa de aprovação
-• autonomia <nome> <0-3> — 0 só quando você pede · 1 propõe resposta · 2 envia se você não vetar · 3 envia o simples direto
-• veta N — não envia o rascunho N
-• pausa · retoma — desliga e religa todo envio automático
-• *Pelas letras do resumo* (A, B, C…):
-  resolvi B — já resolvi por fora (liguei, falei pessoalmente) · adia B sábado (amanhã, 3 dias, 25/10)
-  ignora B — não precisava de resposta, e eu aprendo · responde B <o quê> · cobra B
-• errado N <o quê> — corrige o compromisso N e eu aprendo para as próximas ("errado 1 quem vai ler é ele")
-  (para o resto, diga com suas palavras: "a Thaís é notificação do KoreOS", "o João não espera resposta")
-• custo — quanto o assistente gastou com o Claude (hoje, 7 e 30 dias)
-• caderno — o que estou acompanhando entre nós · esquece caderno — zera
-• áudio também vale: fale o pedido
-Fora isso, é só pedir: "o que eu combinei com a Fernanda?", "responde o João dizendo que amanhã não dá".`;
+/**
+ * A ajuda do grupo (Lucas, 29/11/2026: "tá muito misturado e cheio de texto"). A curta traz só o
+ * dia a dia, em blocos com emoji e o comando em `código`; "ajuda tudo" traz o resto, por assunto.
+ * Os dois formatos (*negrito* e `código`) valem no WhatsApp e no Telegram.
+ */
+function ajudaCurta(soAgente: boolean): string {
+  return [
+    "🤖 *O que dá para fazer aqui*",
+    "",
+    "📋 *Seu dia*",
+    "`resumo` o que precisa de você hoje",
+    "`raio-x` quem espera, o que você prometeu",
+    "",
+    "🔤 *Pelas letras* (do resumo e do raio-x)",
+    "`responde A` · `resolvi A` · `adia A sábado`",
+    "",
+    "✉️ *Rascunhos*",
+    "`ok 12` envia · `ajusta 12 mais curto` · `descarta 12`",
+    "",
+    "📌 *Compromissos*",
+    "`feito 3` · `confirma 3` · `ignora 3`",
+    "",
+    soAgente
+      ? "💬 Pergunta livre? Eu abro o seu Claude ou ChatGPT já com ela."
+      : "💬 Ou pergunte do seu jeito: _o que combinei com a Ana?_",
+    "🎙️ Áudio também vale.",
+    "",
+    "📖 Lista completa: `ajuda tudo`",
+  ].join("\n");
+}
+
+const AJUDA_TUDO = [
+  "📖 *Todos os comandos*",
+  "",
+  "📋 *Seu dia*",
+  "`resumo` · `raio-x` · `caderno` (o que estou acompanhando) · `esquece caderno`",
+  "",
+  "🔤 *Pelas letras*",
+  "`resolvi B` já resolveu por fora",
+  "`adia B sábado` (amanhã, 3 dias, 25/10)",
+  "`ignora B` não precisava, e eu aprendo",
+  "`responde B <o quê>` · `cobra B`",
+  "",
+  "✉️ *Rascunhos*",
+  "`ok 12` · `ajusta 12 <o quê>` · `descarta 12` · `veta 12`",
+  "",
+  "📌 *Compromissos*",
+  "`confirma 3` · `feito 3` · `ignora 3`",
+  "`errado 3 <o quê>` corrige, e eu aprendo",
+  "",
+  "🙋 *Pessoas*",
+  "`cobra Ana` pede o que ela ficou de mandar",
+  "`fora Ana` tira do Teo · `volta Ana` põe de volta",
+  "",
+  "👥 *Grupos*",
+  "`acompanha Obra` leio sempre · `solta Obra`",
+  "`promo Ofertas` só comparo ofertas · `promo telegram <grupo>`",
+  "",
+  "🛒 *Ofertas*",
+  "`interesse monitor 27 até 900` · `interesses` · `esquece interesse 2`",
+  "",
+  "🧠 *O que eu sei*",
+  "`perfil` · `regra nunca marco antes das 9` · `esquece 4` · `estuda`",
+  "",
+  "🚦 *Envio automático*",
+  "`autonomia` quem tem qual nível",
+  "`autonomia Ana 2` 0 só a pedido · 1 propõe · 2 envia se você não vetar · 3 envia o simples",
+  "`pausa` · `retoma`",
+  "",
+  "💰 `custo` quanto a IA gastou",
+].join("\n");
 
 export async function tratarComando(deps: DepsControle, texto: string): Promise<void> {
   const c = lerComando(texto);
@@ -220,8 +260,8 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
     case "descartar": {
       const r = await rascunhoDoComando(deps, c.id);
       if (!r) return;
-      if (!(await repo.decidirRascunho(deps.db, r.id, "descartado"))) return deps.avisar(`O #${r.id} já tinha sido decidido.`);
-      return deps.avisar(`Rascunho #${r.id} descartado.`);
+      if (!(await repo.decidirRascunho(deps.db, r.id, "descartado"))) return deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
+      return deps.avisar(`🗑️ Rascunho #${r.id} descartado.`);
     }
     case "ajustar": {
       const r = await rascunhoDoComando(deps, c.id);
@@ -229,9 +269,9 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       // Sai do envio automático antes de chamar o modelo, que leva segundos: o prazo de
       // veto não pode vencer no meio e mandar o texto antigo. Conta contra a taxa de acerto.
       const ainda = await deps.db.query("UPDATE rascunhos SET ajustado = TRUE, enviar_em = NULL WHERE id = $1 AND status = 'aguardando'", [r.id]);
-      if (!ainda.rowCount) return deps.avisar(`O #${r.id} já tinha sido decidido.`);
+      if (!ainda.rowCount) return deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
       const novo = await escreverRascunho(deps, r.chat_jid, `${r.pedido}\nAjuste: ${c.instrucao}`, r.texto);
-      if (!(await repo.atualizarRascunho(deps.db, r.id, novo))) return deps.avisar(`O #${r.id} foi decidido enquanto eu ajustava.`);
+      if (!(await repo.atualizarRascunho(deps.db, r.id, novo))) return deps.avisar(`ℹ️ O #${r.id} foi decidido enquanto eu ajustava.`);
       // O pedido guarda os ajustes: o "ajusta" seguinte e as lições partem deles.
       await deps.db.query("UPDATE rascunhos SET pedido = $2 WHERE id = $1", [r.id, `${r.pedido}\nAjuste: ${c.instrucao}`]);
       const contato = await repo.lerContato(deps.db, r.chat_jid);
@@ -239,9 +279,9 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
     }
     case "compromisso": {
       const ok = await repo.mudarCompromisso(deps.db, c.id, c.acao);
-      if (!ok) return deps.avisar(`Não achei o compromisso #${c.id}.`);
+      if (!ok) return deps.avisar(`🔍 Não achei o compromisso #${c.id}.`);
       const extra = c.acao === "confirmado" ? await levarParaAgenda(deps, c.id) : "";
-      return deps.avisar(`Compromisso #${c.id}: ${c.acao}.${extra}`);
+      return deps.avisar(`✅ Compromisso #${c.id}: *${c.acao}*.${extra}`);
     }
     case "cobrar":
       return cobrar(deps, c.nome);
@@ -251,10 +291,10 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       await gravarEstado(deps.db, "autonomia:pausada", "1");
       // O que estava para sair sozinho volta a esperar ok.
       await deps.db.query("UPDATE rascunhos SET enviar_em = NULL WHERE status = 'aguardando' AND enviar_em IS NOT NULL");
-      return deps.avisar("Pausado: nada sai sem o seu ok. Rascunhos agendados voltaram a esperar. (retoma religa)");
+      return deps.avisar("⏸️ *Pausado.* Nada sai sem o seu ok; os rascunhos agendados voltaram a esperar.\nPara religar: `retoma`");
     case "retoma":
       await gravarEstado(deps.db, "autonomia:pausada", "0");
-      return deps.avisar("Retomado: a autonomia de cada contato volta a valer.");
+      return deps.avisar("▶️ *Retomado.* A autonomia de cada contato volta a valer.");
     case "excluir":
     case "incluir":
       return alternarChat(deps, c.nome, c.tipo === "excluir");
@@ -266,12 +306,12 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       return acompanharPeloNome(deps, c.nome, c.sim);
     case "interesse": {
       const id = await adicionarInteresse(deps.db, c.termos, c.preco_max);
-      return deps.avisar(`Anotado: ${descreverInteresse({ id, termos: c.termos, preco_max: c.preco_max })}. Aviso quando sair nos grupos de promoção.`);
+      return deps.avisar(`🛒 Anotado: ${descreverInteresse({ id, termos: c.termos, preco_max: c.preco_max })}.\nAviso quando sair nos grupos de promoção.`);
     }
     case "interesses":
       return deps.avisar(textoDosInteresses(await listarInteresses(deps.db), await repo.gruposDePromo(deps.db), await ultimasOfertas(deps.db)));
     case "esquecerInteresse":
-      return deps.avisar((await removerInteresse(deps.db, c.id)) ? `Interesse #${c.id} apagado.` : `Não há interesse #${c.id}.`);
+      return deps.avisar((await removerInteresse(deps.db, c.id)) ? `🗑️ Interesse #${c.id} apagado.` : `🔍 Não há interesse #${c.id}.`);
     case "resumo": {
       if (deps.enviarResumo) return deps.enviarResumo();
       const r = await montarResumo(deps);
@@ -281,27 +321,27 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
     case "item":
       return agirNoItem(deps, c);
     case "errado":
-      if (!c.texto) return deps.avisar(`Diga o que está errado: errado ${c.id} <o quê>.`);
+      if (!c.texto) return deps.avisar(`✏️ Diga o que está errado: \`errado ${c.id} <o quê>\``);
       return deps.avisar(await corrigirLeitura(deps, { compromisso: c.id }, c.texto));
     case "custo":
       return deps.avisar(await relatorioDeCusto(deps.db));
     case "caderno": {
       if (c.limpar) {
         await limparCaderno(deps.db);
-        return deps.avisar("Caderno zerado. Suas regras e o seu perfil continuam.");
+        return deps.avisar("🧹 *Caderno zerado.* Suas regras e o seu perfil continuam.");
       }
       const caderno = await lerCaderno(deps.db);
-      return deps.avisar(caderno ? `*O que estou acompanhando*\n${caderno}` : "O caderno está vazio.");
+      return deps.avisar(caderno ? `📓 *O que estou acompanhando*\n${caderno}` : "📓 O caderno está vazio.");
     }
     case "perfil":
       return deps.avisar(await mostrarPerfil(deps));
     case "regra": {
       const id = await repo.acrescentarPerfil(deps.db, "regra", c.texto);
-      return deps.avisar(id ? `Regra #${id} anotada. Vale para tudo que eu escrever.` : "Essa regra já estava anotada.");
+      return deps.avisar(id ? `✅ Regra #${id} anotada. Vale para tudo que eu escrever.` : "ℹ️ Essa regra já estava anotada.");
     }
     case "esquecer": {
       const ok = await repo.desativarPerfil(deps.db, c.id);
-      return deps.avisar(ok ? `Esqueci o #${c.id}.` : `Não achei regra ou lição #${c.id}.`);
+      return deps.avisar(ok ? `🗑️ Esqueci o #${c.id}.` : `🔍 Não achei regra ou lição #${c.id}.`);
     }
     case "raiox":
       return deps.avisar((await raioXParaEnviar(deps.db)).texto);
@@ -309,13 +349,13 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       // Solo e Duo: quem estuda é o agente da pessoa (estudo.ts); a IA nossa não roda aqui.
       if (deps.franquia?.desviar) {
         const l = linksDoAgente(promptDoEstudo());
-        return deps.avisar(`Quem estuda as suas conversas é o seu agente de IA. Toque para abrir já com o pedido:\n\n• Claude: ${l.claude}\n• ChatGPT: ${l.chatgpt}`);
+        return deps.avisar(`🧠 Quem estuda as suas conversas é o seu agente de IA. Toque para abrir já com o pedido:\n\n• Claude: ${l.claude}\n• ChatGPT: ${l.chatgpt}`);
       }
-      await deps.avisar("Estudando as conversas, leva alguns minutos…");
-      return deps.avisar(`Pronto: ${await estudar(deps, { fichas: 40, forcarPerfil: true })}.`);
+      await deps.avisar("🧠 Estudando as conversas, leva alguns minutos…");
+      return deps.avisar(`✅ Pronto: ${await estudar(deps, { fichas: 40, forcarPerfil: true })}.`);
     }
     case "ajuda":
-      return deps.avisar(AJUDA);
+      return deps.avisar(c.tudo ? AJUDA_TUDO : ajudaCurta(Boolean(deps.franquia?.desviar)));
     case "pedido":
       return atenderPedido(deps, c.texto);
   }
@@ -341,18 +381,18 @@ async function rascunhoDoComando(deps: DepsControle, id?: number): Promise<repo.
   if (id !== undefined) {
     const r = await repo.lerRascunho(deps.db, id);
     if (r?.status === "aguardando") return r;
-    await deps.avisar("Não há rascunho aguardando com esse número.");
+    await deps.avisar("🔍 Não há rascunho aguardando com esse número.");
     return null;
   }
   const abertos = await repo.rascunhosAguardando(deps.db, 6);
   if (abertos.length === 1) return abertos[0];
   await deps.avisar(
     abertos.length
-      ? `Há ${abertos.length > 5 ? "mais de 5" : abertos.length} rascunhos aguardando: diga o número (${abertos
+      ? `✉️ Há ${abertos.length > 5 ? "mais de 5" : abertos.length} rascunhos aguardando. Diga qual: (${abertos
           .slice(0, 5)
-          .map((r) => `#${r.id}`)
-          .join(", ")}).`
-      : "Não há rascunho aguardando.",
+          .map((r) => `\`ok ${r.id}\``)
+          .join(" · ")})`
+      : "✉️ Não há rascunho aguardando.",
   );
   return null;
 }
@@ -361,11 +401,11 @@ async function enviarRascunho(deps: DepsControle, id?: number): Promise<void> {
   const r = await rascunhoDoComando(deps, id);
   if (!r) return;
   if (/\[preencher:/i.test(r.texto)) {
-    return deps.avisar(`O rascunho #${r.id} ainda tem [preencher: …]. Ajuste antes de enviar.`);
+    return deps.avisar(`✏️ O rascunho #${r.id} ainda tem [preencher: …]. Ajuste antes: \`ajusta ${r.id} <o quê>\``);
   }
   if (!(await executarEnvio(deps, r))) {
     const agora = await repo.lerRascunho(deps.db, r.id);
-    if (agora?.status !== "aguardando") await deps.avisar(`O #${r.id} já tinha sido decidido.`);
+    if (agora?.status !== "aguardando") await deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
   }
 }
 
@@ -419,7 +459,7 @@ export async function executarEnvio(
   const disparo = await motivoDeDisparo(deps.db, r.chat_jid, r.texto, r.id);
   if (disparo) {
     await deps.db.query("UPDATE rascunhos SET status = 'descartado', decidido_em = now() WHERE id = $1 AND status = 'aguardando'", [r.id]);
-    await deps.avisar(`Não enviei o #${r.id}. ${disparo}`);
+    await deps.avisar(`🛑 Não enviei o #${r.id}. ${disparo}`);
     return false;
   }
   // Reserva antes de enviar, e envia o texto que a reserva devolveu (o atual, não o
@@ -429,7 +469,7 @@ export async function executarEnvio(
     // Barrado pelo teto por hora: o dono fica sabendo (pela autonomia, só registra).
     const limite = limiteDeEnvioPorHora();
     if (!auto && (await repo.enviosNaUltimaHora(deps.db)) >= limite) {
-      await deps.avisar(`Limite de ${limite} envios por hora para proteger o seu número. O #${r.id} continua aguardando; mande ok ${r.id} daqui a pouco.`);
+      await deps.avisar(`⏳ Limite de ${limite} envios por hora, para proteger o seu número. O #${r.id} continua aguardando: mande \`ok ${r.id}\` daqui a pouco.`);
     }
     return false;
   }
@@ -453,8 +493,8 @@ export async function executarEnvio(
     const talvez = err instanceof Error && err.name === "TimeoutError";
     await deps.avisar(
       talvez
-        ? `O WhatsApp não respondeu a tempo no #${r.id}: a mensagem pode ter saído. Confira a conversa antes de mandar ok ${r.id} de novo.`
-        : `Não consegui enviar o #${r.id}: ${String(err).slice(0, 200)}`,
+        ? `⚠️ O WhatsApp não respondeu a tempo no #${r.id}: a mensagem pode ter saído. Confira a conversa antes de mandar \`ok ${r.id}\` de novo.`
+        : `⚠️ Não consegui enviar o #${r.id}: ${String(err).slice(0, 200)}`,
     );
     return false;
   }
@@ -464,7 +504,7 @@ export async function executarEnvio(
   if (contato && !contato.grupo && !reservado.canal) {
     await vigiarConversa(deps.db, contato.jid, { origem: "envio", horas: HORAS_VIGIA_ENVIO }).catch(() => undefined);
   }
-  await deps.avisar(`${reservado.canal ? `Publicado no canal ${destino}` : `Enviado para ${destino}`} ✅${sufixo}`);
+  await deps.avisar(`✅ ${reservado.canal ? `Publicado no canal *${destino}*` : `Enviado para *${destino}*`}${sufixo}`);
   return true;
 }
 
@@ -496,13 +536,13 @@ async function levarParaAgenda(deps: DepsControle, id: number): Promise<string> 
 async function acharUm(deps: DepsControle, nome: string): Promise<repo.Contato | null> {
   const achados = (await repo.buscarContatos(deps.db, nome, 5)).filter((c) => !c.excluido);
   if (!achados.length) {
-    await deps.avisar(`Não achei "${nome}".`);
+    await deps.avisar(`🔍 Não achei "${nome}".`);
     return null;
   }
   const exato = achados.filter((c) => repo.nomeDe(c).toLowerCase() === nome.toLowerCase());
   const alvo = exato.length === 1 ? exato[0] : achados.length === 1 ? achados[0] : null;
   if (!alvo) {
-    await deps.avisar(`Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}${c.grupo ? " (grupo)" : ""}`).join("\n")}`);
+    await deps.avisar(`🔍 Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}${c.grupo ? " (grupo)" : ""}`).join("\n")}`);
   }
   return alvo;
 }
@@ -513,7 +553,7 @@ async function agirNoItem(deps: DepsControle, c: Extract<Comando, { tipo: "item"
   // Sem resumo recente, a letra não aponta para nada: o agente lê a frase inteira.
   if (!pauta.length) return atenderPedido(deps, c.texto);
   const item = pauta.find((x) => x.letra === c.letra);
-  if (!item) return deps.avisar(`Não há item ${c.letra} no último resumo (${pauta.map((x) => x.letra).join(", ")}).`);
+  if (!item) return deps.avisar(`🔤 Não tem item ${c.letra} agora. Letras de agora: ${pauta.map((x) => x.letra).join(", ") || "nenhuma"}.`);
 
   if (c.acao === "resolvi" || c.acao === "adia" || c.acao === "ignora") {
     return deps.avisar(await cuidarDoItem(depsDaPauta(deps), item, c.acao, c.resto));
@@ -521,9 +561,9 @@ async function agirNoItem(deps: DepsControle, c: Extract<Comando, { tipo: "item"
   if (item.tipo === "email") {
     return atenderPedido(deps, `Deixe no Gmail um rascunho de resposta ao e-mail "${item.titulo}" (id ${item.emailId}). ${c.resto}`);
   }
-  if (!item.jid) return deps.avisar(`O ${item.letra} não é uma conversa para ${c.acao === "cobra" ? "cobrar" : "responder"}.`);
+  if (!item.jid) return deps.avisar(`🔤 O ${item.letra} não é uma conversa para ${c.acao === "cobra" ? "cobrar" : "responder"}.`);
   const contato = await repo.lerContato(deps.db, item.jid);
-  if (!contato || contato.excluido) return deps.avisar("Essa conversa não está mais no assistente.");
+  if (!contato || contato.excluido) return deps.avisar("🔍 Essa conversa não está mais no Teo.");
   if (c.acao === "cobra") return cobrarContato(deps, contato);
   // Orçamento sem resposta (orcamentos.ts): o pedido é um lembrete gentil, não uma resposta.
   const pedido = item.titulo.endsWith("(orçamento)")
@@ -555,10 +595,10 @@ async function cobrarContato(deps: DepsControle, c: repo.Contato): Promise<void>
 async function mudarAutonomia(deps: DepsControle, nome: string, nivel: number): Promise<void> {
   const c = await acharUm(deps, nome);
   if (!c) return;
-  if (c.grupo && nivel > 0) return deps.avisar("Em grupo eu não respondo sozinho: quem responde em grupo é você.");
+  if (c.grupo && nivel > 0) return deps.avisar("👥 Em grupo eu não respondo sozinho: quem responde em grupo é você.");
   await repo.definirAutonomia(deps.db, c.jid, nivel);
   const aviso = nivel >= 1 ? " Dinheiro, preço, contrato, prazo e assunto delicado sempre esperam o seu ok." : "";
-  return deps.avisar(`${repo.nomeDe(c)}: nível ${nivel} (${NIVEIS[nivel]}).${aviso}`);
+  return deps.avisar(`🚦 *${repo.nomeDe(c)}*: nível ${nivel} (${NIVEIS[nivel]}).${aviso}`);
 }
 
 async function relatorioAutonomia(deps: DepsControle): Promise<string> {
@@ -591,43 +631,43 @@ export function sugerirSubir(x: { decididos: number; sem_ajuste: number; autonom
 /** "acompanha <grupo>" e "solta <grupo>": só grupo, e só um. */
 async function acompanharPeloNome(deps: DepsControle, nome: string, sim: boolean): Promise<void> {
   const achados = (await repo.buscarContatos(deps.db, nome, 5)).filter((c) => c.grupo && !c.excluido);
-  if (!achados.length) return deps.avisar(`Não achei grupo "${nome}".`);
+  if (!achados.length) return deps.avisar(`🔍 Não achei grupo "${nome}".`);
   const exato = achados.filter((c) => repo.nomeDe(c).toLowerCase() === nome.toLowerCase());
   const alvo = exato.length === 1 ? exato[0] : achados.length === 1 ? achados[0] : null;
-  if (!alvo) return deps.avisar(`Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}`).join("\n")}`);
+  if (!alvo) return deps.avisar(`🔍 Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}`).join("\n")}`);
   await repo.acompanharGrupo(deps.db, alvo.jid, sim);
   return deps.avisar(
     sim
-      ? `Acompanhando ${repo.nomeDe(alvo)}: leio tudo o que chegar (não só quando citam você) e descrevo as fotos.`
-      : `${repo.nomeDe(alvo)} volta ao normal: só leio quando citam você.`,
+      ? `👀 *Acompanhando ${repo.nomeDe(alvo)}*: leio tudo o que chegar, não só quando citam você, e descrevo as fotos.`
+      : `↩️ *${repo.nomeDe(alvo)}* volta ao normal: só leio quando citam você.`,
   );
 }
 
 /** "promo <grupo>": só grupo, e só um. Apaga o que havia, como o `fora`. */
 async function marcarGrupoDePromo(deps: DepsControle, nome: string): Promise<void> {
   const achados = (await repo.buscarContatos(deps.db, nome, 5)).filter((c) => c.grupo);
-  if (!achados.length) return deps.avisar(`Não achei grupo "${nome}".`);
+  if (!achados.length) return deps.avisar(`🔍 Não achei grupo "${nome}".`);
   const exato = achados.filter((c) => repo.nomeDe(c).toLowerCase() === nome.toLowerCase());
   const alvo = exato.length === 1 ? exato[0] : achados.length === 1 ? achados[0] : null;
-  if (!alvo) return deps.avisar(`Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}`).join("\n")}`);
+  if (!alvo) return deps.avisar(`🔍 Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}`).join("\n")}`);
   await repo.marcarPromo(deps.db, alvo.jid);
-  return deps.avisar(`${repo.nomeDe(alvo)} virou grupo de promoção: não guardo mais as mensagens, só comparo as ofertas com os seus interesses.`);
+  return deps.avisar(`🛒 *${repo.nomeDe(alvo)}* virou grupo de promoção: não guardo mais as mensagens, só comparo as ofertas com os seus interesses.`);
 }
 
 async function alternarChat(deps: DepsControle, nome: string, excluir: boolean): Promise<void> {
   const achados = await repo.buscarContatos(deps.db, nome, 5);
-  if (!achados.length) return deps.avisar(`Não achei "${nome}".`);
+  if (!achados.length) return deps.avisar(`🔍 Não achei "${nome}".`);
   const exato = achados.filter((c) => repo.nomeDe(c).toLowerCase() === nome.toLowerCase());
   const alvo = exato.length === 1 ? exato[0] : achados.length === 1 ? achados[0] : null;
   if (!alvo) {
     const lista = achados.map((c) => `• ${repo.nomeDe(c)}${c.grupo ? " (grupo)" : ""}`).join("\n");
-    return deps.avisar(`Achei mais de um. Mande o nome exato:\n${lista}`);
+    return deps.avisar(`🔍 Achei mais de um. Mande o nome exato:\n${lista}`);
   }
   await repo.excluirChat(deps.db, alvo.jid, excluir);
   return deps.avisar(
     excluir
-      ? `${repo.nomeDe(alvo)} saiu do assistente, e o que eu tinha guardado foi apagado.`
-      : `${repo.nomeDe(alvo)} voltou para o assistente (a partir de agora).`,
+      ? `🚫 *${repo.nomeDe(alvo)}* saiu do Teo, e o que eu tinha guardado foi apagado.\nPara voltar: \`volta ${repo.nomeDe(alvo)}\``
+      : `↩️ *${repo.nomeDe(alvo)}* voltou para o Teo (a partir de agora).`,
   );
 }
 

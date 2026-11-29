@@ -18,6 +18,12 @@ describe("comando", () => {
   it("raio-x, raio x e raiox viram o comando", () => {
     for (const t of ["raio-x", "Raio X", "raiox?"]) expect(lerComando(t)).toEqual({ tipo: "raiox" });
   });
+
+  it("ajuda curta e ajuda tudo", () => {
+    expect(lerComando("ajuda")).toEqual({ tipo: "ajuda", tudo: false });
+    expect(lerComando("Ajuda tudo")).toEqual({ tipo: "ajuda", tudo: true });
+    expect(lerComando("help comandos")).toEqual({ tipo: "ajuda", tudo: true });
+  });
 });
 
 describe.skipIf(!URL_TESTE)("raio-x", () => {

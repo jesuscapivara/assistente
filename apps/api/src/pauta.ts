@@ -140,11 +140,11 @@ export async function cuidarDoItem(deps: DepsPauta, item: Item, acao: Acao, quan
 
   if (acao === "adia") {
     const dia = quando ? diaDe(quando, agora, deps.fuso) : null;
-    if (!dia) return `Para quando? Ex.: adia ${item.letra} amanhã · adia ${item.letra} sábado · adia ${item.letra} 3 dias · adia ${item.letra} 25/10`;
+    if (!dia) return `📅 Para quando? \`adia ${item.letra} amanhã\` · \`adia ${item.letra} sábado\` · \`adia ${item.letra} 3 dias\` · \`adia ${item.letra} 25/10\``;
     const [, mm, dd] = dia.split("-");
     if (item.tipo === "espera" && item.jid) {
       await db.query("UPDATE contatos SET adiado_ate = $2 WHERE jid = $1", [item.jid, meiaNoiteEm(dia, deps.fuso)]);
-      return `${item.titulo} volta no resumo de ${dd}/${mm}.`;
+      return `📅 ${item.titulo} volta no resumo de ${dd}/${mm}.`;
     }
     if (item.tipo === "compromisso" && item.compromissoId) {
       // Mantém a hora, se tinha; senão, 9h do dia.
@@ -152,34 +152,34 @@ export async function cuidarDoItem(deps: DepsPauta, item: Item, acao: Acao, quan
       const [h, m] = r.rows[0]?.quando ? relogio(new Date(r.rows[0].quando), deps.fuso).hora.split(":").map(Number) : [9, 0];
       const novo = new Date(meiaNoiteEm(dia, deps.fuso).getTime() + (h * 60 + m) * 60_000);
       await db.query("UPDATE compromissos SET quando = $2 WHERE id = $1", [item.compromissoId, novo]);
-      return `Compromisso #${item.compromissoId} passou para ${dd}/${mm}.`;
+      return `📅 Compromisso #${item.compromissoId} passou para ${dd}/${mm}.`;
     }
     if (item.tipo === "email" && item.emailId) {
       await ocultarEmail(db, item.emailId, meiaNoiteEm(dia, deps.fuso));
-      return `Esse e-mail volta no resumo de ${dd}/${mm}.`;
+      return `📅 Esse e-mail volta no resumo de ${dd}/${mm}.`;
     }
-    return `O ${item.letra} não dá para adiar.`;
+    return `🔤 O ${item.letra} não dá para adiar.`;
   }
 
   if (item.tipo === "espera" && item.jid) {
     if (acao === "resolvi") {
       // Resolvido por fora (ligação, pessoalmente): o WhatsApp não fica sabendo.
-      await db.query("UPDATE contatos SET espera_resposta = FALSE, adiado_ate = NULL WHERE jid = $1", [item.jid]);
-      return `Baixa dada: ${item.titulo} saiu da lista. Se escrever de novo, volta.`;
+      await db.query("UPDATE contatos SET espera_resposta = FALSE, adiado_ate = 'infinity' WHERE jid = $1", [item.jid]);
+      return `✅ *${item.titulo}* saiu da lista. Se escrever de novo, volta.`;
     }
-    await db.query("UPDATE contatos SET espera_resposta = FALSE, adiado_ate = NULL WHERE jid = $1", [item.jid]);
+    await db.query("UPDATE contatos SET espera_resposta = FALSE, adiado_ate = 'infinity' WHERE jid = $1", [item.jid]);
     const licao = deps.corrigir ? await deps.corrigir(item.jid, "Essa conversa não pedia resposta minha.").catch(() => "") : "";
-    return [`${item.titulo} saiu da lista.`, licao.match(/Aprendi[^\n]*/)?.[0] ?? ""].filter(Boolean).join("\n");
+    return [`✅ *${item.titulo}* saiu da lista.`, licao.match(/Aprendi[^\n]*/)?.[0] ?? ""].filter(Boolean).join("\n");
   }
   if (item.tipo === "compromisso" && item.compromissoId) {
     const ok = await repo.mudarCompromisso(db, item.compromissoId, acao === "resolvi" ? "feito" : "descartado");
-    return ok ? `Compromisso #${item.compromissoId}: ${acao === "resolvi" ? "feito" : "ignorado"}.` : `Não achei o compromisso #${item.compromissoId}.`;
+    return ok ? `✅ Compromisso #${item.compromissoId}: *${acao === "resolvi" ? "feito" : "ignorado"}*.` : `🔍 Não achei o compromisso #${item.compromissoId}.`;
   }
   if (item.tipo === "email" && item.emailId) {
     await ocultarEmail(db, item.emailId, null);
-    return "Esse e-mail saiu do resumo.";
+    return "✅ Esse e-mail saiu do resumo.";
   }
-  return `O ${item.letra} não tem o que marcar.`;
+  return `🔤 O ${item.letra} não tem o que marcar.`;
 }
 
 // E-mail não tem tabela própria: os ocultos ficam numa lista curta no estado.

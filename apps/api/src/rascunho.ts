@@ -54,7 +54,7 @@ export async function escreverRascunho(
 }
 
 export function previa(id: number, nome: string, texto: string): string {
-  return `Rascunho #${id} para *${nome}*:\n\n${texto}\n\n_ok ${id} · ajusta ${id} <o quê> · descarta ${id}_`;
+  return `✉️ Rascunho #${id} para *${nome}*:\n\n${texto}\n\n\`ok ${id}\` envia · \`ajusta ${id} <o quê>\` · \`descarta ${id}\``;
 }
 
 /** Cria o rascunho e manda a prévia para o dono aprovar. */

@@ -313,7 +313,7 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
     await repo.criarRascunho(db, FERNANDA, "r1", "x");
     await repo.criarRascunho(db, FERNANDA, "r2", "x");
     await tratarComando(deps, "ok");
-    expect(avisos.at(-1)).toMatch(/Há 2 rascunhos aguardando: diga o número \(#2, #1\)/);
+    expect(avisos.at(-1)).toMatch(/Há 2 rascunhos aguardando\. Diga qual: \(`ok 2` · `ok 1`\)/);
     await tratarComando(deps, "descarta");
     expect(whats.enviadas).toHaveLength(0);
     await tratarComando(deps, "descarta 2");

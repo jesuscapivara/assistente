@@ -391,7 +391,7 @@ describe.skipIf(!URL_TESTE)("ferramentas do MCP com banco", () => {
 
     expect((await ferramenta(app2, "enviar_rascunho", { id: 1 })).content[0].text).toBe("Publicado o #1 no canal.");
     expect(envio.enviadas).toEqual([{ destino: CANAL, texto: "[arquivo novidade.png] Novidade da semana" }]);
-    expect(envio.avisos.at(-1)).toMatch(/^Publicado no canal Time KoreOS Novidades ✅/);
+    expect(envio.avisos.at(-1)).toMatch(/^✅ Publicado no canal \*Time KoreOS Novidades\*/);
     // Não vira conversa, recente nem pendência.
     expect((await db.query("SELECT count(*)::int AS n FROM mensagens WHERE chat_jid = $1", [CANAL])).rows[0].n).toBe(0);
     expect((await ferramenta(app2, "conversas_recentes", {})).content[0].text).not.toContain(CANAL);
