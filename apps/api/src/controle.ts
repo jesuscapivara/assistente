@@ -870,6 +870,11 @@ async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
 export async function responderPedido(deps: DepsControle, texto: string): Promise<string> {
   // Solo e Duo: também pelo painel, a pergunta vai ao agente da pessoa, sem modelo nosso.
   if (deps.franquia?.desviar) return mensagemDoAgente(texto, "plano");
+  // O limite de uso vale também pela tela (que chama esta função direto, sem `atenderPedido`).
+  if (deps.franquia) {
+    const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites);
+    if (s.esgotado) return deps.franquia.pacote ? mensagemDoAgente(texto, "franquia", quandoVolta(s, deps.fuso)) : mensagemDeUsoEsgotado(s, deps.fuso);
+  }
   const perfil = repo.perfilEmTexto(await repo.lerPerfil(deps.db));
   const extras: string[] = [];
   const ferramentas: any[] = criarFerramentas(deps);

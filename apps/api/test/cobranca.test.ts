@@ -38,7 +38,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     }
     if (u.includes("/subscriptions?customer=")) return Response.json({ data: naReferencia });
     if (u.includes("/payments?limit=100")) return Response.json({ data: pagas });
-    if (u.includes("/payments?limit=1"))
+    if (u.includes("/payments?limit=20"))
       return Response.json({
         data: [{ id: "pay_1", status: primeira, value: 39, dueDate: "2026-11-29", invoiceUrl: "https://asaas.exemplo/i/1", bankSlipUrl: "https://asaas.exemplo/b/1" }],
       });
@@ -251,5 +251,33 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await cobranca().situacao("u1");
     await db.query("UPDATE assinaturas SET isento = TRUE WHERE usuario_id = 'u1'");
     expect(await cobranca(true).temAcesso("u1")).toBe(true);
+  });
+  it("o aviso de exclusão de uma assinatura antiga não cancela a nova, e o pagamento dela libera", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    expect(await c.webhook({ id: "evt_del", event: "SUBSCRIPTION_DELETED", subscription: { id: "sub_velha", externalReference: "teo|u1" } })).toBeNull();
+    expect((await c.situacao("u1")).status).not.toBe("cancelada");
+    expect(await pagar(c, "evt_pago")).toEqual({ usuario: "u1", acesso: true });
+  });
+
+  it("evento que falha ao aplicar perde a marca, para o reenvio do Asaas tratar de novo", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await expect(c.webhook({ id: "evt_ruim", event: "PAYMENT_CONFIRMED", payment: { subscription: "sub_1", externalReference: "teo|u1", dueDate: "data-ruim" } })).rejects.toThrow();
+    expect((await db.query("SELECT 1 FROM asaas_eventos WHERE id = 'evt_ruim'")).rowCount).toBe(0);
+  });
+
+  it("o cancelamento que o Asaas recusa não marca cancelada", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_c");
+    const original = globalThis.fetch;
+    const c2 = criarCobranca({
+      db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", precoCentavos: 3900, testeDias: 0, garantiaDias: 7, ligada: true,
+      fetcher: (async (url: string, init?: RequestInit) => (init?.method === "DELETE" ? Response.json({}, { status: 500 }) : fetcher(url, init))) as unknown as typeof fetch,
+    });
+    await expect(c2.cancelar("u1")).rejects.toThrow();
+    expect((await c.situacao("u1")).status).toBe("ativa");
+    void original;
   });
 });

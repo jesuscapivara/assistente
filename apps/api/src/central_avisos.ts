@@ -46,6 +46,10 @@ export const WHATSAPP_POR_PESSOA_HORA = 20;
 export const WHATSAPP_TOTAL_HORA = 300;
 const CHAVE_INSTANCIA = "avisos_whatsapp";
 
+/** Sem 0/O, 1/I/L: o código é digitado à mão às vezes. */
+const ALFABETO_CODIGO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const MAX_ERROS_CODIGO = 5;
+
 const semMarcacao = (t: string) => t.replace(/[*_~`]/g, "").replace(/^> ?/gm, "");
 
 export function criarCentralDeAvisos(o: OpcoesCentral) {
@@ -130,6 +134,8 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
     return true;
   }
 
+  /** Erros de código por chat ou número (em memória: reiniciar zera, e o código vence em 15 min). */
+  const tentativas = new Map<string, { erros: number; ate: number }>();
   const central = {
     /** Entrega um aviso. Devolve os canais que receberam; vazio = o assistente usa o chat consigo mesmo. */
     async entregar(assistenteId: string, a: { texto: string; png?: Buffer }): Promise<Canal[]> {
@@ -166,11 +172,15 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
       };
     },
 
-    /** Código de 6 dígitos, válido por 15 min, para ligar um canal. */
+    /**
+     * Código de 10 letras e números, válido por 15 min, para ligar um canal. Era de 6 dígitos: com
+     * todos os clientes no mesmo espaço e sem limite de chutes, um chat qualquer acertaria o código
+     * de alguém e passaria a receber os avisos e mandar comandos como se fosse o dono.
+     */
     async gerarCodigo(assistenteId: string, canal: "telegram" | "whatsapp"): Promise<string> {
       await db.query("DELETE FROM avisos_codigos WHERE expira_em < now() OR (assistente_id = $1 AND canal = $2)", [assistenteId, canal]);
       for (;;) {
-        const codigo = String(randomInt(100000, 1000000));
+        const codigo = Array.from({ length: 10 }, () => ALFABETO_CODIGO[randomInt(ALFABETO_CODIGO.length)]).join("");
         const r = await db.query("INSERT INTO avisos_codigos (codigo, assistente_id, canal, expira_em) VALUES ($1, $2, $3, now() + interval '15 minutes') ON CONFLICT DO NOTHING", [
           codigo,
           assistenteId,
@@ -180,12 +190,25 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
       }
     },
 
-    async consumirCodigo(codigo: string, canal: "telegram" | "whatsapp"): Promise<string | null> {
+    /** `quem` é o chat ou o número que tenta: depois de 5 erros em 30 min, nem confere mais. */
+    async consumirCodigo(codigo: string, canal: "telegram" | "whatsapp", quem = ""): Promise<string | null> {
+      const chave = `${canal}:${quem}`;
+      const t = tentativas.get(chave);
+      if (t && t.ate > Date.now() && t.erros >= MAX_ERROS_CODIGO) return null;
       const r = await db.query<{ assistente_id: string }>(
         "DELETE FROM avisos_codigos WHERE codigo = $1 AND canal = $2 AND expira_em > now() RETURNING assistente_id",
-        [codigo.trim(), canal],
+        [codigo.trim().toUpperCase(), canal],
       );
-      return r.rows[0]?.assistente_id ?? null;
+      const id = r.rows[0]?.assistente_id ?? null;
+      if (id) tentativas.delete(chave);
+      else tentativas.set(chave, { erros: (t && t.ate > Date.now() ? t.erros : 0) + 1, ate: Date.now() + 30 * 60_000 });
+      return id;
+    },
+
+    /** Se este chat ou número já errou demais (para nem responder: cada resposta gasta o número). */
+    bloqueadoPorErros(canal: "telegram" | "whatsapp", quem: string): boolean {
+      const t = tentativas.get(`${canal}:${quem}`);
+      return Boolean(t && t.ate > Date.now() && t.erros >= MAX_ERROS_CODIGO);
     },
 
     async inscreverPush(assistenteId: string, s: { endpoint: string; keys: { p256dh: string; auth: string } }, aparelho: string) {
@@ -233,9 +256,10 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
               const m = u.message;
               const chatId = m?.chat?.id != null ? String(m.chat.id) : "";
               if (!chatId || m.chat.type !== "private") continue;
-              const inicio = typeof m.text === "string" ? /^\/start(?:\s+(\d{6}))?/.exec(m.text) : null;
+              const inicio = typeof m.text === "string" ? /^\/start(?:\s+([A-Za-z0-9]{6,12}))?/.exec(m.text) : null;
               if (inicio) {
-                const id = inicio[1] ? await central.consumirCodigo(inicio[1], "telegram") : null;
+                if (central.bloqueadoPorErros("telegram", chatId)) continue;
+                const id = inicio[1] ? await central.consumirCodigo(inicio[1], "telegram", chatId) : null;
                 if (!id) {
                   await responder(chatId, `Para receber os avisos do seu Teo aqui, abra ${o.urlPublica}/conexoes › Avisos › Telegram.`);
                   continue;
@@ -283,12 +307,13 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
       if (!m || m.deMim || m.grupo || m.tipo !== "texto") return;
       const numero = (m.jidAlternativo && m.jidAlternativo.endsWith("@s.whatsapp.net") ? m.jidAlternativo : m.chatJid).split("@")[0];
       if (!/^\d{10,15}$/.test(numero)) return;
-      const ativar = /^\s*ativar\s+(\d{6})\s*$/i.exec(m.texto);
+      const ativar = /^\s*ativar\s+([A-Za-z0-9]{6,12})\s*$/i.exec(m.texto);
       const inst = await instancia();
       if (!inst) return;
       const evo = criarEvolution(o.evolutionUrl, inst.token, o.fetcher);
       if (ativar) {
-        const id = await central.consumirCodigo(ativar[1], "whatsapp");
+        if (central.bloqueadoPorErros("whatsapp", numero)) return;
+        const id = await central.consumirCodigo(ativar[1], "whatsapp", numero);
         if (!id) {
           await naFila(() => evo.enviarTexto(`${numero}@s.whatsapp.net`, "Código inválido ou vencido. Gere outro em teo.koreos.pro › Conexões › Avisos."));
           return;

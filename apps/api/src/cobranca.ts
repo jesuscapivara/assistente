@@ -224,13 +224,18 @@ export function criarCobranca(o: OpcoesCobranca) {
     return Boolean(l.pago_ate && new Date(l.pago_ate).getTime() + TOLERANCIA_DIAS * 86400_000 > agora.getTime());
   }
 
-  /** A primeira cobrança em aberto (ou paga) da assinatura, com o Pix ou o boleto para pagar na tela. */
+  /**
+   * A cobrança em aberto mais antiga da assinatura (ou, sem nenhuma em aberto, a última paga), com o
+   * Pix ou o boleto para pagar na tela. Não confia na ordem do Asaas: com atraso, a primeira da lista
+   * pode ser a já paga, e a tela diria "pago" sem cobrar o que está vencido.
+   */
   async function dadosDaPrimeiraCobranca(assinaturaId: string, forma: FormaAsaas): Promise<DadosDaCobranca | null> {
     const cobrancas = await asaas<{ data?: { id: string; status: string; value: number; dueDate?: string; invoiceUrl?: string; bankSlipUrl?: string }[] }>(
       "GET",
-      `/subscriptions/${assinaturaId}/payments?limit=1`,
+      `/subscriptions/${assinaturaId}/payments?limit=20`,
     );
-    const c = cobrancas.data?.[0];
+    const lista = [...(cobrancas.data ?? [])].sort((x, y) => String(x.dueDate ?? "").localeCompare(String(y.dueDate ?? "")));
+    const c = lista.find((x) => !PAGO.has(x.status) && (x.status === "PENDING" || x.status === "OVERDUE")) ?? lista.filter((x) => PAGO.has(x.status)).pop();
     if (!c) return null;
     const pago = PAGO.has(c.status);
     const base: DadosDaCobranca = { forma, situacao: pago ? "pago" : "aguardando", valor: c.value ?? null, vencimento: c.dueDate ?? null, url: c.invoiceUrl ?? null };
@@ -322,8 +327,17 @@ export function criarCobranca(o: OpcoesCobranca) {
         customer: cliente,
         billingType: pedido.forma,
         value: valorDaAssinatura(plano, ciclo, l.pacote_ia) / 100,
-        // Com dias grátis (indicação), a primeira cobrança vence no fim deles; sem, hoje.
-        nextDueDate: (l.teste_ate && new Date(l.teste_ate) > agora ? new Date(l.teste_ate) : new Date(agora.getTime() - 3 * 3600_000)).toISOString().slice(0, 10),
+        // Com dias grátis (indicação) ou período já pago (quem cancelou e voltou), a primeira cobrança
+        // vence no fim deles, para não cobrar duas vezes o mesmo período; sem nenhum, hoje.
+        nextDueDate: new Date(
+          Math.max(
+            agora.getTime() - 3 * 3600_000,
+            l.teste_ate ? new Date(l.teste_ate).getTime() : 0,
+            l.pago_ate ? new Date(l.pago_ate).getTime() : 0,
+          ),
+        )
+          .toISOString()
+          .slice(0, 10),
         cycle: ciclo === "anual" ? "YEARLY" : "MONTHLY",
         description: `KoreOS Teo ${PLANOS[plano].nome}, assinatura ${ciclo}`,
         externalReference: REFERENCIA(u.id),
@@ -505,9 +519,15 @@ export function criarCobranca(o: OpcoesCobranca) {
       const l = await linha(usuarioId);
       const desde = l.primeiro_pagamento_em ? new Date(l.primeiro_pagamento_em) : null;
       const garantia = Boolean(desde && Date.now() - desde.getTime() <= o.garantiaDias * 86400_000);
-      if (l.assinatura_id) await asaas("DELETE", `/subscriptions/${l.assinatura_id}`).catch(() => undefined);
+      // Se o Asaas não cancelar, o banco não marca: senão a tela diz "cancelada" e o cartão segue
+      // sendo cobrado. 404 é assinatura que já não existe lá.
+      if (l.assinatura_id)
+        await asaas("DELETE", `/subscriptions/${l.assinatura_id}`).catch((err) => {
+          if (!(err instanceof AsaasErro && err.status === 404)) throw err;
+        });
+      // O pacote sai com a assinatura: quem voltar a assinar escolhe de novo e vê o valor certo.
       await db.query(
-        `UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, fatura_url = NULL,
+        `UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, fatura_url = NULL, pacote_ia = false,
            pago_ate = CASE WHEN $2 THEN now() - interval '4 days' ELSE pago_ate END, atualizado_em = now()
          WHERE usuario_id = $1`,
         [usuarioId, garantia],
@@ -552,6 +572,9 @@ export function criarCobranca(o: OpcoesCobranca) {
         const novo = await db.query("INSERT INTO asaas_eventos (id) VALUES ($1) ON CONFLICT DO NOTHING", [evento.id]);
         if (!novo.rowCount) return null;
       }
+      // Se aplicar falhar, tira a marca: a rota responde erro e o reenvio do Asaas trata de novo.
+      try {
+        return await (async () => {
       const tipo = String(evento.event ?? "");
       if (tipo === "PAYMENT_CONFIRMED" || tipo === "PAYMENT_RECEIVED") {
         // Paga uma competência: o acesso vai até um mês (um ano, no anual) depois do vencimento dela.
@@ -559,14 +582,17 @@ export function criarCobranca(o: OpcoesCobranca) {
         const meses = ciclo === "anual" ? 12 : 1;
         const venc = new Date(`${pagamento.dueDate}T12:00:00Z`);
         const ate = new Date(Date.UTC(venc.getUTCFullYear(), venc.getUTCMonth() + meses, venc.getUTCDate(), 12));
-        const primeiro = !(await db.query<{ p: Date | null }>("SELECT primeiro_pagamento_em AS p FROM assinaturas WHERE usuario_id = $1", [usuario])).rows[0]?.p;
-        await db.query(
-          `UPDATE assinaturas SET status = 'ativa', pago_ate = GREATEST(COALESCE(pago_ate, $2), $2), fatura_url = NULL,
+        // O "primeiro" sai do mesmo UPDATE (com a linha travada): CONFIRMED e RECEIVED quase juntos
+        // não recompensam a indicação duas vezes. Cancelada só barra pagamento de outra assinatura.
+        const r = await db.query<{ primeiro: boolean }>(
+          `WITH antes AS (SELECT primeiro_pagamento_em IS NULL AS p FROM assinaturas WHERE usuario_id = $1 FOR UPDATE)
+           UPDATE assinaturas SET status = 'ativa', pago_ate = GREATEST(COALESCE(pago_ate, $2), $2), fatura_url = NULL,
              primeiro_pagamento_em = COALESCE(primeiro_pagamento_em, now()), atualizado_em = now()
-           WHERE usuario_id = $1 AND status <> 'cancelada'`,
-          [usuario, ate],
+           WHERE usuario_id = $1 AND (status <> 'cancelada' OR (assinatura_id IS NOT NULL AND assinatura_id = $3))
+           RETURNING (SELECT p FROM antes) AS primeiro`,
+          [usuario, ate, assinaturaId],
         );
-        if (primeiro && o.aoPrimeiroPagamento) await o.aoPrimeiroPagamento(usuario).catch(() => undefined);
+        if (r.rows[0]?.primeiro && o.aoPrimeiroPagamento) await o.aoPrimeiroPagamento(usuario).catch(() => undefined);
       } else if (tipo === "PAYMENT_OVERDUE") {
         await db.query("UPDATE assinaturas SET status = 'atrasada', fatura_url = COALESCE($2, fatura_url), atualizado_em = now() WHERE usuario_id = $1", [
           usuario,
@@ -575,11 +601,23 @@ export function criarCobranca(o: OpcoesCobranca) {
       } else if (tipo === "PAYMENT_CREATED" && pagamento?.invoiceUrl) {
         await db.query("UPDATE assinaturas SET fatura_url = $2, atualizado_em = now() WHERE usuario_id = $1", [usuario, pagamento.invoiceUrl]);
       } else if (tipo === "SUBSCRIPTION_DELETED") {
-        await db.query("UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, fatura_url = NULL, atualizado_em = now() WHERE usuario_id = $1", [usuario]);
+        // Só a assinatura atual: o checkout apaga a pendente e cria outra, e o aviso da apagada
+        // chega depois; sem esta conferência, ele cancelaria a nova e o pagamento não liberaria.
+        if (!assinaturaId) return null;
+        const r = await db.query(
+          "UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, fatura_url = NULL, atualizado_em = now() WHERE usuario_id = $1 AND assinatura_id = $2",
+          [usuario, assinaturaId],
+        );
+        if (!r.rowCount) return null;
       } else {
         return null;
       }
       return { usuario, acesso: temAcesso(await linha(usuario)) };
+        })();
+      } catch (err) {
+        if (evento.id) await db.query("DELETE FROM asaas_eventos WHERE id = $1", [evento.id]).catch(() => undefined);
+        throw err;
+      }
     },
 
     /**

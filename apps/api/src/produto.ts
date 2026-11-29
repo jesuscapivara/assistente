@@ -238,6 +238,14 @@ app.post<{ Body: { confirmacao?: string } }>("/api/teo/conta/excluir", async (re
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   if (req.body?.confirmacao !== "EXCLUIR") return reply.code(400).send({ erro: "Digite EXCLUIR para confirmar." });
+  // Antes de apagar: a assinatura do Asaas é encerrada, senão o cartão seguiria sendo cobrado
+  // de uma conta que não existe mais. Se o Asaas não confirmar, a conta fica e a pessoa tenta de novo.
+  try {
+    await cobranca.cancelar(user.id);
+  } catch (err) {
+    req.log.warn({ err: String(err).slice(0, 200) }, "exclusão de conta: Asaas não cancelou");
+    return reply.code(502).send({ erro: "Não consegui encerrar a assinatura agora. Tente de novo em alguns minutos." });
+  }
   const a = await assistenteDoUsuario(db, user.id);
   if (a) {
     supervisor.parar(a.id);
@@ -1225,8 +1233,9 @@ app.post<{ Body: { assistente?: string; para?: string } }>("/api/teo/admin/frota
   }
 });
 
-// Webhook do Asaas (configurado na conta do KoreOS com o token ASAAS_WEBHOOK_TOKEN). Responde
-// 200 sempre que o token confere: o Asaas pausa a fila depois de erros seguidos.
+// Webhook do Asaas (configurado na conta do KoreOS com o token ASAAS_WEBHOOK_TOKEN). Evento que
+// falhou ao aplicar responde 500, para o Asaas reenviar (a marca do evento já foi tirada): um 200
+// ali perderia um pagamento de vez. O Asaas só pausa a fila depois de muitos erros seguidos.
 app.post<{ Body: Record<string, unknown> }>("/api/teo/asaas/webhook", async (req, reply) => {
   const recebido = Buffer.from(String(req.headers["asaas-access-token"] ?? ""));
   const esperado = Buffer.from(cfg.ASAAS_WEBHOOK_TOKEN ?? "");
@@ -1240,6 +1249,7 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/asaas/webhook", async (req
     }
   } catch (err) {
     req.log.warn({ err: String(err).slice(0, 200) }, "evento do Asaas falhou");
+    return reply.code(500).send({ ok: false });
   }
   return { ok: true };
 });
