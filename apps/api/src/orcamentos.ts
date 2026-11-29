@@ -51,6 +51,8 @@ export async function orcamentosSemResposta(db: Db, dias = 3, agora = new Date()
     `SELECT DISTINCT ON (c.jid) c.jid, ${repo.NOME_SQL} AS nome, m.enviada_em AS quando, m.texto
        FROM mensagens m JOIN contatos c ON c.jid = m.chat_jid
       WHERE NOT c.excluido AND NOT c.grupo AND NOT c.sistema AND NOT c.canal AND NOT c.promo AND c.importancia <> 'silenciar'
+        -- "Já resolvi" (ou resolvi pela letra) adia até a pessoa escrever de novo.
+        AND (c.adiado_ate IS NULL OR c.adiado_ate <= $2)
         AND m.de_mim AND m.texto ~* $1
         AND m.enviada_em BETWEEN $2::timestamptz - make_interval(days => $6::int) AND $2::timestamptz - make_interval(days => $3::int)
         AND NOT EXISTS (SELECT 1 FROM mensagens x WHERE x.chat_jid = c.jid AND NOT x.de_mim AND x.enviada_em > m.enviada_em)
