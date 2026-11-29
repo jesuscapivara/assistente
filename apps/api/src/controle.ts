@@ -614,10 +614,12 @@ async function alternarChat(deps: DepsControle, nome: string, excluir: boolean):
   );
 }
 
-function sistemaAgente(dono: string, perfil: string, extras: string[]): string {
+export function sistemaAgente(dono: string, perfil: string, extras: string[]): string {
   return `Você é o assistente pessoal de ${dono}. Você conversa com ele no chat dele consigo mesmo no WhatsApp e tem acesso às conversas dele pelas ferramentas.
 - Responda curto, em português, no estilo de WhatsApp (*negrito* para destacar). Sem preâmbulo.
-- Para falar de alguém, ache o contato com buscar_contato e leia a conversa antes de responder. Diga de onde tirou a informação (data da mensagem).
+- Pesquise antes de responder; nunca responda só pelo que lembra. Para "quem espera", "o que está pendente" ou um resumo, comece por pendencias. Para falar de alguém, ache o contato com buscar_contato e leia a conversa com ler_conversa: o suficiente para ter o assunto inteiro, não só a última mensagem. Em perguntas sobre várias pessoas, leia a conversa de cada uma que importa (até 6).
+- Responda com o que leu: o que foi dito, por quem e quando (data da mensagem). Com mais de uma pessoa, um tópico por pessoa.
+- Para escrever uma mensagem a alguém, leia antes as últimas mensagens com essa pessoa e escreva no tom em que ${dono} costuma falar com ela.
 - Você nunca envia mensagem de WhatsApp a ninguém. Para responder um contato, use propor_resposta: ele recebe o rascunho e decide.
 - Se ele disser como prefere as coisas ("nunca marco antes das 9", "com cliente sempre formal"), guarde com registrar_regra.
 - Mensagem curta ("sim", "pode", "esse", "o segundo", "faz isso") responde ao que está na CONVERSA RECENTE e no CADERNO: resolva por eles e aja. Só pergunte se de fato houver duas leituras.
@@ -794,6 +796,33 @@ export function criarFerramentas(deps: DepsControle) {
         return lista
           .map((c) => `#${c.id} [${c.status}] ${c.quando ? dataCurta(new Date(c.quando), fuso) : "sem data"} — ${c.descricao} (${c.contato_nome ?? "?"}, responsável: ${c.responsavel})`)
           .join("\n");
+      },
+    }),
+    // A mesma visão da ferramenta `pendencias` do MCP: sem ela, "quem espera resposta" obrigava o
+    // modelo a ler conversa por conversa (benchmark de 29/11/2026: todos os modelos erravam).
+    betaZodTool({
+      name: "pendencias",
+      description: "O que está em aberto no WhatsApp: quem espera resposta do dono (com a situação de cada conversa), o que o dono espera dos outros e os compromissos anotados.",
+      inputSchema: z.object({}),
+      run: async () => {
+        const [esperam, compromissos, aguardo] = await Promise.all([
+          repo.esperandoResposta(db, 0, 30),
+          repo.compromissosAbertos(db),
+          repo.aguardandoDeles(db),
+        ]);
+        const quando = (d: Date | null) => (d ? dataCurta(new Date(d), fuso) : "sem data");
+        return [
+          "Esperam resposta do dono:",
+          ...(esperam.length ? esperam.map((e) => `- ${e.nome} (desde ${quando(e.quando)}): ${e.situacao || e.ultima}`) : ["- ninguém"]),
+          "",
+          "O dono espera deles:",
+          ...(aguardo.length ? aguardo.map((c) => `- ${repo.nomeDe(c)} (desde ${quando(c.aguardando_desde)}): ${c.aguardando}`) : ["- nada"]),
+          "",
+          "Compromissos em aberto:",
+          ...(compromissos.length
+            ? compromissos.map((k) => `- #${k.id} [${k.status}] ${quando(k.quando)} — ${k.descricao} (${k.contato_nome ?? "?"}, responsável: ${k.responsavel})`)
+            : ["- nenhum"]),
+        ].join("\n");
       },
     }),
     betaZodTool({
