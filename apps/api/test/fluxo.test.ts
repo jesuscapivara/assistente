@@ -69,10 +69,14 @@ class IaFalsa implements Ia {
   agentes: string[] = [];
   sistemasDoAgente: string[] = [];
   respostaDoAgente = "resposta do agente";
-  async agente(p: { conteudo: string; sistema?: string }) {
+  /** Resposta do modelo forte (peso normal), quando difere da do leve. */
+  respostaDoForte: string | null = null;
+  pesos: string[] = [];
+  async agente(p: { conteudo: string; sistema?: string; peso?: string }) {
     this.agentes.push(p.conteudo);
     this.sistemasDoAgente.push(p.sistema ?? "");
-    return this.respostaDoAgente;
+    this.pesos.push(p.peso ?? "normal");
+    return p.peso === "normal" && this.respostaDoForte !== null ? this.respostaDoForte : this.respostaDoAgente;
   }
 }
 
@@ -344,7 +348,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
   });
 
   it("Solo e Duo: franquia de perguntas por dia; depois, link para o agente sem chamar o modelo", async () => {
-    const solo = { ...deps, franquia: { porDia: 2 } };
+    const solo = { ...deps, franquia: { porDia: 2, desviar: true } };
     await tratarComando(solo, "quem me escreveu hoje?");
     await tratarComando(solo, "e a Fernanda?");
     expect(avisos).toEqual(["resposta do agente", "resposta do agente"]);
@@ -358,11 +362,25 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
 
   it("Solo e Duo: pedido complexo vira link que abre no agente da pessoa; no Completo, não", async () => {
     ia.respostaDoAgente = "AGENTE: escrever a proposta da obra do Largo";
-    await tratarComando({ ...deps, franquia: { porDia: 15 } }, "escreve uma proposta completa para a obra do Largo");
+    await tratarComando({ ...deps, franquia: { porDia: 15, desviar: true } }, "escreve uma proposta completa para a obra do Largo");
     expect(avisos[0]).toMatch(/^Essa é melhor no seu agente/);
     expect(avisos[0]).toContain(encodeURIComponent("Use o Teo: escrever a proposta da obra do Largo"));
     await tratarComando(deps, "outra coisa");
     expect(ia.sistemasDoAgente[1]).not.toMatch(/AGENTE:/);
+  });
+
+  it("Completo: o leve responde o rápido e passa o difícil ao modelo forte; franquia sem link", async () => {
+    const completo = { ...deps, franquia: { porDia: 2, desviar: false } };
+    ia.respostaDoAgente = "AGENTE: escrever a proposta da obra do Largo";
+    ia.respostaDoForte = "Proposta pronta: …";
+    await tratarComando(completo, "escreve uma proposta completa para a obra do Largo");
+    expect(ia.pesos).toEqual(["leve", "normal"]);
+    expect(ia.sistemasDoAgente[1]).not.toMatch(/AGENTE:/);
+    expect(avisos[0]).toBe("Proposta pronta: …");
+    await tratarComando(completo, "e a agenda?");
+    await tratarComando(completo, "mais uma");
+    expect(avisos.at(-1)).toMatch(/acabaram as 2 perguntas do seu plano/);
+    expect(avisos.at(-1)).not.toContain("claude.ai");
   });
 
   it("rascunho: sai só com ok, uma vez, e volta para aguardando se o envio falhar", async () => {

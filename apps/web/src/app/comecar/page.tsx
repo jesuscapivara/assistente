@@ -40,12 +40,15 @@ const RESULTADO: Record<string, string> = {
 export default async function Comecar({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const sessao = await lerSessao();
   if (!sessao) redirect("/entrar?volta=%2Fcomecar");
-  const [c, agentes, avisos, q] = await Promise.all([
+  const [c, agentes, avisos, q, assinatura] = await Promise.all([
     lerApi<Conexoes>("/api/teo/conexoes"),
     lerApi<Agentes>("/api/teo/agentes"),
     lerApi<Avisos>("/api/teo/avisos"),
     searchParams,
+    lerApi<{ plano?: string }>("/api/teo/assinatura"),
   ]);
+  // No Completo o cérebro é do Teo: o agente vira opcional e a conversa é no grupo do Teo.
+  const completo = assinatura?.plano === "completo";
   if (!c) redirect("/entrar?volta=%2Fcomecar");
 
   const whatsapp = c.whatsapp.estado === "conectado";
@@ -58,7 +61,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
   const conhece = Boolean(voz?.atualizado_em);
   const NOME_TOM: Record<string, string> = { direto: "direto", amigavel: "amigável", formal: "formal", descontraido: "descontraído" };
   const NOME_TAMANHO: Record<string, string> = { curto: "respostas curtas", medio: "respostas médias", detalhado: "respostas detalhadas" };
-  const pronto = whatsapp && agente;
+  const pronto = whatsapp && (agente || completo);
 
   const canais = avisos
     ? [avisos.grupo?.ligado && "grupo do Teo no WhatsApp", avisos.telegram.ligado && "Telegram", avisos.push.aparelhos > 0 && "notificação no celular", avisos.whatsapp.ligado && "WhatsApp do KoreOS"].filter(Boolean).join(", ")
@@ -68,7 +71,11 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
     {
       chave: "agente",
       feito: agente,
-      resumo: agente ? `${agentes!.conexoes.map((x) => x.rotulo).join(", ")} ligado${agentes!.conexoes.length > 1 ? "s" : ""}` : "",
+      resumo: agente
+        ? `${agentes!.conexoes.map((x) => x.rotulo).join(", ")} ligado${agentes!.conexoes.length > 1 ? "s" : ""}`
+        : completo
+          ? "Opcional no Completo: o Teo responde direto no grupo dele"
+          : "",
     },
     { chave: "voz", feito: conhece, resumo: conhece && voz ? `Tom ${NOME_TOM[voz.tom] ?? voz.tom}, ${NOME_TAMANHO[voz.tamanho] ?? ""}` : "" },
     { chave: "avisos", feito: avisa, resumo: avisa ? `Chegam por ${canais}` : "" },
@@ -78,7 +85,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
       resumo: [c.google.ligado && `Google${c.google.conta ? ` (${c.google.conta})` : ""}`, c.microsoft.ligado && "Microsoft"].filter(Boolean).join(" e "),
     },
   ];
-  const aberto = passos.find((p) => !p.feito)?.chave ?? null;
+  const aberto = passos.find((p) => !p.feito && !(completo && p.chave === "agente"))?.chave ?? null;
   const feitos = passos.filter((p) => p.feito).length;
   const avisoOAuth = RESULTADO[q.google ?? q.microsoft ?? ""];
 
@@ -108,9 +115,10 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
         {pronto ? (
           <Panel className="mb-4">
             <PanelBody>
-              <p className="text-sm font-medium text-[var(--color-text-primary)]">Agora é com o seu agente.</p>
+              <p className="text-sm font-medium text-[var(--color-text-primary)]">{completo && !agente ? "Agora é só conversar com o Teo." : "Agora é com o seu agente."}</p>
               <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                Abra o Claude ou o ChatGPT e pergunte: <strong>“Teo, o que precisa de mim hoje?”</strong>
+                {completo && !agente ? "No grupo do Teo, no WhatsApp, escreva ou mande um áudio: " : "Abra o Claude ou o ChatGPT e pergunte: "}
+                <strong>“Teo, o que precisa de mim hoje?”</strong>
                 {numeros && numeros.mensagens > 0 ? (
                   <>
                     {" "}
@@ -138,8 +146,8 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
           <Passo
             n={2}
             visual={<LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" />}
-            titulo="Ligar o seu agente de IA"
-            exigido
+            titulo={completo ? "Ligar um agente de IA (opcional)" : "Ligar o seu agente de IA"}
+            exigido={!completo}
             feito={agente}
             resumo={passos[1].resumo}
             aberto={aberto === "agente"}

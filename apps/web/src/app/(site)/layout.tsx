@@ -6,7 +6,7 @@ import "./marca.css";
 export const metadata: Metadata = {
   title: "KoreOS Teo · o seu WhatsApp com memória",
   description:
-    "Saiba quem está esperando resposta sua no WhatsApp. O Teo lê o WhatsApp, o e-mail e a agenda, avisa na hora e entrega tudo ao Claude ou ChatGPT que você já usa. Nada sai sem o seu sim. R$ 39/mês.",
+    "Saiba quem está esperando resposta sua no WhatsApp. O Teo lê o WhatsApp, o e-mail e a agenda, avisa na hora e entrega tudo ao Claude ou ChatGPT que você já usa. Nada sai sem o seu sim. A partir de R$ 39/mês.",
   robots: { index: true, follow: true },
 };
 

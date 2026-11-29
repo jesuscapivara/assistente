@@ -11,7 +11,7 @@
 import { DIAS_GARANTIA, EMAIL_ALTERNATIVO, EMAIL_CONTATO, EMPRESA, PRECO_MENSAL } from "./constantes";
 
 export const TERMOS_VERSAO = "1.0";
-export const TERMOS_ATUALIZADO = "28 de novembro de 2026";
+export const TERMOS_ATUALIZADO = "29 de novembro de 2026";
 
 export const TERMOS_SECOES = [
   {
@@ -49,14 +49,14 @@ O Teo está em beta. Qualquer pessoa pode criar a conta e assinar; algumas conta
 Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialmente durante o beta.`,
   },
   {
-    titulo: "4. O Teo exige o seu agente de IA",
-    texto: `4.1 O Teo não tem um cérebro próprio para conversar com você. Ele guarda e organiza as suas conversas, avisa o que é importante e executa o que você pedir; quem conversa, pesquisa e decide é o Agente de IA que você ligar a ele pelo protocolo MCP (Claude, ChatGPT ou outro compatível). Ligar um agente é obrigatório para usar o Teo.
+    titulo: "4. O Teo e o seu agente de IA",
+    texto: `4.1 Nos planos Solo e Duo, o Teo não tem um cérebro próprio para conversar com você. Ele guarda e organiza as suas conversas, avisa o que é importante e executa o que você pedir; quem conversa, pesquisa e decide é o Agente de IA que você ligar a ele pelo protocolo MCP (Claude, ChatGPT ou outro compatível). Ligar um agente é obrigatório nesses planos. No plano Completo, o Teo responde às suas perguntas direto no grupo do Teo no WhatsApp, com a IA própria dele (item 4.4), dentro de uma franquia diária de perguntas; nele, ligar um agente é opcional.
 
 4.2 O Agente de IA é contratado por você diretamente com o fornecedor dele, no plano que você escolher, e segue os termos e a política de privacidade desse fornecedor. O Teo não revende IA e não cobra pelo uso do seu agente.
 
 4.3 Ao ligar o agente, você escolhe a permissão dele: só ler, ler e preparar rascunhos, ou enviar. Você revoga o acesso a qualquer momento, em Conexões. Você responde pelo que o agente que autorizou fizer com esse acesso.
 
-4.4 A IA própria do Teo (modelos da Anthropic, usados pela API, sem uso do seu conteúdo para treinamento) faz só o trabalho de fundo: ler as conversas novas, manter as fichas e preparar avisos, resumos e os rascunhos da Autonomia. A transcrição de áudio roda no servidor do Teo e, quando ele está sobrecarregado, vai para a OpenAI, pela API, sem uso para treinamento.`,
+4.4 A IA própria do Teo (modelos da Anthropic, usados pela API, sem uso do seu conteúdo para treinamento) faz o trabalho de fundo: ler as conversas novas, manter as fichas e preparar avisos, resumos e os rascunhos da Autonomia. Ela também responde a perguntas rápidas no grupo do Teo (nos planos Solo e Duo, com limite diário) e, no plano Completo, conversa com você no lugar do agente. A transcrição de áudio roda no servidor do Teo e, quando ele está sobrecarregado, vai para a OpenAI, pela API, sem uso para treinamento.`,
   },
   {
     titulo: "5. A conexão com o WhatsApp não é oficial",
@@ -106,9 +106,9 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
   },
   {
     titulo: "10. Preço e Pagamento",
-    texto: `10.1 O Teo custa R$ ${PRECO_MENSAL},00 por mês, cobrados a partir do primeiro dia, sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
+    texto: `10.1 O Teo tem os planos Solo (R$ ${PRECO_MENSAL},00 por mês), Duo (R$ 69,00 por mês, quando estiver disponível) e Completo (R$ 139,00 por mês). No pagamento anual, você paga 10 mensalidades por 12 meses de uso. A cobrança começa no primeiro dia, sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
 
-10.2 O pagamento é processado pelo Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21, instituição de pagamento autorizada pelo Banco Central do Brasil), em reais, por Pix, boleto ou cartão de crédito. A fatura abre no Asaas, onde você escolhe a forma de pagamento; os dados do cartão ficam com o Asaas, não com o Teo. A assinatura renova automaticamente todo mês, até ser cancelada.
+10.2 O pagamento é processado pelo Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21, instituição de pagamento autorizada pelo Banco Central do Brasil), em reais, por Pix, boleto ou cartão de crédito. A fatura abre no Asaas, onde você escolhe a forma de pagamento; os dados do cartão ficam com o Asaas, não com o Teo. A assinatura renova automaticamente a cada período (mês ou ano), até ser cancelada. A troca de plano vale a partir da próxima cobrança, sem cobrança proporcional.
 
 10.3 Durante o beta, a cobrança pode estar desligada, ou a sua conta pode estar isenta. Nesse caso, nada é cobrado, e a KoreOS avisa por e-mail antes de começar a cobrar.
 

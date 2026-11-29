@@ -48,8 +48,11 @@ type RespostaCheckout = {
 type Props = {
   open: boolean;
   onClose: () => void;
-  /** Preço do mês, em reais. */
+  /** Preço do período (mês ou ano), em reais. */
   valor: number;
+  /** O plano escolhido (Solo, Completo) e o ciclo: vão ao checkout e ao resumo. */
+  plano?: { id: string; nome: string };
+  ciclo?: "mensal" | "anual";
   garantiaDias: number;
   temDocumento: boolean;
   titularSalvo?: TitularSalvo;
@@ -131,6 +134,8 @@ export function ContratarModal({
   open,
   onClose,
   valor,
+  plano,
+  ciclo = "mensal",
   garantiaDias,
   temDocumento,
   titularSalvo = null,
@@ -257,7 +262,11 @@ export function ContratarModal({
       setTocados(Object.fromEntries(camposConferidos.map((c) => [c, true])));
       return;
     }
-    const corpo: Record<string, unknown> = { forma, ...(!temDocumento ? { cpfCnpj: somenteDigitos(documento) } : {}) };
+    const corpo: Record<string, unknown> = {
+      forma,
+      ...(plano ? { plano: plano.id, ciclo } : {}),
+      ...(!temDocumento ? { cpfCnpj: somenteDigitos(documento) } : {}),
+    };
     if (forma === "CREDIT_CARD") {
       const { mes, ano } = partesDaValidade(campos.validade);
       corpo.cartao = { nome: campos.nome.trim(), numero: somenteDigitos(campos.numero), mes, ano, cvv: somenteDigitos(campos.cvv) };
@@ -421,7 +430,9 @@ export function ContratarModal({
                 <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">Resumo do pedido</p>
                 <div>
                   <p className="m-0 text-base font-semibold text-[var(--color-text-primary)]">KoreOS Teo</p>
-                  <p className="m-0 text-sm text-[var(--color-text-secondary)]">Plano mensal</p>
+                  <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+                    {plano ? `Plano ${plano.nome}` : "Plano"} · {ciclo === "anual" ? "anual, com 2 meses grátis" : "mensal"}
+                  </p>
                 </div>
                 {destaques.length ? (
                   <ul className="m-0 hidden list-none space-y-1.5 p-0 md:block">
@@ -437,7 +448,7 @@ export function ContratarModal({
                   <span className="text-sm font-medium text-[var(--color-text-primary)]">Total hoje</span>
                   <span className="text-lg font-semibold text-[var(--color-text-primary)]">{valorFormatado}</span>
                 </div>
-                <p className="m-0 -mt-1 text-xs text-[var(--color-text-tertiary)]">Renova todo mês. Cancele quando quiser.</p>
+                <p className="m-0 -mt-1 text-xs text-[var(--color-text-tertiary)]">{ciclo === "anual" ? "Renova todo ano. Cancele quando quiser." : "Renova todo mês. Cancele quando quiser."}</p>
                 <SeloDeSeguranca garantiaDias={garantiaDias} />
               </aside>
 

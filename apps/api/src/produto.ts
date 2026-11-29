@@ -1006,6 +1006,8 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
     { id: user.id, nome: user.name, email: user.email },
     {
       forma: String(b.forma ?? "") as PedidoDeAssinatura["forma"],
+      plano: b.plano === undefined ? undefined : (String(b.plano) as PedidoDeAssinatura["plano"]),
+      ciclo: b.ciclo === undefined ? undefined : (String(b.ciclo) as PedidoDeAssinatura["ciclo"]),
       documento: typeof b.cpfCnpj === "string" ? b.cpfCnpj : undefined,
       cartao: (b.cartao ?? undefined) as PedidoDeAssinatura["cartao"],
       titular: (b.titular ?? undefined) as PedidoDeAssinatura["titular"],
@@ -1039,6 +1041,28 @@ app.post<{ Body: { motivo?: unknown } }>("/api/teo/assinatura/cancelar", async (
     req.log.warn({ usuario: user.id, cobrancas: r.manual.map((m) => m.id) }, "reembolso manual pendente");
     if (cfg.TEO_TELEGRAM_BOT_TOKEN && cfg.TEO_EQUIPE_CHAT_ID)
       await criarTelegram(cfg.TEO_TELEGRAM_BOT_TOKEN, cfg.TEO_EQUIPE_CHAT_ID).enviarTexto(texto).catch(() => undefined);
+  }
+  return r;
+});
+
+// Troca de plano ou de ciclo (planos.ts). O assistente reinicia para pegar a franquia e o
+// cérebro do plano novo (TEO_PLANO).
+app.post<{ Body: { plano?: unknown; ciclo?: unknown } }>("/api/teo/assinatura/plano", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
+  const r = await cobranca.trocarPlano(user.id, req.body?.plano, req.body?.ciclo).catch((err) => ({
+    ok: false as const,
+    status: 502,
+    code: "ASAAS_RECUSOU",
+    message: `Não consegui trocar agora: ${String((err as { descricao?: string }).descricao ?? err).slice(0, 160)}`,
+  }));
+  if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
+  req.log.info({ usuario: user.id, plano: r.plano, ciclo: r.ciclo }, "plano do Teo trocado");
+  const a = await assistenteDoUsuario(db, user.id);
+  if (a && supervisor.rodando(a.id)) {
+    supervisor.parar(a.id);
+    if (a.estado === "conectado" || a.estado === "pareando") await supervisor.iniciar(a);
   }
   return r;
 });

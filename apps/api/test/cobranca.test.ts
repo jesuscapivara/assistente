@@ -200,6 +200,35 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(porId.u3).toMatchObject({ situacao: "sem_assinatura", acesso: false });
   });
 
+  it("planos: Completo anual sai por 10 mensais e libera um ano; Duo ainda não; troca vai ao Asaas", async () => {
+    const c = cobranca();
+    expect(await c.assinar(ana, { ...pix, plano: "duo", ciclo: "mensal" })).toMatchObject({ ok: false, code: "PLANO_EM_BREVE" });
+    expect(await c.assinar(ana, { ...pix, plano: "completo", ciclo: "anual" })).toMatchObject({ ok: true });
+    const criada = pedidos.find((p) => p.url.endsWith("/subscriptions") && p.metodo === "POST")!.corpo;
+    expect(criada).toMatchObject({ value: 1390, cycle: "YEARLY", description: "KoreOS Teo Completo, assinatura anual" });
+    await pagar(c, "evt_anual");
+    const s = await c.situacao("u1");
+    expect(s).toMatchObject({ acesso: true, plano: "completo", ciclo: "anual", preco_centavos: 139000 });
+    expect(new Date(s.pago_ate!).toISOString().slice(0, 10)).toBe("2027-12-12");
+    expect(s.planos.find((p) => p.id === "solo")).toMatchObject({ mensal_centavos: 3900, anual_centavos: 39000 });
+
+    pedidos = [];
+    expect(await c.trocarPlano("u1", "solo", "mensal")).toEqual({ ok: true, plano: "solo", ciclo: "mensal" });
+    expect(pedidos.at(-1)).toMatchObject({ metodo: "POST", corpo: { value: 39, cycle: "MONTHLY", updatePendingPayments: true } });
+    expect(pedidos.at(-1)!.url).toMatch(/\/subscriptions\/sub_1$/);
+    expect((await c.painel()).resumo).toMatchObject({ receita_mensal_centavos: 3900, por_plano: { solo: 1, duo: 0, completo: 0 } });
+  });
+
+  it("troca de plano: isento troca sem cobrança; quem não assina vai ao checkout", async () => {
+    const c = cobranca();
+    expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: false, code: "SEM_ASSINATURA" });
+    await db.query("UPDATE assinaturas SET isento = TRUE WHERE usuario_id = 'u1'");
+    pedidos = [];
+    expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: true, plano: "completo" });
+    expect(pedidos).toHaveLength(0);
+    expect(await c.trocarPlano("u1", "duo", "mensal")).toMatchObject({ ok: false, code: "PLANO_EM_BREVE" });
+  });
+
   it("com a cobrança desligada (beta) ou isento, sempre tem acesso", async () => {
     expect(await cobranca(false).temAcesso("u1")).toBe(true);
     await cobranca().situacao("u1");

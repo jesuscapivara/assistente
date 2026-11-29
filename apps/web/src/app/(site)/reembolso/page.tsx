@@ -16,7 +16,7 @@ export const metadata: Metadata = {
  * dos Termos (componentes/site/termos.ts) no mesmo pacote.
  */
 
-const ATUALIZADO = "28 de novembro de 2026";
+const ATUALIZADO = "29 de novembro de 2026";
 
 function Email() {
   return <a href={`mailto:${EMAIL_CONTATO}`}>{EMAIL_CONTATO}</a>;
@@ -183,7 +183,7 @@ export default function Reembolso() {
             <strong>Última atualização:</strong> {ATUALIZADO}
           </p>
           <p>
-            <strong>Aplicável a:</strong> a assinatura do KoreOS Teo (R$ {PRECO_MENSAL},00 por mês), contratada em teo.koreos.pro
+            <strong>Aplicável a:</strong> a assinatura do KoreOS Teo (planos Solo, a partir de R$ {PRECO_MENSAL},00 por mês, e Completo; mensal ou anual), contratada em teo.koreos.pro
           </p>
           <p>
             O faturamento e os reembolsos são feitos por <strong>{EMPRESA.razao}</strong> (CNPJ {EMPRESA.cnpj}), {EMPRESA.endereco}. Os

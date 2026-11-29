@@ -4,13 +4,13 @@ import { DIAS_GARANTIA, PRECO_MENSAL } from "./constantes";
 // Pergunta que mais trava a compra: quem ainda não usa um agente (copy-squad, 28/11/2026).
 const SEM_AGENTE = {
   q: "Não uso Claude nem ChatGPT. Serve pra mim?",
-  a: "Ainda não. O Teo é a memória; quem conversa com você é o agente. Você vai precisar de um agente compatível com MCP, como o Claude ou o ChatGPT, num plano que aceite ligar conectores. Confira isso antes de assinar: a gente prefere perder a venda a fazer você pedir reembolso.",
+  a: "Serve, no plano Completo. Nele o Teo tem cérebro próprio: você conversa com ele direto no grupo do Teo no WhatsApp, por texto ou áudio, com até 30 perguntas por dia. Nos planos Solo e Duo, quem conversa com você é o agente que você já usa (Claude, ChatGPT ou outro com MCP).",
 };
 
 export const FAQS: { q: string; a: string }[] = [
   {
     q: "Preciso pagar o Claude ou o ChatGPT à parte?",
-    a: `Você precisa de um agente de IA compatível com MCP, como o Claude ou o ChatGPT, e usa o plano que já tem nele. O Teo não revende IA nem cobra por ela: os R$ ${PRECO_MENSAL} são só do Teo. Ligar um agente é obrigatório, porque é ele quem conversa com você; o Teo é a memória e as mãos. Depois do cadastro, o Teo mostra o passo a passo para ligar o seu.`,
+    a: `Nos planos Solo e Duo, sim: você usa o agente de IA que já tem (Claude, ChatGPT ou outro com MCP), e os R$ ${PRECO_MENSAL} do Solo são só do Teo. Nesses planos o agente é quem conversa com você; o Teo é a memória e as mãos, e mostra o passo a passo para ligar o seu. No plano Completo, não: o cérebro do Teo já vem incluído, e ligar um agente fica opcional.`,
   },
   SEM_AGENTE,
   {

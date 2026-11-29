@@ -68,6 +68,8 @@ const Esquema = z.object({
   // WhatsApp e desvio do que é complexo para o agente da pessoa (franquia.ts). Completo: sem limite.
   TEO_PLANO: z.enum(["solo", "duo", "completo"]).default("solo"),
   TEO_PERGUNTAS_DIA: z.coerce.number().int().min(1).max(500).default(15),
+  // Plano Completo: o cérebro é do Teo, com franquia maior (Lucas, 29/11/2026: 30 por dia).
+  TEO_PERGUNTAS_DIA_COMPLETO: z.coerce.number().int().min(1).max(500).default(30),
   // Horário em que dá para marcar coisas ("09-18"), para sugerir horários livres.
   EXPEDIENTE: z
     .string()

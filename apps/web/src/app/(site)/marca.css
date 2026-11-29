@@ -303,3 +303,20 @@
   100%{opacity:0;transform:translate(var(--dx),calc(var(--y) + var(--dy) + 22px)) scale(1.1) rotate(var(--giro))}
 }
 @media (prefers-reduced-motion:reduce){.kore .tc-gota{display:none}}
+
+/* Os três planos (Solo, Duo em breve, Completo), com a chave mensal/anual: componentes/site/Plano.tsx */
+.kore .planos{display:grid;gap:22px;margin-top:44px}
+.kore .ciclo{display:inline-flex;justify-self:start;gap:4px;padding:4px;border:1.5px solid var(--ink,var(--preto));border-radius:999px}
+.kore .ciclo button{display:inline-flex;align-items:center;gap:8px;font:500 13px var(--mono);letter-spacing:.03em;border:0;background:none;color:var(--ink,var(--preto));padding:9px 18px;border-radius:999px;cursor:pointer}
+.kore .ciclo button.ativo{background:var(--preto);color:var(--branco)}
+.kore .ciclo .presente{background:var(--lima);color:var(--preto);border-radius:999px;padding:3px 9px;font-size:11px}
+.kore .planos-grade{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch}
+.kore .planos-grade .plano{grid-template-rows:auto 1fr auto}
+.kore .planos-grade .plano h3{margin-top:4px}
+.kore .planos-grade .plano .preco{font-size:46px}
+.kore .plano.destaque{box-shadow:0 0 0 3px var(--lima)}
+.kore .plano.breve{opacity:.7}
+.kore .plano .btn[aria-disabled]{cursor:default;border-color:currentColor;color:var(--branco)}
+.kore .planos-rodape{margin:0;font:400 12.5px/1.5 var(--mono);letter-spacing:.02em}
+.kore .preco-grade.so-garantia{grid-template-columns:1fr;max-width:820px}
+@media (max-width:960px){.kore .planos-grade{grid-template-columns:1fr}}

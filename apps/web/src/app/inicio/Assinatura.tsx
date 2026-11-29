@@ -2,15 +2,19 @@
 
 /**
  * "Sua assinatura", no formato da aba de assinatura do KoreOS (`AssinaturaKore.tsx`): a situação
- * num selo, o plano e o preço, a próxima data que importa e as ações. Pagar abre o checkout
- * dentro do Teo (`ContratarModal`, o mesmo do KoreOS), e cancelar abre o diálogo que diz antes
- * até quando fica o acesso e se há reembolso.
+ * num selo, o plano e o preço, a próxima data que importa e as ações. Antes de pagar, a pessoa
+ * escolhe o plano (Solo, Completo; o Duo chega em breve) e o ciclo (anual com 2 meses grátis);
+ * pagar abre o checkout dentro do Teo (`ContratarModal`). Quem já assina, ou é isento, troca de
+ * plano aqui mesmo. Cancelar abre o diálogo que diz antes até quando fica o acesso e se há reembolso.
  */
 import { useCallback, useEffect, useState } from "react";
-import { CreditCard } from "lucide-react";
+import { ArrowLeftRight, CreditCard } from "lucide-react";
 import { Alert, Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
 import { ContratarModal, type FormaAsaas, type TitularSalvo } from "@/componentes/cobranca/ContratarModal";
 import { CancelarModal } from "@/componentes/cobranca/CancelarModal";
+import { EscolherPlano, type Escolha } from "@/componentes/cobranca/EscolherPlano";
+import { CHAVE_PLANO_ESCOLHIDO } from "@/componentes/site/Plano";
+import { CATALOGO_PADRAO, precoNoCard, TEXTO_DO_PLANO, type PlanoDoCatalogo } from "@/lib/planosTeo";
 
 interface Situacao {
   acesso: boolean;
@@ -26,26 +30,35 @@ interface Situacao {
   tem_documento?: boolean;
   forma?: FormaAsaas | null;
   titular_salvo?: TitularSalvo;
+  plano?: Escolha["plano"];
+  ciclo?: Escolha["ciclo"];
+  planos?: PlanoDoCatalogo[];
 }
-
-const DESTAQUES = [
-  "Lê o seu WhatsApp e avisa o que precisa de você",
-  "Memória de cada pessoa e de cada conversa",
-  "Agenda, contatos e arquivos do Google ou da Microsoft",
-  "Funciona dentro do Claude, do ChatGPT ou de outro agente com MCP",
-];
 
 const NOME_DA_FORMA: Record<FormaAsaas, string> = { CREDIT_CARD: "no cartão", PIX: "no Pix", BOLETO: "no boleto" };
 
 const dataCurta = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Sao_Paulo" }) : "";
-const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** O plano que a pessoa clicou no site (Plano.tsx), se houver. */
+function escolhaDoSite(): Escolha | null {
+  try {
+    const j = JSON.parse(localStorage.getItem(CHAVE_PLANO_ESCOLHIDO) ?? "null") as Escolha | null;
+    return j && (j.plano === "solo" || j.plano === "completo") && (j.ciclo === "mensal" || j.ciclo === "anual") ? j : null;
+  } catch {
+    return null;
+  }
+}
 
 export function Assinatura() {
   const [s, setS] = useState<Situacao | null>(null);
   const [pagando, setPagando] = useState(false);
   const [cancelando, setCancelando] = useState(false);
+  const [trocando, setTrocando] = useState(false);
+  const [salvando, setSalvando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [escolha, setEscolha] = useState<Escolha>({ plano: "solo", ciclo: "anual" });
 
   const carregar = useCallback(async (): Promise<Situacao | null> => {
     const r = await fetch("/api/teo/assinatura", { cache: "no-store" }).catch(() => null);
@@ -55,34 +68,67 @@ export function Assinatura() {
   }, []);
 
   useEffect(() => {
-    void carregar();
+    void carregar().then((j) => {
+      if (!j) return;
+      // Quem ainda não paga começa no plano que escolheu no site; quem já tem, no dele.
+      const doSite = !j.acesso || j.status !== "ativa" ? escolhaDoSite() : null;
+      setEscolha(doSite ?? { plano: j.plano ?? "solo", ciclo: j.ciclo ?? (j.acesso ? "mensal" : "anual") });
+    });
   }, [carregar]);
 
   const consultarSituacao = useCallback(async () => Boolean((await carregar())?.acesso), [carregar]);
   const aoPagar = useCallback(() => {
     setPagando(false);
     setAviso("Pagamento confirmado. O seu Teo já está ligado.");
+    try {
+      localStorage.removeItem(CHAVE_PLANO_ESCOLHIDO);
+    } catch {
+      /* sem armazenamento */
+    }
     void carregar();
   }, [carregar]);
 
-  // Com a cobrança desligada e para quem é isento, o cartão nem aparece.
-  if (!s || !s.cobranca_ligada || s.isento) return null;
+  const trocar = useCallback(async () => {
+    setSalvando(true);
+    setErro(null);
+    const r = await fetch("/api/teo/assinatura/plano", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(escolha),
+    }).catch(() => null);
+    const j = (await r?.json().catch(() => null)) as { message?: string } | null;
+    setSalvando(false);
+    if (!r?.ok) return setErro(j?.message ?? "Não consegui trocar agora. Tente de novo em instantes.");
+    setTrocando(false);
+    setAviso(s?.isento ? "Plano trocado. O Teo já está no plano novo." : "Plano trocado. O valor novo vale a partir da próxima cobrança.");
+    void carregar();
+  }, [escolha, s?.isento, carregar]);
 
+  // Com a cobrança desligada, o cartão nem aparece.
+  if (!s || !s.cobranca_ligada) return null;
+
+  const planos = s.planos?.length ? s.planos : CATALOGO_PADRAO;
+  const atual: Escolha = { plano: s.plano ?? "solo", ciclo: s.ciclo ?? "mensal" };
+  const doAtual = planos.find((p) => p.id === atual.plano) ?? planos[0];
+  const doEscolhido = planos.find((p) => p.id === escolha.plano) ?? planos[0];
+  const precoEscolhido = escolha.ciclo === "anual" ? doEscolhido.anual_centavos : doEscolhido.mensal_centavos;
   const naGarantia = Boolean(s.garantia_ate && new Date(s.garantia_ate) > new Date());
   const forma = s.forma ? NOME_DA_FORMA[s.forma] : "";
-  const selo =
-    s.status === "ativa" && s.acesso ? (
-      <Badge variant="success">Ativa</Badge>
-    ) : s.status === "atrasada" ? (
-      <Badge variant="danger">Pagamento pendente</Badge>
-    ) : s.status === "cancelada" ? (
-      <Badge>{s.acesso ? "Cancelada" : "Encerrada"}</Badge>
-    ) : (
-      <Badge variant="warning">Aguardando pagamento</Badge>
-    );
-  const linha =
-    s.status === "ativa"
-      ? { t: "Próxima cobrança", d: `${dataCurta(s.pago_ate)}${forma ? ` · ${forma}` : ""}` }
+  const selo = s.isento ? (
+    <Badge variant="success">Cortesia</Badge>
+  ) : s.status === "ativa" && s.acesso ? (
+    <Badge variant="success">Ativa</Badge>
+  ) : s.status === "atrasada" ? (
+    <Badge variant="danger">Pagamento pendente</Badge>
+  ) : s.status === "cancelada" ? (
+    <Badge>{s.acesso ? "Cancelada" : "Encerrada"}</Badge>
+  ) : (
+    <Badge variant="warning">Aguardando pagamento</Badge>
+  );
+  const linha = s.isento
+    ? { t: "Cortesia do beta", d: "Você não paga nada. Pode trocar de plano para experimentar." }
+    : s.status === "ativa"
+      ? { t: atual.ciclo === "anual" ? "Próxima cobrança (anual)" : "Próxima cobrança", d: `${dataCurta(s.pago_ate)}${forma ? ` · ${forma}` : ""}` }
       : s.status === "atrasada"
         ? { t: "Cobrança pendente", d: "Regularize para o Teo seguir lendo e avisando." }
         : s.status === "cancelada"
@@ -90,8 +136,10 @@ export function Assinatura() {
             ? { t: "Acesso até", d: `${dataCurta(s.pago_ate)} · sem novas cobranças depois disso` }
             : { t: "Assinatura encerrada", d: "Assine de novo para o Teo voltar. A sua memória está guardada." }
           : { t: "Primeiro pagamento", d: "O Teo começa a ler e avisar assim que o pagamento for confirmado." };
-  const podePagar = s.status !== "ativa" || !s.acesso;
+  const podePagar = !s.isento && (s.status !== "ativa" || !s.acesso);
+  const podeTrocar = s.isento || (s.status === "ativa" && s.acesso);
   const temCobrancaAberta = Boolean(s.fatura_url) && (s.status === "aguardando" || s.status === "atrasada");
+  const precoAtual = precoNoCard(doAtual, atual.ciclo);
 
   return (
     <>
@@ -110,32 +158,74 @@ export function Assinatura() {
         </CardHeader>
         <CardBody className="space-y-4">
           {aviso ? <Alert variant="success">{aviso}</Alert> : null}
-          {s.status === "atrasada" ? (
+          {erro ? <Alert variant="error">{erro}</Alert> : null}
+          {s.status === "atrasada" && !s.isento ? (
             <Alert variant="error" title="Pagamento pendente">
               A última cobrança não passou. Pague agora para o Teo seguir ligado.
             </Alert>
           ) : null}
 
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
-            <span className="text-[34px] font-light leading-none tracking-[-0.02em] text-[var(--color-text-primary)]">Teo</span>
-            <span className="text-[15px] font-medium text-[var(--color-text-secondary)]">{reais(s.preco_centavos)}/mês</span>
-          </div>
+          {podePagar ? (
+            <EscolherPlano planos={planos} escolha={escolha} onEscolher={setEscolha} />
+          ) : (
+            <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+              <span className="text-[34px] font-light leading-none tracking-[-0.02em] text-[var(--color-text-primary)]">Teo {doAtual.nome}</span>
+              {!s.isento ? (
+                <span className="text-[15px] font-medium text-[var(--color-text-secondary)]">
+                  {precoAtual.grande}
+                  {precoAtual.pequeno}
+                </span>
+              ) : null}
+              <span className="basis-full text-sm text-[var(--color-text-tertiary)]">{TEXTO_DO_PLANO[doAtual.id].frase}</span>
+            </div>
+          )}
+
           <div className="rounded-xl border border-[var(--color-border)] px-3 py-2.5">
             <p className="m-0 text-xs text-[var(--color-text-tertiary)]">{linha.t}</p>
             <p className="m-0 text-sm text-[var(--color-text-primary)]">{linha.d}</p>
           </div>
-          <p className="m-0 text-xs text-[var(--color-text-tertiary)]">
-            Pix, boleto ou cartão. Garantia de {s.garantia_dias} dias: cancele nesse prazo e devolvemos o valor.
-            {naGarantia ? ` A sua garantia vai até ${dataCurta(s.garantia_ate)}.` : ""}
-          </p>
+
+          {trocando ? (
+            <div className="space-y-3 rounded-xl border border-[var(--color-border)] p-3">
+              <EscolherPlano planos={planos} escolha={escolha} onEscolher={setEscolha} atual={atual} />
+              {!s.isento ? (
+                <p className="m-0 text-xs text-[var(--color-text-tertiary)]">O valor novo vale a partir da próxima cobrança, sem cobrança proporcional.</p>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={salvando || (escolha.plano === atual.plano && escolha.ciclo === atual.ciclo)}
+                  onClick={() => void trocar()}
+                >
+                  {salvando ? "Trocando…" : `Mudar para o ${doEscolhido.nome} ${escolha.ciclo}`}
+                </Button>
+                <Button type="button" variant="secondary" onClick={() => (setTrocando(false), setEscolha(atual), setErro(null))}>
+                  Deixar como está
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {!s.isento ? (
+            <p className="m-0 text-xs text-[var(--color-text-tertiary)]">
+              Pix, boleto ou cartão. Garantia de {s.garantia_dias} dias: cancele nesse prazo e devolvemos o valor.
+              {naGarantia ? ` A sua garantia vai até ${dataCurta(s.garantia_ate)}.` : ""}
+            </p>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
             {podePagar ? (
-              <Button type="button" variant="primary" onClick={() => setPagando(true)}>
-                {temCobrancaAberta ? "Pagar agora" : s.status === "cancelada" ? "Assinar de novo" : "Assinar o Teo"}
+              <Button type="button" variant="primary" disabled={!doEscolhido.disponivel} onClick={() => setPagando(true)}>
+                {temCobrancaAberta ? "Pagar agora" : s.status === "cancelada" ? `Assinar de novo o ${doEscolhido.nome}` : `Assinar o ${doEscolhido.nome}`}
               </Button>
             ) : null}
-            {s.status === "ativa" || s.status === "atrasada" ? (
+            {podeTrocar && !trocando ? (
+              <Button type="button" variant="secondary" size="sm" onClick={() => (setTrocando(true), setAviso(null))}>
+                <ArrowLeftRight size={15} aria-hidden /> Trocar de plano
+              </Button>
+            ) : null}
+            {!s.isento && (s.status === "ativa" || s.status === "atrasada") ? (
               <Button type="button" variant="secondary" size="sm" className="text-[var(--state-bad-text)]" onClick={() => setCancelando(true)}>
                 Cancelar assinatura
               </Button>
@@ -150,12 +240,14 @@ export function Assinatura() {
           setPagando(false);
           void carregar();
         }}
-        valor={s.preco_centavos / 100}
+        valor={precoEscolhido / 100}
+        plano={{ id: doEscolhido.id, nome: doEscolhido.nome }}
+        ciclo={escolha.ciclo}
         garantiaDias={s.garantia_dias}
         temDocumento={Boolean(s.tem_documento)}
         titularSalvo={s.titular_salvo ?? null}
         formaInicial={temCobrancaAberta ? (s.forma ?? null) : null}
-        destaques={DESTAQUES}
+        destaques={TEXTO_DO_PLANO[doEscolhido.id].itens}
         consultarSituacao={consultarSituacao}
         onPago={aoPagar}
       />

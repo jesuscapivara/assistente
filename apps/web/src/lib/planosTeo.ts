@@ -1,0 +1,48 @@
+/**
+ * Os planos do Teo como a tela mostra (o preço vem da API, `apps/api/src/planos.ts`; aqui fica o
+ * texto e o visual). O anual custa 10 mensais: 2 meses grátis.
+ */
+export type IdPlano = "solo" | "duo" | "completo";
+export type Ciclo = "mensal" | "anual";
+
+export interface PlanoDoCatalogo {
+  id: IdPlano;
+  nome: string;
+  disponivel: boolean;
+  mensal_centavos: number;
+  anual_centavos: number;
+}
+
+/** Igual ao da API: o site usa antes de a pessoa entrar. */
+export const CATALOGO_PADRAO: PlanoDoCatalogo[] = [
+  { id: "solo", nome: "Solo", disponivel: true, mensal_centavos: 3900, anual_centavos: 39000 },
+  { id: "duo", nome: "Duo", disponivel: false, mensal_centavos: 6900, anual_centavos: 69000 },
+  { id: "completo", nome: "Completo", disponivel: true, mensal_centavos: 13900, anual_centavos: 139000 },
+];
+
+export const TEXTO_DO_PLANO: Record<IdPlano, { frase: string; paraQuem: string; itens: string[] }> = {
+  solo: {
+    frase: "O Teo no agente de IA que você já usa.",
+    paraQuem: "Para quem já usa Claude ou ChatGPT",
+    itens: ["1 WhatsApp", "Conversa no seu Claude ou ChatGPT", "Avisos no grupo do Teo, com notificação", "15 perguntas rápidas por dia no grupo"],
+  },
+  duo: {
+    frase: "Empresa e pessoal, cada um no seu lugar.",
+    paraQuem: "Para quem tem dois WhatsApps",
+    itens: ["2 WhatsApps: empresa e pessoal", "Tudo do Solo nos dois números", "A mesma pessoa reconhecida nos dois"],
+  },
+  completo: {
+    frase: "O Teo responde tudo direto no WhatsApp.",
+    paraQuem: "Para quem não usa IA nenhuma",
+    itens: ["Sem precisar de Claude nem ChatGPT", "Converse no grupo do Teo, por texto ou áudio", "30 perguntas por dia com o cérebro do Teo", "Avisos, agenda e arquivos, como no Solo"],
+  },
+};
+
+export const reais = (centavos: number, casas = 0) =>
+  (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: casas, maximumFractionDigits: casas });
+
+/** O que aparece grande no card: no anual, quanto sai por mês. */
+export function precoNoCard(p: PlanoDoCatalogo, ciclo: Ciclo): { grande: string; pequeno: string } {
+  if (ciclo === "mensal") return { grande: reais(p.mensal_centavos), pequeno: "/mês" };
+  return { grande: reais(Math.round(p.anual_centavos / 12), 2), pequeno: `/mês · ${reais(p.anual_centavos)} por ano` };
+}

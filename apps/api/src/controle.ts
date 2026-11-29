@@ -25,11 +25,11 @@ import { motivoDeDisparo } from "./anti_disparo.js";
 
 export interface DepsControle {
   /**
-   * Planos Solo e Duo do KoreOS Teo: perguntas livres por dia no WhatsApp, e o que é complexo
-   * vai para o agente da pessoa (franquia.ts). Sem isto (plano Completo, assistente pessoal),
-   * o agente leve atende tudo.
+   * KoreOS Teo: perguntas livres por dia no WhatsApp (franquia.ts). Solo e Duo (`desviar`): o que
+   * é complexo vai para o agente da pessoa por link. Completo: vai ao modelo forte. Sem isto
+   * (assistente pessoal), o agente leve atende tudo.
    */
-  franquia?: { porDia: number } | null;
+  franquia?: { porDia: number; desviar: boolean } | null;
   db: Db;
   ia: Ia;
   evolution: Evolution;
@@ -631,7 +631,12 @@ async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
   // Solo e Duo: passou da franquia do dia, nem chama o modelo; vai para o agente da pessoa.
   if (deps.franquia) {
     const { cabe } = await contarPergunta(deps.db, deps.fuso, deps.franquia.porDia);
-    if (!cabe) return deps.avisar(mensagemDoAgente(texto, "franquia", deps.franquia.porDia));
+    if (!cabe)
+      return deps.avisar(
+        deps.franquia.desviar
+          ? mensagemDoAgente(texto, "franquia", deps.franquia.porDia)
+          : `Por hoje acabaram as ${deps.franquia.porDia} perguntas do seu plano (renova à meia-noite). Os avisos e lembretes continuam chegando normalmente.`,
+      );
   }
   await deps.avisar(await responderPedido(deps, texto));
   // Depois de responder: o dono não espera por isto.
@@ -678,20 +683,24 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
       "Você tem o KoreOS dele (gestão do escritório: projetos, tarefas, clientes, financeiro, pranchas). Consulte à vontade; antes de criar, alterar ou excluir algo lá, confirme com ele.",
     );
   }
-  if (deps.franquia) extras.push(INSTRUCAO_DESVIO);
-  const resposta = await deps.ia.agente({
-    funcao: koreos ? "agente+koreos" : "agente",
-    // Pergunta livre pelo WhatsApp: modelo leve (decisão de 28/11/2026). O raciocínio pesado é
-    // do agente de IA que a pessoa liga pelo MCP, no plano dela.
-    peso: "leve",
-    sistema: sistemaAgente(deps.dono, perfil, extras),
-    conteudo: [`Agora: ${agoraPorExtenso(new Date(), deps.fuso)}`, contexto, `PEDIDO AGORA:\n${texto}`].filter(Boolean).join("\n\n"),
-    ferramentas,
-    mcp: koreos ? { nome: "koreos", ...koreos } : undefined,
-  });
-  // O agente leve viu que o pedido é do agente da pessoa: vira o link que abre já com a pergunta.
+  const conteudo = [`Agora: ${agoraPorExtenso(new Date(), deps.fuso)}`, contexto, `PEDIDO AGORA:\n${texto}`].filter(Boolean).join("\n\n");
+  const perguntar = (peso: "leve" | "normal", comDesvio: boolean) =>
+    deps.ia.agente({
+      funcao: koreos ? "agente+koreos" : "agente",
+      // Pergunta livre pelo WhatsApp: modelo leve (decisão de 28/11/2026). O raciocínio pesado é
+      // do agente de IA que a pessoa liga pelo MCP (Solo e Duo) ou do modelo forte (Completo).
+      peso,
+      sistema: sistemaAgente(deps.dono, perfil, comDesvio ? [...extras, INSTRUCAO_DESVIO] : extras),
+      conteudo,
+      ferramentas,
+      mcp: koreos ? { nome: "koreos", ...koreos } : undefined,
+    });
+  const resposta = await perguntar("leve", Boolean(deps.franquia));
+  // O leve viu que o pedido é pesado. Solo e Duo: o link que abre o agente da pessoa já com a
+  // pergunta. Completo: o mesmo pedido vai ao modelo forte (modelo misto do roadmap, seção 4).
   const desviado = deps.franquia && resposta ? pedidoDesviado(resposta) : null;
-  if (desviado) return mensagemDoAgente(desviado, "complexo", deps.franquia!.porDia);
+  if (desviado && deps.franquia!.desviar) return mensagemDoAgente(desviado, "complexo", deps.franquia!.porDia);
+  if (desviado) return (await perguntar("normal", false)) || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
   return resposta || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
 }
 

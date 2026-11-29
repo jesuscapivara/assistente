@@ -21,6 +21,8 @@ Legenda: ✅ feito e no ar · 🔨 a construir · ❓ decisão em aberto (do Luc
 | f36 | Várias contas do Google e da Microsoft; Outlook lido direto (sem encaminhar); telas com logos e cards |
 | f37 | **Como o Teo fala com você** (tom, tamanho, emojis, foco, "sobre você") no onboarding e em Ajustes |
 | f38 | Ditado com o microfone do assistente do KoreOS (grava, transcreve na OpenAI, Whisper de reserva) |
+| f39–f46 | Frota de números e grupo do Teo; franquia de perguntas no Solo; espelho grupo e Telegram; leitura de .ics, Word, Excel e demais arquivos |
+| f47 | **Planos na cobrança**: Solo R$ 39, Completo R$ 139 e Duo "em breve"; anual a 10 mensais (2 meses grátis); troca de plano; Completo com cérebro do Teo (30 perguntas/dia, leve com repasse ao forte) e agente opcional no onboarding |
 
 Regras que seguem valendo: tudo bem visual (ícones, figuras, cards, tokens do KoreOS); envio a
 contato só por `executarEnvio`; sem disparo em massa; sem Gmail nem Drive inteiro no Google.

@@ -406,10 +406,10 @@ export default async function Landing() {
           <Carimbo n={6} nome="Preço" />
           <div className="miolo">
             <h2 className="t-sec" id="t06">
-              R$ 39 por mês. <b>Menos que um cliente que fecha com outro.</b>
+              A partir de R$ 39 por mês. <b>Menos que um cliente que fecha com outro.</b>
             </h2>
-            <div className="preco-grade">
-              <Plano />
+            <Plano />
+            <div className="preco-grade so-garantia">
               <div className="garantia">
                 <h3>
                   <b>{DIAS_GARANTIA} dias</b> para ver se serve, ou o seu{" "}
