@@ -161,8 +161,11 @@ export function criarIa(opts: {
   modeloLeve: string;
   apiKey?: string;
   aoUsar?: (u: Uso) => void;
+  /** Trecho do perfil da profissão (perfis.ts), já com a separação. Vazio: o prompt fica como sempre. */
+  perfil?: string;
 }): Ia {
   const client = new Anthropic(opts.apiKey ? { apiKey: opts.apiKey } : {});
+  const sistemaCom = (texto: string) => sistemaComPerfil(texto, opts.perfil);
   const modeloDe = (p: { peso?: Peso }) => (p.peso === "leve" ? opts.modeloLeve : opts.modelo);
 
   function registrar(funcao: string, modelo: string, u: Anthropic.Beta.BetaUsage | undefined): void {
@@ -195,7 +198,7 @@ export function criarIa(opts: {
         model: opts.modeloExtracao,
         max_tokens: 4000,
         ...fallbackPara(opts.modeloExtracao),
-        system: [{ type: "text", text: INSTRUCOES_EXTRACAO, cache_control: { type: "ephemeral" } }],
+        system: sistemaCom(INSTRUCOES_EXTRACAO),
         output_config: { effort: "low", format: betaZodOutputFormat(ExtracaoSchema) },
         messages: [{ role: "user", content: conteudo }],
       });
@@ -210,7 +213,7 @@ export function criarIa(opts: {
         model: modelo,
         max_tokens: 8000,
         ...fallbackPara(modelo),
-        system: [{ type: "text", text: p.sistema, cache_control: { type: "ephemeral" } }],
+        system: sistemaCom(p.sistema),
         output_config: { effort: p.esforco ?? "medium" },
         messages: [{ role: "user", content: p.conteudo }],
       });
@@ -225,7 +228,7 @@ export function criarIa(opts: {
         model: modelo,
         max_tokens: 8000,
         ...fallbackPara(modelo),
-        system: [{ type: "text", text: p.sistema, cache_control: { type: "ephemeral" } }],
+        system: sistemaCom(p.sistema),
         output_config: { effort: p.esforco ?? "medium", format: betaZodOutputFormat(schema) },
         messages: [{ role: "user", content: p.conteudo }],
       });
@@ -274,7 +277,7 @@ export function criarIa(opts: {
         ...fb,
         ...mcp,
         max_iterations: 8,
-        system: [{ type: "text", text: p.sistema, cache_control: { type: "ephemeral" } }],
+        system: sistemaCom(p.sistema),
         output_config: { effort: "medium" },
         tools,
         messages: [{ role: "user", content: p.conteudo }],
@@ -290,6 +293,21 @@ export function criarIa(opts: {
       return textoDe(final.content);
     },
   };
+}
+
+/**
+ * O system de uma chamada, com o trecho do perfil da profissão num bloco próprio depois do texto
+ * fixo. A marca de cache fica no último bloco: o prefixo (texto + perfil) é o mesmo em todas as
+ * chamadas do processo, então o cache continua valendo. Sem perfil, um bloco só, como sempre.
+ */
+export function sistemaComPerfil(texto: string, perfil?: string): Anthropic.Beta.BetaTextBlockParam[] {
+  const cache = { cache_control: { type: "ephemeral" as const } };
+  const trecho = perfil?.trim();
+  if (!trecho) return [{ type: "text", text: texto, ...cache }];
+  return [
+    { type: "text", text: texto },
+    { type: "text", text: trecho, ...cache },
+  ];
 }
 
 function textoDe(blocos: Anthropic.Beta.BetaContentBlock[]): string {

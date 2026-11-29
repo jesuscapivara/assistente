@@ -69,6 +69,8 @@ const Esquema = z.object({
   // WhatsApp e desvio do que é complexo para o agente da pessoa (franquia.ts). Completo: sem limite.
   TEO_PLANO: z.enum(["solo", "duo", "completo"]).default("solo"),
   TEO_PERGUNTAS_DIA: z.coerce.number().int().min(1).max(500).default(15),
+  // Perfil da profissão (perfis.ts; o produto passa, já com o PERFIL_FIXO aplicado). geral = como sempre.
+  TEO_PERFIL: z.string().default("geral"),
   // Horário em que dá para marcar coisas ("09-18"), para sugerir horários livres.
   EXPEDIENTE: z
     .string()

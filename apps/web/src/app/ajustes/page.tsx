@@ -1,4 +1,4 @@
-import { MessageCircleHeart } from "lucide-react";
+import { BriefcaseBusiness, MessageCircleHeart } from "lucide-react";
 import { LadrilhoIcone } from "@/componentes/marca/Logos";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -10,6 +10,7 @@ import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Conexoes } from "@/lib/tipos";
 import { Ajustes, type DadosAjustes } from "./Ajustes";
 import { EmailEncaminhado } from "./EmailEncaminhado";
+import { EscolhaDoPerfil, type DadosPerfil } from "@/componentes/perfil/EscolhaDoPerfil";
 import { MARCA } from "@/lib/marca";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,11 @@ export const dynamic = "force-dynamic";
 export default async function PaginaAjustes() {
   const sessao = await lerSessao();
   if (!sessao) redirect("/entrar?volta=%2Fajustes");
-  const [conexoes, dados] = await Promise.all([lerApi<Conexoes>("/api/teo/conexoes"), lerApi<DadosAjustes>("/api/teo/ajustes")]);
+  const [conexoes, dados, perfil] = await Promise.all([
+    lerApi<Conexoes>("/api/teo/conexoes"),
+    lerApi<DadosAjustes>("/api/teo/ajustes"),
+    lerApi<DadosPerfil>("/api/teo/perfil"),
+  ]);
   if (!conexoes) redirect("/inicio");
 
   return (
@@ -37,6 +42,25 @@ export default async function PaginaAjustes() {
             .
           </p>}
         <div className="mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-2 [&>*]:min-w-0">
+          {/* A profissão (perfis.ts). Com PERFIL_FIXO na instância, a API manda `fixo` e o card some. */}
+          {perfil && !perfil.fixo ? (
+            <Panel className="lg:col-span-2">
+              <PanelBody>
+                <div className="flex items-start gap-3">
+                  <LadrilhoIcone icone={BriefcaseBusiness} tom="info" tamanho="lg" />
+                  <div className="min-w-0 flex-1">
+                    <PanelTitle>Sua profissão</PanelTitle>
+                    <PanelSubtitle>
+                      Muda o que o {MARCA.nome} põe na frente, o vocabulário e os cuidados ao ler as conversas e ao escrever para você.
+                    </PanelSubtitle>
+                    <div className="mt-3">
+                      <EscolhaDoPerfil inicial={perfil} />
+                    </div>
+                  </div>
+                </div>
+              </PanelBody>
+            </Panel>
+          ) : null}
           <Panel>
             <PanelBody>
               <div className="flex items-start gap-3">

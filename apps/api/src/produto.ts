@@ -41,6 +41,7 @@ import { configurarWebhook, webhookAtual } from "./webhook_saida.js";
 import { buscarContatos, NOME_SQL, nomeDe } from "./repo.js";
 import type { Db } from "./db.js";
 import { grupoSemEmoji, MARCA } from "./marca.js";
+import { opcoesDePerfil, perfilEfetivo, perfilValido } from "./perfis.js";
 
 const cfg = z
   .object({
@@ -88,6 +89,12 @@ const cfg = z
     TEO_RESEND_LEITURA_KEY: z.string().optional(),
     // Leitura dos assinantes pelo admin do KoreOS (aba Teo), servidor a servidor. Sem ela, a rota some.
     TEO_ADMIN_TOKEN: z.string().min(32).optional(),
+    // Perfil da profissão travado para todo mundo (perfis.ts): o Fólio é o Teo em advogado. Com ele,
+    // a escolha some da tela. Vazio: cada pessoa escolhe em Ajustes e no onboarding.
+    PERFIL_FIXO: z
+      .string()
+      .optional()
+      .refine((v) => !v || perfilValido(v), { message: "perfil desconhecido (veja apps/api/src/perfis.ts)" }),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== "")));
 
@@ -377,6 +384,17 @@ function provedorDe(nome: string): ["google" | "microsoft", Provedor] | null {
 async function reiniciarAssistente(userId: string) {
   const a = await assistenteDoUsuario(db, userId);
   if (!a) return;
+  supervisor.parar(a.id);
+  await supervisor.iniciar(a);
+}
+
+/**
+ * Reinicia o processo da pessoa só se ele estiver rodando: quem está parado (sem assinatura,
+ * desconectado) continua parado, e o ambiente novo vale quando ele subir de novo.
+ */
+async function reiniciarSeRodando(userId: string) {
+  const a = await assistenteDoUsuario(db, userId);
+  if (!a || !supervisor.rodando(a.id)) return;
   supervisor.parar(a.id);
   await supervisor.iniciar(a);
 }
@@ -917,6 +935,35 @@ app.put<{ Body: Record<string, unknown> }>("/api/teo/voz", async (req, reply) =>
   if (!a) return;
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   return noEsquema(a, (d) => gravarVoz(d, req.body ?? {}));
+});
+
+// ─── Perfil da profissão (perfis.ts): mora na conta, vale antes de o WhatsApp existir ────────
+
+app.get("/api/teo/perfil", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  reply.header("Cache-Control", "no-store");
+  const r = await db.query<{ perfil: string; perfil_em: Date | null }>('SELECT perfil, perfil_em FROM "user" WHERE id = $1', [user.id]);
+  const fixo = perfilValido(cfg.PERFIL_FIXO);
+  return {
+    perfil: perfilEfetivo(r.rows[0]?.perfil, fixo),
+    escolhido: Boolean(fixo || r.rows[0]?.perfil_em),
+    fixo,
+    opcoes: opcoesDePerfil(),
+  };
+});
+
+app.put<{ Body: { perfil?: string } }>("/api/teo/perfil", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  if (cfg.PERFIL_FIXO) return reply.code(409).send({ erro: "O perfil desta instância é fixo." });
+  const perfil = perfilValido(req.body?.perfil);
+  if (!perfil) return reply.code(400).send({ erro: "Perfil desconhecido." });
+  await db.query('UPDATE "user" SET perfil = $2, perfil_em = now() WHERE id = $1', [user.id, perfil]);
+  // O trecho do perfil entra no prompt do processo da pessoa pelo ambiente: reinicia para valer já.
+  await reiniciarSeRodando(user.id);
+  return { ok: true, perfil };
 });
 
 app.get<{ Querystring: { busca?: string } }>("/api/teo/ajustes/contatos", async (req, reply) => {

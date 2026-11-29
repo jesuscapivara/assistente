@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { buttonVariants } from "ui/lib/button-variants";
-import { Bell, CalendarDays, MessageCircleHeart, Sparkles } from "lucide-react";
+import { Bell, BriefcaseBusiness, CalendarDays, MessageCircleHeart, Sparkles } from "lucide-react";
 import { AtualizarSozinho } from "@/componentes/AtualizarSozinho";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 import { Aviso } from "@/componentes/TelaDeAcesso";
@@ -14,6 +14,7 @@ import { ConexaoAvisos } from "../conexoes/ConexaoAvisos";
 import { ConexaoProvedor } from "../conexoes/ConexaoProvedor";
 import { ConexaoWhatsApp } from "../conexoes/ConexaoWhatsApp";
 import { VozDoTeo } from "@/componentes/voz/VozDoTeo";
+import { EscolhaDoPerfil, type DadosPerfil } from "@/componentes/perfil/EscolhaDoPerfil";
 import { MARCA } from "@/lib/marca";
 
 export const dynamic = "force-dynamic";
@@ -41,10 +42,11 @@ const RESULTADO: Record<string, string> = {
 export default async function Comecar({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const sessao = await lerSessao();
   if (!sessao) redirect("/entrar?volta=%2Fcomecar");
-  const [c, agentes, avisos, q] = await Promise.all([
+  const [c, agentes, avisos, perfil, q] = await Promise.all([
     lerApi<Conexoes>("/api/teo/conexoes"),
     lerApi<Agentes>("/api/teo/agentes"),
     lerApi<Avisos>("/api/teo/avisos"),
+    lerApi<DadosPerfil>("/api/teo/perfil"),
     searchParams,
   ]);
   if (!c) redirect("/entrar?volta=%2Fcomecar");
@@ -60,6 +62,9 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
   const NOME_TOM: Record<string, string> = { direto: "direto", amigavel: "amigável", formal: "formal", descontraido: "descontraído" };
   const NOME_TAMANHO: Record<string, string> = { curto: "respostas curtas", medio: "respostas médias", detalhado: "respostas detalhadas" };
   const pronto = whatsapp && agente;
+  // Passo da profissão: só quando a instância deixa escolher (sem PERFIL_FIXO).
+  const comPerfil = Boolean(perfil && !perfil.fixo);
+  const rotuloPerfil = perfil?.opcoes.find((o) => o.id === perfil.perfil)?.rotulo ?? "";
 
   const canais = avisos
     ? [avisos.grupo?.ligado && `grupo do ${MARCA.nome} no WhatsApp`, avisos.telegram.ligado && "Telegram", avisos.push.aparelhos > 0 && "notificação no celular", avisos.whatsapp.ligado && `WhatsApp do ${MARCA.koreos ? "KoreOS" : MARCA.nome}`].filter(Boolean).join(", ")
@@ -71,6 +76,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
       feito: agente,
       resumo: agente ? `${agentes!.conexoes.map((x) => x.rotulo).join(", ")} ligado${agentes!.conexoes.length > 1 ? "s" : ""}` : "",
     },
+    ...(comPerfil ? [{ chave: "perfil", feito: Boolean(perfil?.escolhido), resumo: perfil?.escolhido ? `Perfil: ${rotuloPerfil}` : "" }] : []),
     { chave: "voz", feito: conhece, resumo: conhece && voz ? `Tom ${NOME_TOM[voz.tom] ?? voz.tom}, ${NOME_TAMANHO[voz.tamanho] ?? ""}` : "" },
     { chave: "avisos", feito: avisa, resumo: avisa ? `Chegam por ${canais}` : "" },
     {
@@ -80,6 +86,9 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
     },
   ];
   const aberto = passos.find((p) => !p.feito)?.chave ?? null;
+  // Número e resumo de cada passo pela chave: o da profissão só existe sem PERFIL_FIXO.
+  const numero = (chave: string) => passos.findIndex((p) => p.chave === chave) + 1;
+  const resumoDe = (chave: string) => passos.find((p) => p.chave === chave)?.resumo;
   const feitos = passos.filter((p) => p.feito).length;
   const avisoOAuth = RESULTADO[q.google ?? q.microsoft ?? ""];
 
@@ -148,12 +157,25 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
           >
             <ConexaoAgentes inicial={agentes ?? { endereco: "", conexoes: [] }} habilitado={whatsapp || c.whatsapp.estado === "pareando"} />
           </Passo>
+          {comPerfil ? (
+            <Passo
+              n={3}
+              visual={<LadrilhoIcone icone={BriefcaseBusiness} tom="info" tamanho="sm" />}
+              titulo="Sua profissão"
+              feito={Boolean(perfil?.escolhido)}
+              resumo={resumoDe("perfil")}
+              aberto={aberto === "perfil"}
+              dica={`O ${MARCA.nome} ajusta o que é urgente, o vocabulário e os cuidados ao seu trabalho. Um toque.`}
+            >
+              <EscolhaDoPerfil inicial={perfil!} compacto />
+            </Passo>
+          ) : null}
           <Passo
-            n={3}
+            n={numero("voz")}
             visual={<LadrilhoIcone icone={MessageCircleHeart} tom="ok" tamanho="sm" />}
             titulo={`Como o ${MARCA.nome} fala com você`}
             feito={conhece}
-            resumo={passos[2].resumo}
+            resumo={resumoDe("voz")}
             aberto={aberto === "voz"}
             travado={!whatsapp ? "Depois do WhatsApp." : undefined}
             dica="Conte um pouco sobre você e escolha o tom e o tamanho das respostas. Leva 1 minuto."
@@ -161,11 +183,11 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
             <VozDoTeo compacto nomeSugerido={sessao.user.name.split(/\s+/)[0] ?? ""} />
           </Passo>
           <Passo
-            n={4}
+            n={numero("avisos")}
             visual={<LadrilhoIcone icone={Bell} tom="alerta" tamanho="sm" />}
             titulo="Receber os avisos no celular"
             feito={avisa}
-            resumo={passos[3].resumo}
+            resumo={resumoDe("avisos")}
             aberto={aberto === "avisos"}
             travado={!whatsapp ? "Depois do WhatsApp." : undefined}
             dica={`O WhatsApp não notifica mensagem sua para você mesmo: escolha por onde o ${MARCA.nome} te chama.`}
@@ -173,11 +195,11 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
             <ConexaoAvisos habilitado={whatsapp} />
           </Passo>
           <Passo
-            n={5}
+            n={numero("agenda")}
             visual={<LadrilhoIcone icone={CalendarDays} tom="info" tamanho="sm" />}
             titulo="Agenda, contatos e arquivos"
             feito={agenda}
-            resumo={passos[4].resumo}
+            resumo={resumoDe("agenda")}
             aberto={aberto === "agenda"}
             travado={!whatsapp ? "Depois do WhatsApp." : undefined}
             dica={`Resumo antes das reuniões, horários livres e arquivos numa pasta do ${MARCA.nome}.`}

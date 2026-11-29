@@ -42,6 +42,7 @@ import { ligarContaTelegram } from "./telegram_conta.js";
 import { transcrever } from "./transcricao.js";
 import { criarEvolution } from "./whatsapp/evolution.js";
 import { MARCA } from "./marca.js";
+import { trechoDoPerfil } from "./perfis.js";
 
 const cfg = lerConfig();
 const db = abrirDb(cfg.DATABASE_URL);
@@ -55,6 +56,8 @@ const iaBase = criarIa({
   modeloExtracao: cfg.MODELO_EXTRACAO,
   modeloLeve: cfg.MODELO_LEVE,
   apiKey: cfg.ANTHROPIC_API_KEY,
+  // Vocabulário, prioridades e cuidados da profissão do dono em todo prompt de leitura e escrita.
+  perfil: trechoDoPerfil(cfg.TEO_PERFIL),
   aoUsar: (u) => {
     registrarUso(db, u);
     tetoIa?.somar(u);

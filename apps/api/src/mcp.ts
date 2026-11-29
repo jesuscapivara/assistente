@@ -34,6 +34,7 @@ import { padroesDaSemana, radar } from "./proativo.js";
 import { pararVigia, vigiarConversa, vigiarEmail, vigiasAbertos } from "./vigia.js";
 import { configurarWebhook, dispararEvento } from "./webhook_saida.js";
 import { MARCA } from "./marca.js";
+import { trechoDoPerfil } from "./perfis.js";
 
 /**
  * MCP só de leitura sobre o que o assistente guarda do WhatsApp (pedido do Lucas,
@@ -1250,7 +1251,11 @@ export async function tratarMcp(p: Pedido, deps: DepsMcp, permissao: Permissao =
         // (TEO_PRODUTO=1) ele não existe e a instrução confundiria o agente.
         instructions:
           process.env.TEO_PRODUTO === "1"
-            ? INSTRUCOES_PRODUTO + (deps.envio ? INSTRUCOES_ENVIO : "") + vozEmInstrucoes(await lerVoz(deps.db).catch(() => null))
+            ? INSTRUCOES_PRODUTO +
+              (deps.envio ? INSTRUCOES_ENVIO : "") +
+              vozEmInstrucoes(await lerVoz(deps.db).catch(() => null)) +
+              // A profissão do dono (perfis.ts): o agente dele prioriza e escreve como ela pede.
+              trechoDoPerfil(process.env.TEO_PERFIL)
             : deps.envio
               ? INSTRUCOES + INSTRUCOES_ENVIO + VIGIA.replace('"<jid>"', "<jid da conversa>")
               : INSTRUCOES,

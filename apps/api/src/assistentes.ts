@@ -13,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Cofre } from "./cofre.js";
 import type { Db } from "./db.js";
+import { perfilEfetivo } from "./perfis.js";
 
 export type Estado = "novo" | "pareando" | "conectado" | "parado";
 
@@ -239,6 +240,17 @@ export async function conexoesDe(db: Db, assistenteId: string): Promise<Conexao[
   return r.rows;
 }
 
+/** O que vem da conta da pessoa (tabela "user") para o processo dela. */
+export interface DadosDaConta {
+  /** Perfil da profissão escolhido (perfis.ts). O PERFIL_FIXO do .env vale por cima. */
+  perfil?: string | null;
+}
+
+export async function dadosDaConta(db: Db, userId: string): Promise<DadosDaConta> {
+  const r = await db.query<DadosDaConta>('SELECT perfil FROM "user" WHERE id = $1', [userId]);
+  return r.rows[0] ?? {};
+}
+
 export interface OpcoesSupervisor {
   apps?: AppsOAuth;
   db: Db;
@@ -285,6 +297,7 @@ const PROTEGIDAS = new Set([
   "TEO_CONECTADO_EM",
   "BETTER_AUTH_SECRET",
   "RESEND_API_KEY",
+  "TEO_PERFIL",
 ]);
 
 export function extrasPermitidos(extras: Record<string, unknown>): Record<string, string> {
@@ -304,6 +317,7 @@ export function ambienteDoAssistente(
   o: Pick<OpcoesSupervisor, "cofre" | "urlDoBanco" | "evolutionUrl" | "hostInterno" | "apps">,
   base = process.env,
   conexoes: Conexao[] = [],
+  conta: DadosDaConta = {},
 ): Record<string, string> {
   const google = conexoes.find((c) => c.provedor === "google");
   const microsoft = conexoes.find((c) => c.provedor === "microsoft");
@@ -338,6 +352,8 @@ export function ambienteDoAssistente(
     // Painel de 4 abas do assistente, entregue pelo produto com o login da pessoa.
     PAINEL_TOKEN: tokenPainelDe(o.cofre, a.id),
     TEO_PRODUTO: "1",
+    // Profissão do dono (perfis.ts): o PERFIL_FIXO do .env manda; senão, a escolha da pessoa.
+    TEO_PERFIL: perfilEfetivo(conta.perfil, base.PERFIL_FIXO),
     // Avisos vão para a central do produto (Telegram do Teo, notificação do site, WhatsApp do
     // KoreOS), no mesmo container; sem canal ligado, o assistente usa o chat consigo mesmo.
     TEO_AVISOS_URL: `http://127.0.0.1:${base.PORT || 3100}/interno/avisos/${a.id}`,
@@ -379,14 +395,15 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     if ((atual && !atual.parar) || iniciando.has(a.id)) return;
     iniciando.add(a.id);
     let conexoes: Conexao[];
+    let conta: DadosDaConta;
     try {
-      conexoes = await conexoesDe(o.db, a.id);
+      [conexoes, conta] = await Promise.all([conexoesDe(o.db, a.id), dadosDaConta(o.db, a.user_id)]);
     } finally {
       iniciando.delete(a.id);
     }
     if (processos.has(a.id)) return;
     const [cmd, ...args] = o.comando ?? [process.execPath, entrada];
-    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes), stdio: ["ignore", "pipe", "pipe"] });
+    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes, conta), stdio: ["ignore", "pipe", "pipe"] });
     const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0 };
     processos.set(a.id, reg);
     // O log do assistente sai no log do produto, marcado com o id (nunca o número).
