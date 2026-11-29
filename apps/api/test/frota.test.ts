@@ -52,6 +52,7 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
     const caminho = new URL(String(url)).pathname;
     chamadas.push({ token, caminho, corpo: init?.body ? JSON.parse(String(init.body)) : null });
     if (caminho === "/group/create") return Response.json({ data: { JID: "120363999@g.us" } });
+    if (caminho === "/group/invitelink") return Response.json({ data: { InviteLink: "https://chat.whatsapp.com/Convite123" } });
     if (caminho === "/send/text") {
       if (token.startsWith("tok-") && falhasDoTeo > 0) {
         falhasDoTeo--;
@@ -143,6 +144,8 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
       Participants: ["5511900000001@s.whatsapp.net"],
     });
     expect(daPessoa.find((c) => c.caminho === "/send/text")?.corpo).toMatchObject({ number: grupo, text: "Oi, Teo! 👋" });
+    // O Teo entra pelo convite que a pessoa gerou (o "adicionar" não serve com a privacidade do chip).
+    expect(chamadas.find((c) => c.token === "tok-fa" && c.caminho === "/group/join")?.corpo).toEqual({ code: "Convite123" });
     const doTeo = chamadas.filter((c) => c.token === "tok-fa" && c.caminho === "/send/text");
     expect(doTeo[0].corpo.text).toContain("Salve este número");
 
@@ -201,10 +204,10 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
     expect((await db.query("SELECT frota_id FROM assistentes WHERE id = 'e1'")).rows[0].frota_id).toBe("fb");
     const daPessoa = chamadas.filter((c) => c.token === "pessoa-e1" && c.caminho === "/group/participant").map((c) => [c.corpo.action, c.corpo.Participants[0]]);
     expect(daPessoa).toEqual([
-      ["add", "5511900000002@s.whatsapp.net"],
       ["promote", "5511900000002@s.whatsapp.net"],
       ["remove", "5511900000001@s.whatsapp.net"],
     ]);
+    expect(chamadas.some((c) => c.token === "tok-fb" && c.caminho === "/group/join")).toBe(true);
     expect(chamadas.some((c) => c.token === "tok-fb" && c.caminho === "/send/text" && /este número/.test(c.corpo.text))).toBe(true);
   });
 

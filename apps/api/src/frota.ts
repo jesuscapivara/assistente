@@ -160,11 +160,16 @@ export function criarFrota(o: OpcoesFrota) {
   /** Põe o número no grupo da pessoa como admin (pelo número dela). */
   async function entrarNoGrupo(tokenDaPessoa: string, grupo: string, n: NumeroDaFrota) {
     const jid = `${n.numero}@s.whatsapp.net`;
-    // A Evolution GO 0.7.x exige "Participants" com P maiúsculo (o KoreOS descobriu: minúsculo dá 400).
-    // Já está no grupo (criado com ele, ou rodada anterior): o erro não impede a promoção.
-    await chamar(tokenDaPessoa, "/group/participant", { groupJid: grupo, action: "add", Participants: [jid] }).catch((err) =>
-      o.log.info({ err: String(err).slice(0, 160) }, "frota: adicionar ao grupo (provavelmente já está)"),
+    // Pelo convite, não pelo "adicionar": com a privacidade de grupos do chip em "meus contatos",
+    // o WhatsApp responde 200 ao adicionar e deixa o número de fora (primeiro chip, 29/11/2026).
+    // A pessoa gera o link do grupo e o número do Teo entra por ele; já sendo membro, segue.
+    const convite = String(await chamar(tokenDaPessoa, "/group/invitelink", { groupJid: grupo, reset: false }));
+    const codigo = /chat\.whatsapp\.com\/([A-Za-z0-9]+)/.exec(convite)?.[1];
+    if (!codigo) throw new Error("o WhatsApp não devolveu o convite do grupo");
+    await chamar(o.cofre.decifrar(n.token), "/group/join", { code: codigo }).catch((err) =>
+      o.log.info({ err: String(err).slice(0, 160) }, "frota: entrar pelo convite (provavelmente já está)"),
     );
+    // A Evolution GO 0.7.x exige "Participants" com P maiúsculo (o KoreOS descobriu: minúsculo dá 400).
     await chamar(tokenDaPessoa, "/group/participant", { groupJid: grupo, action: "promote", Participants: [jid] }).catch((err) =>
       o.log.warn({ err: String(err).slice(0, 200) }, "frota: promover a admin falhou"),
     );
