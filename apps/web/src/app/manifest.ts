@@ -9,10 +9,11 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Seu assistente no WhatsApp",
     start_url: "/inicio",
     display: "standalone",
-    background_color: "#141820",
-    theme_color: "#141820",
+    background_color: "#0b0b0b",
+    theme_color: "#0b0b0b",
     lang: "pt-BR",
     icons: [
+      // O Teo (limão inteiro com os olhos do mascote) em fundo preto, gerado de docs/marca/teo.
       { src: "/icone-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icone-512.png", sizes: "512x512", type: "image/png" },
     ],

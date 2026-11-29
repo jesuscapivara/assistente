@@ -1,6 +1,6 @@
 import type { ElementType, ReactNode } from "react";
 import { cn } from "ui";
-import { LimaoTraco } from "@/componentes/marca/LimaoTraco";
+import { MascoteKore } from "@/componentes/mascote/MascoteKore";
 
 /*
  * Copiado de ro7/vm/frontend/src/components/ui/EmptyState.tsx, só com as classes do
@@ -24,8 +24,8 @@ export function EmptyState({ icon: Icon, title, hint, action, className, limao =
   return (
     <div className={cn("px-6 py-10 text-center", className)}>
       {limao ? (
-        <span aria-hidden className="mx-auto mb-3 block w-fit text-[var(--marca-limao)]">
-          <LimaoTraco forma="meia" tamanho={84} animacao="uma-vez" duracao={1.8} />
+        <span aria-hidden className="mx-auto mb-3 block w-fit">
+          <MascoteKore tamanho={120} expressao="feliz" semSatelites />
         </span>
       ) : Icon ? (
         <span className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-[14px] bg-[var(--surface-raised)] shadow-(--shadow-button-soft)">

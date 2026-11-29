@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Footer } from "@/componentes/site/Footer";
 import { Header } from "@/componentes/site/Header";
-import { Limao, LimaoPolpa } from "@/componentes/site/Limao";
+import { Limao } from "@/componentes/site/Limao";
+import { MascoteKore } from "@/componentes/mascote/MascoteKore";
+import { TeoConversa } from "@/componentes/site/TeoConversa";
 import { Plano } from "@/componentes/site/Plano";
 import { DIAS_GARANTIA } from "@/componentes/site/constantes";
 import { FAQS } from "@/componentes/site/faq";
@@ -76,9 +78,8 @@ export default async function Landing() {
               />
             </div>
             <div>
-              <div className="fatia" aria-hidden="true">
-                <LimaoPolpa />
-                <Limao />
+              <div className="fatia conversa" aria-hidden="true">
+                <TeoConversa />
               </div>
               <div className="aviso" role="img" aria-label="Exemplo de aviso do Teo no Telegram: Bruno respondeu com a proposta assinada">
                 <span className="ic" aria-hidden="true">
@@ -190,7 +191,7 @@ export default async function Landing() {
                 <span className="ancora e" id="t1" />
                 <span className="ancora d" id="t2" />
                 <div className="lim" aria-hidden="true">
-                  <Limao />
+                  <MascoteKore className="mascote" tamanho={150} olhaCursor />
                 </div>
                 <span className="rot">No meio</span>
                 <h3>Teo</h3>

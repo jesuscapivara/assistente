@@ -61,7 +61,8 @@
 .kore .rb>svg.rbsvg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;color:var(--ink)}
 .kore svg.liga{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:4;color:var(--ink)}
 .kore .alvo{position:absolute;width:2px;height:2px}
-.kore .lim svg *,.kore .fatia svg *{vector-effect:non-scaling-stroke;stroke-width:2.4px}
+/* só o limão de linha: o mascote (svg.mascote) tem as espessuras dele */
+.kore .lim svg:not(.mascote) *,.kore .fatia svg:not(.mascote):not(.teo-conversa) *{vector-effect:non-scaling-stroke;stroke-width:2.4px}
 
 /* cabeçalho */
 .topo{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:20px 64px;border-bottom:1px solid rgba(11,11,11,.08);background:var(--branco);position:sticky;top:0;z-index:40}
@@ -104,6 +105,8 @@
 .kore .hero{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center}
 .kore .hero .fatia{width:min(46%,220px);color:var(--preto);margin:0 0 -40px auto;position:relative;z-index:2}
 .kore .hero .fatia svg{width:100%;height:auto;display:block;position:relative;z-index:1}
+/* o mascote reserva folga para os satélites (o limão ocupa ~40% do quadro): amplia e centra no mesmo lugar */
+.kore .hero .fatia svg.mascote{width:250%;max-width:none;margin:-75%}
 /* polpa em hachura salmão, sem contorno, vazando a linha (como impressão fora de registro) */
 .kore .hero .fatia svg.polpa *{vector-effect:none;stroke-width:.72px}
 .kore .hero .fatia svg.polpa{position:absolute;inset:0;z-index:0;color:var(--salmao);overflow:visible}
@@ -130,7 +133,7 @@
 .kore .parte ul{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 .kore .parte li{font:500 12px var(--mono);border:1.5px solid var(--linha);border-radius:999px;padding:5px 10px}
 .kore .parte.meio{text-align:center;background:var(--preto);color:var(--branco);border-color:var(--preto);--muted:rgba(255,255,255,.74);--linha:rgba(255,255,255,.2)}
-.kore .parte.meio .lim{width:84px;margin:0 auto 10px;color:var(--lima)}
+.kore .parte.meio .lim{width:150px;margin:0 auto 10px;color:var(--lima)}
 .kore .parte.meio ul{justify-content:center}
 .kore .parte .ancora{position:absolute;top:50%;width:2px;height:2px}
 .kore .parte .ancora.d{right:-4px}
@@ -268,3 +271,35 @@
 .rodape a{display:inline-block;padding-block:11px}
 /* Os botões do rascunho de exemplo não são clicáveis: não podem parecer. */
 .kore .rascunho .acoes span{cursor:default;user-select:none;opacity:.92}
+
+/* Abertura: o Teo se divide em duas metades que conversam e volta a ser um (TeoConversa) */
+.kore .hero .fatia.conversa{width:min(100%,430px);margin-bottom:4px}
+.kore .tc-metade{transition:transform .5s cubic-bezier(.34,1.35,.5,1)}
+.kore .tc-olho{transition:transform .35s var(--kp-ease-out)}
+.kore .tc-olhos{transition:opacity .25s}
+.kore .tc-d,.kore .tc-arco{transition:d .22s ease,opacity .2s}
+.kore .tc-fala{transform-box:fill-box;transform-origin:50% 100%;animation:tc-fala .3s ease-in-out infinite alternate}
+@keyframes tc-fala{to{transform:translateY(-2.5px) scale(1.03,.97)}}
+.kore .tc-balao{transform-box:fill-box;transform-origin:50% 100%;animation:tc-entra .35s cubic-bezier(.34,1.5,.5,1) both}
+@keyframes tc-entra{from{opacity:0;transform:translateY(5px) scale(.6)}}
+.kore .tc-balao-fundo{fill:var(--branco);stroke:rgb(24 28 12/.2);stroke-width:.8}
+.kore .tc-balao-e .tc-balao-fundo{fill:var(--polpa)}
+.kore .tc-texto{fill:var(--preto);font-size:8px;font-weight:500;letter-spacing:-.01em}
+.kore .tc-digitando circle{fill:var(--preto);animation:tc-ponto .9s infinite}
+@keyframes tc-ponto{0%,60%,100%{opacity:.25}30%{opacity:1}}
+.kore .tc-sombra{fill:rgb(28 32 14/.12);transition:rx .75s var(--kp-ease-out)}
+@media (prefers-reduced-motion:reduce){.kore .tc-fala,.kore .tc-balao,.kore .tc-digitando circle{animation:none}}
+.kore .tc-corte{transition:opacity .3s}
+.kore .tc-gira{transform-box:fill-box;transform-origin:center;transition:transform .45s cubic-bezier(.5,0,.3,1)}
+.kore .tc-fatia{transition:transform .6s cubic-bezier(.34,1.3,.5,1)}
+.kore .tc-antecipa{transition:transform .35s cubic-bezier(.3,0,.3,1)}
+.kore .tc-inteiro,.kore .tc-pouso{transform-box:fill-box;transform-origin:50% 100%}
+.kore .tc-risco{stroke-dasharray:1;transition:stroke-dashoffset .3s cubic-bezier(.5,0,.2,1),opacity .2s}
+.kore .tc-corte{transition:opacity .2s}
+.kore .tc-gota{opacity:0;transform-box:fill-box;transform-origin:center;animation:tc-gota .75s cubic-bezier(.2,.6,.4,1) forwards}
+@keyframes tc-gota{
+  0%{opacity:1;transform:translate(0px,var(--y)) scale(.6) rotate(0deg)}
+  55%{opacity:1;transform:translate(calc(var(--dx)*.75),calc(var(--y) + var(--dy))) scale(1.5) rotate(var(--giro))}
+  100%{opacity:0;transform:translate(var(--dx),calc(var(--y) + var(--dy) + 22px)) scale(1.1) rotate(var(--giro))}
+}
+@media (prefers-reduced-motion:reduce){.kore .tc-gota{display:none}}
