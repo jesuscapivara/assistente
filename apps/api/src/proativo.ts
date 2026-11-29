@@ -253,7 +253,10 @@ export async function relatorioDaSemana(deps: Pick<DepsProativo, "db" | "fuso" |
   const [lidas, conversas, avisos, enviadas, cumpridos, novos] = await Promise.all([
     um(`SELECT count(*)::int AS n FROM mensagens m JOIN contatos c ON c.jid = m.chat_jid WHERE NOT c.excluido AND NOT c.sistema AND NOT c.canal AND NOT c.promo AND m.enviada_em BETWEEN $1 AND $2`),
     um(`SELECT count(DISTINCT m.chat_jid)::int AS n FROM mensagens m JOIN contatos c ON c.jid = m.chat_jid WHERE NOT c.excluido AND NOT c.sistema AND NOT c.canal AND NOT c.promo AND m.enviada_em BETWEEN $1 AND $2`),
-    um(`SELECT count(*)::int AS n FROM dialogo WHERE autor = 'assistente' AND criado_em BETWEEN $1 AND $2`),
+    // Aviso é o que o Teo manda por conta própria: fala dele sem uma fala do dono logo antes
+    // (resposta a comando não conta).
+    um(`SELECT count(*)::int AS n FROM dialogo a WHERE a.autor = 'assistente' AND a.criado_em BETWEEN $1 AND $2
+          AND NOT EXISTS (SELECT 1 FROM dialogo d WHERE d.autor = 'dono' AND d.criado_em BETWEEN a.criado_em - interval '3 minutes' AND a.criado_em)`),
     um(`SELECT count(*)::int AS n FROM rascunhos WHERE status = 'enviado' AND decidido_em BETWEEN $1 AND $2`),
     um(`SELECT count(*)::int AS n FROM compromissos WHERE status = 'feito' AND criado_em BETWEEN $1 AND $2`),
     um(`SELECT count(*)::int AS n FROM compromissos WHERE criado_em BETWEEN $1 AND $2`),
