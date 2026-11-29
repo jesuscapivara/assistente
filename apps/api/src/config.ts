@@ -64,6 +64,10 @@ const Esquema = z.object({
   MICROSOFT_CONTAS: z.string().optional(),
   // O grupo "🤖 Teo" desta pessoa (o produto passa, `frota.ts`).
   TEO_GRUPO_JID: z.string().optional(),
+  // Plano no KoreOS Teo (o produto passa). Solo e Duo: franquia de perguntas livres por dia no
+  // WhatsApp e desvio do que é complexo para o agente da pessoa (franquia.ts). Completo: sem limite.
+  TEO_PLANO: z.enum(["solo", "duo", "completo"]).default("solo"),
+  TEO_PERGUNTAS_DIA: z.coerce.number().int().min(1).max(500).default(15),
   // Horário em que dá para marcar coisas ("09-18"), para sugerir horários livres.
   EXPEDIENTE: z
     .string()

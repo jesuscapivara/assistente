@@ -219,6 +219,8 @@ async function sincronizarNomes(): Promise<void> {
 
 const depsControle: DepsControle = {
   ...base,
+  // KoreOS Teo, planos Solo e Duo: franquia de perguntas livres e desvio para o agente da pessoa.
+  franquia: process.env.TEO_PRODUTO === "1" && cfg.TEO_PLANO !== "completo" ? { porDia: cfg.TEO_PERGUNTAS_DIA } : null,
   enviarResumo,
   evolution,
   expediente: expediente(cfg),

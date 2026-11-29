@@ -67,9 +67,12 @@ class IaFalsa implements Ia {
     return "Oi Fê! Amanhã te mando o orçamento.";
   }
   agentes: string[] = [];
-  async agente(p: { conteudo: string }) {
+  sistemasDoAgente: string[] = [];
+  respostaDoAgente = "resposta do agente";
+  async agente(p: { conteudo: string; sistema?: string }) {
     this.agentes.push(p.conteudo);
-    return "resposta do agente";
+    this.sistemasDoAgente.push(p.sistema ?? "");
+    return this.respostaDoAgente;
   }
 }
 
@@ -338,6 +341,28 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     // O "Sim" de agora vai como pedido, não repetido no diálogo.
     expect(conteudo.match(/Lucas: Sim/g) ?? []).toHaveLength(0);
     expect(conteudo).toMatch(/PEDIDO AGORA:\nSim$/);
+  });
+
+  it("Solo e Duo: franquia de perguntas por dia; depois, link para o agente sem chamar o modelo", async () => {
+    const solo = { ...deps, franquia: { porDia: 2 } };
+    await tratarComando(solo, "quem me escreveu hoje?");
+    await tratarComando(solo, "e a Fernanda?");
+    expect(avisos).toEqual(["resposta do agente", "resposta do agente"]);
+    expect(ia.sistemasDoAgente[0]).toMatch(/AGENTE:/);
+    await tratarComando(solo, "o que falta da obra?");
+    expect(ia.agentes).toHaveLength(2);
+    expect(avisos[2]).toMatch(/acabaram as 2 perguntas/);
+    expect(avisos[2]).toContain(`https://claude.ai/new?q=${encodeURIComponent("Use o Teo: o que falta da obra?")}`);
+    expect(avisos[2]).toContain("https://chatgpt.com/?q=");
+  });
+
+  it("Solo e Duo: pedido complexo vira link que abre no agente da pessoa; no Completo, não", async () => {
+    ia.respostaDoAgente = "AGENTE: escrever a proposta da obra do Largo";
+    await tratarComando({ ...deps, franquia: { porDia: 15 } }, "escreve uma proposta completa para a obra do Largo");
+    expect(avisos[0]).toMatch(/^Essa é melhor no seu agente/);
+    expect(avisos[0]).toContain(encodeURIComponent("Use o Teo: escrever a proposta da obra do Largo"));
+    await tratarComando(deps, "outra coisa");
+    expect(ia.sistemasDoAgente[1]).not.toMatch(/AGENTE:/);
   });
 
   it("rascunho: sai só com ok, uma vez, e volta para aguardando se o envio falhar", async () => {

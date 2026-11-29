@@ -1,3 +1,4 @@
+import { contarPergunta, INSTRUCAO_DESVIO, mensagemDoAgente, pedidoDesviado } from "./franquia.js";
 import { limiteDeEnvioPorHora, naFilaDeEnvio } from "./teto_envio.js";
 import { adicionarInteresse, descreverInteresse, lerInteresse, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
@@ -23,6 +24,12 @@ import { HORAS_VIGIA_ENVIO, vigiarConversa } from "./vigia.js";
 import { motivoDeDisparo } from "./anti_disparo.js";
 
 export interface DepsControle {
+  /**
+   * Planos Solo e Duo do KoreOS Teo: perguntas livres por dia no WhatsApp, e o que é complexo
+   * vai para o agente da pessoa (franquia.ts). Sem isto (plano Completo, assistente pessoal),
+   * o agente leve atende tudo.
+   */
+  franquia?: { porDia: number } | null;
   db: Db;
   ia: Ia;
   evolution: Evolution;
@@ -621,6 +628,11 @@ function sistemaAgente(dono: string, perfil: string, extras: string[]): string {
 
 /** Pedido em linguagem livre: vai para o Claude com as ferramentas de consulta. */
 async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
+  // Solo e Duo: passou da franquia do dia, nem chama o modelo; vai para o agente da pessoa.
+  if (deps.franquia) {
+    const { cabe } = await contarPergunta(deps.db, deps.fuso, deps.franquia.porDia);
+    if (!cabe) return deps.avisar(mensagemDoAgente(texto, "franquia", deps.franquia.porDia));
+  }
   await deps.avisar(await responderPedido(deps, texto));
   // Depois de responder: o dono não espera por isto.
   void atualizarCaderno(deps).catch(() => undefined);
@@ -666,6 +678,7 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
       "Você tem o KoreOS dele (gestão do escritório: projetos, tarefas, clientes, financeiro, pranchas). Consulte à vontade; antes de criar, alterar ou excluir algo lá, confirme com ele.",
     );
   }
+  if (deps.franquia) extras.push(INSTRUCAO_DESVIO);
   const resposta = await deps.ia.agente({
     funcao: koreos ? "agente+koreos" : "agente",
     // Pergunta livre pelo WhatsApp: modelo leve (decisão de 28/11/2026). O raciocínio pesado é
@@ -676,6 +689,9 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
     ferramentas,
     mcp: koreos ? { nome: "koreos", ...koreos } : undefined,
   });
+  // O agente leve viu que o pedido é do agente da pessoa: vira o link que abre já com a pergunta.
+  const desviado = deps.franquia && resposta ? pedidoDesviado(resposta) : null;
+  if (desviado) return mensagemDoAgente(desviado, "complexo", deps.franquia!.porDia);
   return resposta || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
 }
 
