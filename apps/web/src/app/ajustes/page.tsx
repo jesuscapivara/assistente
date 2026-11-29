@@ -1,3 +1,4 @@
+import { IndiqueEGanhe } from "@/componentes/indicacao/Indicacao";
 import { MessageCircleHeart } from "lucide-react";
 import { LadrilhoIcone } from "@/componentes/marca/Logos";
 import { redirect } from "next/navigation";
@@ -53,6 +54,7 @@ export default async function PaginaAjustes() {
           </Panel>
           <EmailEncaminhado />
           <UsoDoTeo />
+          <IndiqueEGanhe />
           <div className="lg:col-span-2">
             <Assinatura />
           </div>

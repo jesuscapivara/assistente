@@ -1,5 +1,6 @@
 "use client";
 
+import { RegistrarIndicacao } from "@/componentes/indicacao/Registro";
 import { AppMobileBottomNav } from "./AppMobileBottomNav";
 import { CascaProvider } from "./CascaContext";
 import type { UsuarioDaCasca } from "./MenuDaConta";
@@ -27,6 +28,8 @@ export function Casca({
 }) {
   return (
     <CascaProvider>
+      {/* Indique e ganhe: o código do link do site vai para a conta nova (uma vez). */}
+      <RegistrarIndicacao />
       <div className="flex h-dvh min-h-0 overflow-hidden bg-[var(--surface-canvas)] font-sans">
         {/* O atalho pula o menu, então vem antes dele (primeira parada do Tab) */}
         <a

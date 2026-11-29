@@ -5,6 +5,7 @@
  * login (F1) e, desde a F2, um assistente por pessoa, cada um num processo próprio que
  * roda o `index.ts` com o ambiente dela (ver `assistentes.ts`).
  */
+import { recompensar, registrarIndicado, situacaoDaIndicacao } from "./indicacao.js";
 import { limitesDo, situacaoDoUso } from "./franquia.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
@@ -993,6 +994,34 @@ const cobranca = criarCobranca({
   garantiaDias: cfg.TEO_GARANTIA_DIAS,
   ligada: cobrancaLigada,
   convidados,
+  // Indique e ganhe (indicacao.ts): o primeiro pagamento do indicado dá o mês a quem indicou.
+  aoPrimeiroPagamento: async (usuario) => {
+    const indicador = await recompensar(db, usuario, (id) => cobranca.adiarProximaCobranca(id));
+    if (indicador) app.log.info({ indicado: usuario, indicador }, "indicação recompensada");
+  },
+});
+
+// Indique e ganhe: o link e os números de quem indica, e o registro de quem chegou pelo link.
+app.get("/api/teo/indicacao", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  reply.header("Cache-Control", "no-store");
+  return situacaoDaIndicacao(db, user.id, user.name, cfg.URL_PUBLICA);
+});
+
+app.post<{ Body: { codigo?: unknown } }>("/api/teo/indicacao", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const codigo = String(req.body?.codigo ?? "").slice(0, 40);
+  if (!/^[A-Za-z0-9]{4,20}$/.test(codigo)) return reply.code(400).send({ ok: false, motivo: "codigo_invalido" });
+  const r = await registrarIndicado(db, user.id, codigo);
+  req.log.info({ usuario: user.id, ok: r.ok, motivo: r.ok ? undefined : r.motivo }, "indicação");
+  if (r.ok) {
+    const a = await assistenteDoUsuario(db, user.id);
+    if (a && a.estado === "conectado" && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
+  }
+  return r;
 });
 
 async function acessoDoAssistente(id: string): Promise<boolean> {

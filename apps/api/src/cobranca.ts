@@ -26,6 +26,8 @@ export interface OpcoesCobranca {
   garantiaDias: number;
   /** Desligada (beta), todo mundo usa; ligada, vale a regra do acesso. */
   ligada: boolean;
+  /** Primeiro pagamento confirmado (indicacao.ts: quem indicou ganha o mês). */
+  aoPrimeiroPagamento?(usuarioId: string): Promise<void>;
   /** Convidados do beta (CADASTRO_PERMITIDO): a conta nasce isenta. */
   convidados?: string[];
   fetcher?: typeof fetch;
@@ -320,7 +322,8 @@ export function criarCobranca(o: OpcoesCobranca) {
         customer: cliente,
         billingType: pedido.forma,
         value: valorDaAssinatura(plano, ciclo, l.pacote_ia) / 100,
-        nextDueDate: new Date(agora.getTime() - 3 * 3600_000).toISOString().slice(0, 10),
+        // Com dias grátis (indicação), a primeira cobrança vence no fim deles; sem, hoje.
+        nextDueDate: (l.teste_ate && new Date(l.teste_ate) > agora ? new Date(l.teste_ate) : new Date(agora.getTime() - 3 * 3600_000)).toISOString().slice(0, 10),
         cycle: ciclo === "anual" ? "YEARLY" : "MONTHLY",
         description: `KoreOS Teo ${PLANOS[plano].nome}, assinatura ${ciclo}`,
         externalReference: REFERENCIA(u.id),
@@ -476,6 +479,22 @@ export function criarCobranca(o: OpcoesCobranca) {
     },
 
     /**
+     * Um mês grátis para quem já assina (indicação): a próxima cobrança anda 1 mês no Asaas e o
+     * acesso estende junto. False se não há assinatura ativa (ou é isento): aí o mês vira dias de acesso.
+     */
+    async adiarProximaCobranca(usuarioId: string): Promise<boolean> {
+      const l = await linha(usuarioId);
+      if (l.isento || !l.assinatura_id || !(l.status === "ativa" && temAcesso(l))) return false;
+      const a = await asaas<{ nextDueDate?: string }>("GET", `/subscriptions/${l.assinatura_id}`);
+      if (!a.nextDueDate) return false;
+      const d = new Date(`${a.nextDueDate}T12:00:00Z`);
+      const nova = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), 12)).toISOString().slice(0, 10);
+      await asaas("POST", `/subscriptions/${l.assinatura_id}`, { nextDueDate: nova, updatePendingPayments: true });
+      await db.query("UPDATE assinaturas SET pago_ate = pago_ate + interval '1 month', atualizado_em = now() WHERE usuario_id = $1", [usuarioId]);
+      return true;
+    },
+
+    /**
      * Cancela. Dentro da garantia (como no KoreOS): encerra a assinatura, corta o acesso na
      * hora e estorna o que foi pago no cartão e no Pix; boleto não aceita estorno e volta na
      * lista `manual`, para a devolução por Pix. Fora dela: só encerra a renovação, e o
@@ -540,12 +559,14 @@ export function criarCobranca(o: OpcoesCobranca) {
         const meses = ciclo === "anual" ? 12 : 1;
         const venc = new Date(`${pagamento.dueDate}T12:00:00Z`);
         const ate = new Date(Date.UTC(venc.getUTCFullYear(), venc.getUTCMonth() + meses, venc.getUTCDate(), 12));
+        const primeiro = !(await db.query<{ p: Date | null }>("SELECT primeiro_pagamento_em AS p FROM assinaturas WHERE usuario_id = $1", [usuario])).rows[0]?.p;
         await db.query(
           `UPDATE assinaturas SET status = 'ativa', pago_ate = GREATEST(COALESCE(pago_ate, $2), $2), fatura_url = NULL,
              primeiro_pagamento_em = COALESCE(primeiro_pagamento_em, now()), atualizado_em = now()
            WHERE usuario_id = $1 AND status <> 'cancelada'`,
           [usuario, ate],
         );
+        if (primeiro && o.aoPrimeiroPagamento) await o.aoPrimeiroPagamento(usuario).catch(() => undefined);
       } else if (tipo === "PAYMENT_OVERDUE") {
         await db.query("UPDATE assinaturas SET status = 'atrasada', fatura_url = COALESCE($2, fatura_url), atualizado_em = now() WHERE usuario_id = $1", [
           usuario,

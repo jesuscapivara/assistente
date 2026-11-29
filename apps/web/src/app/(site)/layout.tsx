@@ -1,3 +1,4 @@
+import { GuardarIndicacao } from "@/componentes/indicacao/Registro";
 import type { Metadata } from "next";
 import "./marca.css";
 
@@ -12,5 +13,10 @@ export const metadata: Metadata = {
 
 /** Visual da marca Limão (copiado da landing do KoreOS), só nas páginas do site. */
 export default function LayoutSite({ children }: { children: React.ReactNode }) {
-  return <div className="kore">{children}</div>;
+  return (
+    <div className="kore">
+      <GuardarIndicacao />
+      {children}
+    </div>
+  );
 }

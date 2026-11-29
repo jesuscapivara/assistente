@@ -138,7 +138,9 @@ export function Assinatura() {
           ? s.acesso
             ? { t: "Acesso até", d: `${dataCurta(s.pago_ate)} · sem novas cobranças depois disso` }
             : { t: "Assinatura encerrada", d: "Assine de novo para o Teo voltar. A sua memória está guardada." }
-          : { t: "Primeiro pagamento", d: "O Teo começa a ler e avisar assim que o pagamento for confirmado." };
+          : s.status === "teste" && s.teste_ate && new Date(s.teste_ate) > new Date()
+            ? { t: "🎁 Grátis pela indicação", d: `Até ${dataCurta(s.teste_ate)}. Assine quando quiser: a primeira cobrança vence só nesse dia.` }
+            : { t: "Primeiro pagamento", d: "O Teo começa a ler e avisar assim que o pagamento for confirmado." };
   const podePagar = !s.isento && (s.status !== "ativa" || !s.acesso);
   const podeTrocar = s.isento || (s.status === "ativa" && s.acesso);
   const temCobrancaAberta = Boolean(s.fatura_url) && (s.status === "aguardando" || s.status === "atrasada");
