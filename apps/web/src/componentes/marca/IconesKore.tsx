@@ -243,6 +243,17 @@ export const IconePessoas = criar(
   </>,
 );
 
+/** Conectar: uma tomada, que todo mundo reconhece; o nó é onde ela liga. */
+export const IconeConectar = criar(
+  "conectar",
+  <>
+    <path d="M9.5 3.5v4M14.5 3.5v4" />
+    <path d="M6.5 7.5h11v3.5a5.5 5.5 0 0 1-11 0z" />
+    <path d="M12 16.5v3" />
+    {no(12, 20.5, 1.6)}
+  </>,
+);
+
 /** O pulso do que aconteceu: cada nó é um acontecimento. */
 export const IconeAtividade = criar(
   "atividade",

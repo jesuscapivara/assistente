@@ -208,7 +208,7 @@ const SECOES: SecaoLegal[] = [
           </li>
         </ul>
         <p>
-          As autorizações do Google ficam cifradas. Você desliga o Google a qualquer momento em Conexões ou direto em{" "}
+          As autorizações do Google ficam cifradas. Você desliga o Google a qualquer momento em Conectar ou direto em{" "}
           <Externo href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</Externo>; ao desligar, o Teo revoga
           a autorização e para de acessar a sua conta.
         </p>
@@ -227,7 +227,7 @@ const SECOES: SecaoLegal[] = [
         <p>
           As mesmas regras do Google valem aqui: os dados só servem para as funções que você pede, não são vendidos, não servem para
           publicidade, não treinam modelos de IA generalizados e nenhuma pessoa os lê, salvo com o seu consentimento explícito, por
-          segurança ou por obrigação legal. Você desliga em Conexões ou em{" "}
+          segurança ou por obrigação legal. Você desliga em Conectar ou em{" "}
           <Externo href="https://account.live.com/consent/Manage">account.live.com/consent/Manage</Externo> (contas pessoais) ou{" "}
           <Externo href="https://myapps.microsoft.com">myapps.microsoft.com</Externo> (contas de trabalho ou escola).
         </p>
@@ -276,7 +276,7 @@ const SECOES: SecaoLegal[] = [
         </li>
         <li>
           <strong>Acesso dos agentes:</strong> agentes de IA (MCP) só acessam com a sua autorização, na permissão que você escolheu, e
-          você revoga a qualquer momento em Conexões.
+          você revoga a qualquer momento em Conectar.
         </li>
         <li>
           <strong>Mensagem é dado, não ordem:</strong> o texto das mensagens que você recebe nunca vira instrução. Uma mensagem dizendo
@@ -302,8 +302,8 @@ const SECOES: SecaoLegal[] = [
             Em Ajustes, <strong>Baixar meus dados</strong>: um arquivo JSON, em formato aberto, com as conversas guardadas, as fichas, os
             compromissos, as datas e os rascunhos.
           </li>
-          <li>Em Conexões, revogue os agentes e desligue Google e Microsoft (ou revogue direto na sua conta Google ou Microsoft).</li>
-          <li>Em Conexões, desconecte o WhatsApp: o Teo sai da lista de aparelhos conectados do seu celular.</li>
+          <li>Em Conectar, revogue os agentes e desligue Google e Microsoft (ou revogue direto na sua conta Google ou Microsoft).</li>
+          <li>Em Conectar, desconecte o WhatsApp: o Teo sai da lista de aparelhos conectados do seu celular.</li>
           <li>
             Em Ajustes, <strong>Excluir minha conta e os meus dados</strong>: apaga tudo de verdade.
           </li>

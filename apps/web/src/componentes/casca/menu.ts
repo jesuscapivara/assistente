@@ -1,5 +1,5 @@
 import type { ElementType } from "react";
-import { IconeAtividade, IconeConfiguracoes, IconeInicio, IconePessoas } from "@/componentes/marca/IconesKore";
+import { IconeAtividade, IconeConectar, IconeConfiguracoes, IconeInicio, IconePessoas } from "@/componentes/marca/IconesKore";
 
 /**
  * O menu do Teo: uma fonte só para o trilho do computador, a barra do celular e o
@@ -9,7 +9,7 @@ export type ItemDoMenu = {
   href: string;
   label: string;
   icon: ElementType;
-  /** Outras rotas que acendem este item (Conexões mora em Ajustes). */
+  /** Outras rotas que acendem este item (o E-mail é parte do Conectar). */
   tambem?: string[];
 };
 
@@ -17,7 +17,10 @@ export const MENU: ItemDoMenu[] = [
   { href: "/inicio", label: "Agora", icon: IconeInicio },
   { href: "/pessoas", label: "Pessoas", icon: IconePessoas },
   { href: "/atividade", label: "Atividade", icon: IconeAtividade },
-  { href: "/ajustes", label: "Ajustes", icon: IconeConfiguracoes, tambem: ["/conexoes", "/email"] },
+  // Item próprio desde 29/11/2026 (Lucas: "um usuário sem conhecimento não entende que é ali que
+  // ele vai conectar as coisas"). Morava escondido num botão dentro de Ajustes.
+  { href: "/conexoes", label: "Conectar", icon: IconeConectar, tambem: ["/email"] },
+  { href: "/ajustes", label: "Ajustes", icon: IconeConfiguracoes },
 ];
 
 function casa(pathname: string, href: string): boolean {
@@ -34,7 +37,7 @@ const TITULOS: Record<string, string> = {
   "/pessoas": "Pessoas",
   "/atividade": "Atividade",
   "/ajustes": "Ajustes",
-  "/conexoes": "Conexões",
+  "/conexoes": "Conectar",
   "/email": "E-mail",
 };
 

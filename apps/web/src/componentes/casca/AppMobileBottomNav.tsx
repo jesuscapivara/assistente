@@ -14,7 +14,7 @@ import { itemAtivo, MENU } from "./menu";
 export function AppMobileBottomNav() {
   const pathname = usePathname() ?? "";
   return (
-    <nav aria-label="Navegação principal" className="app-bottom-nav grid shrink-0 grid-cols-4 md:hidden">
+    <nav aria-label="Navegação principal" className="app-bottom-nav grid shrink-0 grid-cols-5 md:hidden">
       {MENU.map((item) => {
         const ativo = itemAtivo(pathname, item);
         const Icon = item.icon;

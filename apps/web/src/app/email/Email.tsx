@@ -64,7 +64,7 @@ const PROVEDORES: { id: string; nome: string; quem: string; passos: React.ReactN
       </>,
       <>Ligue “Habilitar encaminhamento”, cole o endereço do Teo e marque “Manter uma cópia das mensagens encaminhadas”. Salve.</>,
     ],
-    atencao: <>Se você já ligou a Microsoft em Conexões, o Teo já enxerga o seu Outlook e não precisa disso.</>,
+    atencao: <>Se você já ligou a Microsoft em Conectar, o Teo já enxerga o seu Outlook e não precisa disso.</>,
   },
   {
     id: "m365",
@@ -77,7 +77,7 @@ const PROVEDORES: { id: string; nome: string; quem: string; passos: React.ReactN
     atencao: (
       <>
         Muitas empresas bloqueiam encaminhamento para fora (o teste volta com o erro 5.7.520). Quem administra precisa liberar em Microsoft Defender →
-        Políticas antispam → Política de saída → “Regras de encaminhamento automático”. Outro caminho é ligar a Microsoft em Conexões.
+        Políticas antispam → Política de saída → “Regras de encaminhamento automático”. Outro caminho é ligar a Microsoft em Conectar.
       </>
     ),
   },

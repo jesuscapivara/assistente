@@ -24,14 +24,15 @@ export default async function PaginaAjustes() {
       <div className="mx-auto max-w-6xl">
         <PageHeader
           titulo="Ajustes"
-          descricao="Conexões, quem fura o silêncio, o que o Teo vigia, arquivos, e-mail, assinatura e os seus dados."
-          acoes={
-            <Link href="/conexoes" className={buttonVariants({ variant: "secondary", size: "sm" })}>
-              Conexões
-            </Link>
-          }
+          descricao="Quem fura o silêncio, o que o Teo vigia, arquivos, assinatura e os seus dados. Para ligar WhatsApp, agente, agenda e e-mail, use Conectar no menu."
         />
-        {dados ? <Ajustes inicial={dados} /> : <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>}
+        {dados ? <Ajustes inicial={dados} /> : <p className="text-sm text-[var(--color-text-secondary)]">
+            Conecte o WhatsApp primeiro, em{" "}
+            <Link href="/conexoes" className="underline">
+              Conectar
+            </Link>
+            .
+          </p>}
         <div className="mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-2 [&>*]:min-w-0">
           <EmailEncaminhado />
           <Assinatura />
