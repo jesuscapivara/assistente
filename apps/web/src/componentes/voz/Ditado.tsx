@@ -1,94 +1,125 @@
 "use client";
 
-import { Mic, MicOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, Loader2, Mic, X } from "lucide-react";
+import { useCallback, useState } from "react";
 import { cn } from "ui";
-
-/** O reconhecimento de voz do navegador (Chrome, Edge, Safari). Firefox não tem: o botão some. */
-type Reconhecimento = {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  start(): void;
-  stop(): void;
-  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
-  onend: (() => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
-};
-
-function criar(): Reconhecimento | null {
-  const w = window as unknown as { SpeechRecognition?: new () => Reconhecimento; webkitSpeechRecognition?: new () => Reconhecimento };
-  const C = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-  return C ? new C() : null;
-}
+import { useAssistantSpeech } from "@/lib/useAssistantSpeech";
 
 /**
- * Botão de ditado: fala e o texto entra no campo (pedido do Lucas: "opção de falar via ditado").
- * Cada frase confirmada é entregue a `aoFalar`; o campo decide como juntar.
+ * Botão de ditado, no mesmo jeito do assistente do KoreOS (Lucas, 29/11/2026: "lá tá funcionando
+ * 100%"): grava pelo microfone, mostra o volume em barras, envia sozinho quando a pessoa para de
+ * falar e transcreve no Whisper do Teo. Pede a permissão do navegador e, se estiver bloqueada,
+ * mostra o passo a passo do navegador dela. Funciona em qualquer navegador com microfone.
  */
 export function Ditado({ aoFalar, className }: { aoFalar: (texto: string) => void; className?: string }) {
-  const [suporta, setSuporta] = useState(false);
-  const [ouvindo, setOuvindo] = useState(false);
   const [erro, setErro] = useState("");
-  const rec = useRef<Reconhecimento | null>(null);
-  const falar = useRef(aoFalar);
-  falar.current = aoFalar;
+  const aoTexto = useCallback(
+    (t: string) => {
+      setErro("");
+      aoFalar(t);
+    },
+    [aoFalar],
+  );
+  const fala = useAssistantSpeech({ onTranscript: aoTexto, onError: (m) => setErro(m) });
 
-  useEffect(() => {
-    setSuporta(Boolean(criar()));
-    return () => rec.current?.stop();
-  }, []);
+  if (!fala.isSupported) return null;
 
-  function alternar() {
-    if (ouvindo) return rec.current?.stop();
-    const r = criar();
-    if (!r) return;
-    r.lang = "pt-BR";
-    r.continuous = true;
-    r.interimResults = false;
-    r.onresult = (e) => {
-      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) falar.current(e.results[i][0].transcript.trim());
-    };
-    r.onend = () => setOuvindo(false);
-    r.onerror = (e) => {
-      setOuvindo(false);
-      setErro(e.error === "not-allowed" ? "Libere o microfone no navegador para ditar." : "O ditado parou. Toque de novo para continuar.");
-    };
-    setErro("");
-    rec.current = r;
-    r.start();
-    setOuvindo(true);
-  }
+  const gravando = fala.state === "recording";
+  const escrevendo = fala.state === "transcribing";
 
-  if (!suporta) return null;
   return (
-    <span className={cn("inline-flex flex-col items-end gap-1", className)}>
-      <button
-        type="button"
-        onClick={alternar}
-        aria-pressed={ouvindo}
-        className={cn(
-          "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
-          ouvindo
-            ? "border-[var(--state-bad)] bg-[var(--state-bad-soft)] text-[var(--state-bad-text)]"
-            : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-primary)] hover:border-[var(--color-primary)]",
-        )}
-      >
-        {ouvindo ? (
-          <>
-            <span className="relative flex size-2.5">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-[var(--state-bad)] opacity-70" />
-              <span className="relative inline-flex size-2.5 rounded-full bg-[var(--state-bad)]" />
+    <div className={cn("flex w-full flex-col items-end gap-2", className)}>
+      {fala.voiceMode ? (
+        <div className="flex w-full items-center gap-2 rounded-xl border border-[var(--color-primary)] bg-[var(--accent-soft)] px-2 py-1.5">
+          <button
+            type="button"
+            onClick={() => fala.cancelRecording()}
+            disabled={escrevendo}
+            aria-label="Cancelar gravação"
+            className="grid size-8 shrink-0 place-items-center rounded-full text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] disabled:opacity-40"
+          >
+            <X size={16} />
+          </button>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span aria-hidden className="flex h-6 items-center gap-[2px]">
+              {fala.audioLevels.map((n, i) => (
+                <span
+                  key={i}
+                  className="w-[3px] rounded-full bg-[var(--accent-text)] transition-[height] duration-75"
+                  style={{ height: `${Math.max(12, Math.round(n * 100))}%`, opacity: gravando ? 1 : 0.4 }}
+                />
+              ))}
             </span>
-            <MicOff size={15} aria-hidden /> Parar
-          </>
-        ) : (
-          <>
+            <span className="truncate text-sm text-[var(--color-text-secondary)]">
+              {fala.state === "requesting" ? "Abrindo o microfone…" : escrevendo ? "Escrevendo o que você falou…" : "Ouvindo. Quando parar de falar, eu escrevo."}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => fala.finishRecording()}
+            disabled={!gravando}
+            aria-label="Terminar e escrever"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--color-on-primary,#0b0b0b)] disabled:opacity-60"
+          >
+            {escrevendo ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Pronto
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {fala.audioDevices.length > 1 ? (
+            <select
+              value={fala.selectedDeviceId}
+              onChange={(e) => fala.selectDevice(e.target.value)}
+              aria-label="Microfone"
+              className="h-8 max-w-[200px] truncate rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-caption text-[var(--color-text-secondary)]"
+            >
+              <option value="">Microfone padrão</option>
+              {fala.audioDevices.map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => fala.startRecording()}
+            onPointerEnter={() => fala.micPermission === "granted" && fala.warmUp()}
+            onPointerDown={() => fala.warmUp()}
+            title={fala.micPermission === "denied" ? "Microfone bloqueado. Veja como liberar abaixo." : "Falar (o navegador pede permissão do microfone)"}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-primary)]"
+          >
             <Mic size={15} aria-hidden /> Falar
-          </>
-        )}
-      </button>
-      {erro ? <span className="text-caption text-[var(--state-bad-text)]">{erro}</span> : null}
-    </span>
+          </button>
+        </div>
+      )}
+
+      {erro && !fala.micHelp ? <p className="m-0 w-full text-right text-caption text-[var(--state-bad-text)]">{erro}</p> : null}
+
+      {fala.micHelp ? (
+        <div role="region" aria-label="Como liberar o microfone" className="w-full rounded-xl border border-[var(--state-warn)] bg-[var(--state-warn-soft)] p-3 text-sm">
+          <div className="flex items-start justify-between gap-2">
+            <strong className="text-[var(--color-text-primary)]">{fala.micHelp.title}</strong>
+            <button
+              type="button"
+              onClick={() => {
+                fala.dismissMicHelp();
+                setErro("");
+              }}
+              aria-label="Fechar instruções do microfone"
+              className="text-[var(--color-text-secondary)]"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <p className="m-0 mt-1 text-[var(--color-text-secondary)]">{fala.micHelp.summary}</p>
+          <ol className="m-0 mt-2 list-decimal space-y-1 pl-5 text-[var(--color-text-secondary)]">
+            {fala.micHelp.steps.map((p, i) => (
+              <li key={i}>{p}</li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+    </div>
   );
 }

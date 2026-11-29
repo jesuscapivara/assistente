@@ -30,6 +30,7 @@ import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
 import { criarCobranca, type PedidoDeAssinatura } from "./cobranca.js";
 import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
+import { MODELO_TRANSCRICAO_NUVEM, transcrever } from "./transcricao.js";
 import { criarTelegram } from "./telegram.js";
 import { enderecoDeEntrada, tratarEmailRecebido, type EmailParaAssistente } from "./entrada_email.js";
 import { timingSafeEqual } from "node:crypto";
@@ -743,6 +744,49 @@ app.get("/mcp", async (_req, reply) => reply.code(405).header("Allow", "POST").s
 // /arquivo: baixar e subir arquivos das conversas, com o mesmo token do /mcp (os scripts
 // do dono usam). Vai para o /arquivo do processo da pessoa.
 app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: 64 * 1024 * 1024 }, (_req, corpo, feito) => feito(null, corpo));
+
+// Ditado do site (o mesmo jeito do assistente do KoreOS, useAssistantSpeech): o navegador grava
+// e manda o áudio cru; aqui ele vira texto no Whisper da VM, com a OpenAI de reserva. Nada é
+// guardado. Com sessão, até 20 por minuto por pessoa e 25 MB (90 s de fala cabem com folga).
+app.addContentTypeParser(/^audio\//, { parseAs: "buffer", bodyLimit: 25 * 1024 * 1024 }, (_req, corpo, feito) => feito(null, corpo));
+const ditados = new Map<string, number[]>();
+app.post("/api/teo/transcrever", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ message: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ message: "Origem não permitida." });
+  const agora = Date.now();
+  const recentes = (ditados.get(user.id) ?? []).filter((t) => agora - t < 60_000);
+  if (recentes.length >= 20) return reply.code(429).send({ message: "Muitas gravações em sequência. Aguarde um instante." });
+  ditados.set(user.id, [...recentes, agora]);
+  const corpo = req.body;
+  const tipo = String(req.headers["content-type"] ?? "").split(";")[0].trim();
+  if (!Buffer.isBuffer(corpo) || corpo.length < 800 || !tipo.startsWith("audio/")) {
+    return reply.code(400).send({ message: "Áudio incompleto. Fale um pouco mais e tente de novo." });
+  }
+  // Ao contrário do áudio do WhatsApp (fila de fundo, Whisper local primeiro), aqui a pessoa está
+  // esperando na tela: a OpenAI responde em 1 a 2 s e o Whisper da VM levou 17 s numa frase
+  // (29/11/2026). Então a OpenAI vem primeiro e o local é a reserva.
+  const audio = { buffer: corpo, mimetype: tipo };
+  const local = process.env.TRANSCRICAO_URL ? { url: process.env.TRANSCRICAO_URL, modelo: process.env.MODELO_TRANSCRICAO || MODELO_TRANSCRICAO_NUVEM } : null;
+  const chave = process.env.OPENAI_API_KEY;
+  try {
+    const text = chave
+      ? await transcrever(audio, { modelo: MODELO_TRANSCRICAO_NUVEM, apiKey: chave }).catch((err) => {
+          if (!local) throw err;
+          req.log.warn({ err: String(err).slice(0, 200) }, "ditado: OpenAI falhou, indo ao Whisper local");
+          return transcrever(audio, local);
+        })
+      : local
+        ? await transcrever(audio, local)
+        : "";
+    if (!chave && !local) return reply.code(503).send({ message: "O ditado ainda não está ligado no servidor." });
+    if (!text.trim()) return reply.code(422).send({ message: "Não detectamos sua voz no áudio. Fale mais perto do microfone." });
+    return { text: text.trim() };
+  } catch (err) {
+    req.log.warn({ err: String(err).slice(0, 200) }, "ditado: transcrição falhou");
+    return reply.code(502).send({ message: "Não foi possível transcrever agora. Tente de novo." });
+  }
+});
 
 // Links temporários de arquivo (/t/<assistente>/<token>): sem login nem token no cabeçalho,
 // para abrir no celular. Quem confere é o processo da pessoa, pela assinatura com prazo;

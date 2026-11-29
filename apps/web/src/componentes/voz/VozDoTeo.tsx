@@ -265,10 +265,8 @@ export function VozDoTeo({ nomeSugerido = "", aoSalvar, compacto = false }: { no
               placeholder="Ex.: Começo o dia às 7h, visito obra de manhã e respondo cliente à tarde. Minha sócia é a Carla."
               className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-primary)]"
             />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-caption text-[var(--color-text-tertiary)]">{v.sobre.length}/2000</span>
-              <Ditado aoFalar={(t) => setV((x) => (x ? { ...x, sobre: juntar(x.sobre, t).slice(0, 2000) } : x))} />
-            </div>
+            <span className="self-end text-caption text-[var(--color-text-tertiary)]">{v.sobre.length}/2000</span>
+            <Ditado aoFalar={(t) => setV((x) => (x ? { ...x, sobre: juntar(x.sobre, t).slice(0, 2000) } : x))} />
           </div>
         </Pergunta>
       </div>
