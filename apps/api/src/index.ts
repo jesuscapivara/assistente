@@ -1,9 +1,10 @@
+import { estudarEscolhidas, situacaoDoEstudo, type Escolha } from "./estudo.js";
 import { limitesDo } from "./franquia.js";
 import { iniciarAgenda, type TarefaDiaria } from "./agenda.js";
 import { enviarAgendados, responderSozinho } from "./autonomia.js";
 import { desenharCartao, planoDoCartao } from "./cartao.js";
 import { expediente, googleLigado, jidsDoDono, lerConfig, urlInterna } from "./config.js";
-import { estudar } from "./conhecer.js";
+import { aprenderComCorrecoes, estudar } from "./conhecer.js";
 import { mimeDaMidia, mimePeloNome, nomeDoArquivo } from "./arquivos.js";
 
 import { textoDoArquivo } from "./documento_office.js";
@@ -384,6 +385,14 @@ function agendarEstudoDoHistorico(n: number): void {
     historicoGravado = 0;
     estudoPendente = null;
     try {
+      // Solo e Duo: quem estuda é o agente da pessoa; o Teo estuda só as 3 conversas que ela
+      // escolhe no onboarding (estudo.ts).
+      if (planoEnxuto) {
+        await avisar(
+          `Recebi ${total} mensagens antigas. Para eu conhecer as suas pessoas, escolha em *Começar* 3 conversas (um cliente, um amigo e um familiar); o seu agente de IA estuda o resto.`,
+        );
+        return;
+      }
       await avisar(`Recebi ${total} mensagens antigas. Vou ler para conhecer as pessoas, leva alguns minutos.`);
       const r = await estudar(base, { fichas: 60, forcarPerfil: true });
       await avisar(`Pronto: ${r}. Mande *perfil* para ver o que eu sei de você.`);
@@ -507,6 +516,10 @@ const app = criarServidor({
     ? {
         token: cfg.PAINEL_TOKEN,
         dados: { db, fuso: cfg.FUSO },
+        estudo: {
+          situacao: () => situacaoDoEstudo(db),
+          estudar: (lista) => estudarEscolhidas(base, lista as Escolha[]),
+        },
         pagina: (b, aviso, consulta) => paginaDoPainel(base, b, { fuso: cfg.FUSO, dono: cfg.DONO_NOME, niveis: NIVEIS, padrao: cfg.AUTONOMIA_PADRAO }, aviso, consulta),
         acao: async (campos) => {
           const c = comandoDoPainel(campos);
@@ -558,7 +571,8 @@ const diarias: TarefaDiaria[] = [
     rodar: async () => {
       await sincronizarNomes().catch((err) => log({ err: String(err) }, "agenda do celular falhou"));
       await importarAniversarios(db, google, log);
-      return estudar(base);
+      // Solo e Duo: as fichas ficam com o agente da pessoa; aqui, só as lições das correções.
+      return planoEnxuto ? `${await aprenderComCorrecoes(base)} lições` : estudar(base);
     },
   },
   { chave: "cobrancas", hora: "10:00", rodar: () => cobrancas(base, cfg.COBRAR_APOS_DIAS) },

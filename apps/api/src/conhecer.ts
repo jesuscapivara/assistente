@@ -77,14 +77,17 @@ async function horasDeAtividade(deps: DepsConhecer): Promise<string> {
  * O retrato do dono: como ele escreve com cada tipo de pessoa, o que costuma
  * prometer, como marca as coisas. Sai das mensagens dele, de várias conversas.
  */
-export async function estudarDono(deps: DepsConhecer): Promise<boolean> {
+export async function estudarDono(deps: DepsConhecer, soDestas?: string[]): Promise<boolean> {
+  // `soDestas`: o retrato sai só das conversas que a pessoa escolheu no onboarding (Solo e Duo).
   const r = await deps.db.query<{ texto: string; relacao: string | null; contato: string; grupo: boolean }>(
     `SELECT m.texto, c.relacao, ${repo.NOME_SQL} AS contato, c.grupo
      FROM mensagens m JOIN contatos c ON c.jid = m.chat_jid
      WHERE m.de_mim AND m.tipo = 'texto' AND length(m.texto) > 2 AND NOT c.excluido AND ${repo.NAO_FOI_RASCUNHO}
+       AND ($1::text[] IS NULL OR c.jid = ANY($1))
      ORDER BY m.enviada_em DESC LIMIT 600`,
+    [soDestas ?? null],
   );
-  if (r.rows.length < 30) return false;
+  if (r.rows.length < (soDestas ? 8 : 30)) return false;
   // Até 25 mensagens por conversa: o retrato precisa de variedade, não do contato mais falante.
   const porContato = new Map<string, string[]>();
   for (const x of r.rows) {

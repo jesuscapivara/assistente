@@ -726,7 +726,7 @@ export interface Ficha {
 const RELACOES = new Set(["cliente", "familia", "amigo", "trabalho", "fornecedor", "outro"]);
 
 /** Atualiza só o que veio preenchido: uma leitura curta não apaga o que uma longa já sabia. */
-export async function atualizarFicha(db: Db, jid: string, f: Ficha): Promise<void> {
+export async function atualizarFicha(db: Db, jid: string, f: Ficha, por: "teo" | "agente" = "teo"): Promise<void> {
   const relacao = f.relacao && RELACOES.has(f.relacao) ? f.relacao : null;
   await db.query(
     `UPDATE contatos SET
@@ -734,9 +734,9 @@ export async function atualizarFicha(db: Db, jid: string, f: Ficha): Promise<voi
        resumo = COALESCE(NULLIF($3, ''), resumo),
        tom = COALESCE(NULLIF($4, ''), tom),
        assuntos_abertos = COALESCE($5, assuntos_abertos),
-       ficha_em = now(), atualizado_em = now()
+       ficha_em = now(), ficha_por = $6, atualizado_em = now()
      WHERE jid = $1`,
-    [jid, relacao, f.resumo ?? "", f.tom ?? "", f.assuntos_abertos ?? null],
+    [jid, relacao, f.resumo ?? "", f.tom ?? "", f.assuntos_abertos ?? null, por],
   );
 }
 

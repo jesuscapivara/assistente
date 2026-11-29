@@ -40,6 +40,11 @@ export interface OpcoesPainel {
   acao(campos: Record<string, string>): Promise<string | void>;
   /** Dados das telas novas do KoreOS Teo (app_dados.ts), em JSON, com o mesmo token no cabeçalho. */
   dados?: { db: Db; fuso: string };
+  /** Estudo das 3 conversas escolhidas no onboarding (estudo.ts). */
+  estudo?: {
+    situacao(): Promise<unknown>;
+    estudar(lista: { papel: string; jid: string }[]): Promise<unknown>;
+  };
 }
 
 /**
@@ -154,6 +159,18 @@ export function criarServidor(opts: {
       return ok ? { ok: true } : reply.code(404).send();
     });
     app.get("/app/atividade", async () => dados.atividade(db));
+    const estudo = painel.estudo;
+    if (estudo) {
+      app.get("/app/estudo", async () => estudo.situacao());
+      app.post<{ Body: { escolhas?: unknown } }>("/app/estudo", async (req, reply) => {
+        const lista = Array.isArray(req.body?.escolhas) ? (req.body.escolhas as { papel: string; jid: string }[]) : [];
+        try {
+          return await estudo.estudar(lista.map((e) => ({ papel: String(e?.papel ?? ""), jid: String(e?.jid ?? "") })));
+        } catch (err) {
+          return reply.code(400).send({ erro: err instanceof Error ? err.message : "Não deu para estudar agora." });
+        }
+      });
+    }
     app.post<{ Body: Record<string, string> }>("/app/acao", async (req) => {
       const r = await painel.acao(req.body ?? {}).catch((err) => `Não deu certo: ${String(err).slice(0, 200)}`);
       return { mensagem: r || "" };
