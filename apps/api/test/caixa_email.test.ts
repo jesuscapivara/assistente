@@ -39,6 +39,13 @@ describe("regras do e-mail encaminhado", () => {
     expect(c?.codigo).toBe("123456789");
     expect(c?.link).toMatch(/^https:\/\/mail-settings\.google\.com\/mail\/vf-/);
     expect(confirmacaoDoGmail("cliente@x.com", "Proposta 123456789", "")).toBeNull();
+    // O Gmail de hoje só manda o link; o número do link de ajuda não é código.
+    const soLink = confirmacaoDoGmail(
+      "forwarding-noreply@google.com",
+      "(Confirmação de encaminhamento do Gmail: receber e-mail de x@gmail.com",
+      "https://mail-settings.google.com/mail/vf-%5BABC%5D-XYZ\nhttp://support.google.com/mail/bin/answer.py?answer=184973.",
+    );
+    expect(soLink).toEqual({ codigo: "", link: "https://mail-settings.google.com/mail/vf-%5BABC%5D-XYZ" });
   });
 });
 

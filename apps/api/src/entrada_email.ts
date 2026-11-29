@@ -69,7 +69,9 @@ const cabecalho = (h: unknown, nome: string): string => {
 /** Confirmação de encaminhamento do Gmail: o código e o link que a pessoa precisa ver. */
 export function confirmacaoDoGmail(de: string, assunto: string, texto: string): { codigo: string; link: string } | null {
   if (!/forwarding-noreply@google\.com/i.test(de)) return null;
-  const codigo = /\b(\d{6,12})\b/.exec(`${assunto}\n${texto}`)?.[1] ?? "";
+  // O código vem no assunto ("(#123456789) ...") ou numa linha "código de confirmação"; o
+  // corpo também traz números de links de ajuda (answer=184973), que não são código.
+  const codigo = (/#(\d{6,12})/.exec(assunto) ?? /c[óo]digo de confirma[çc][ãa]o:?\s*(\d{6,12})/i.exec(texto))?.[1] ?? "";
   const link = /https:\/\/mail(?:-settings)?\.google\.com\/mail\/[^\s"<>]+/i.exec(texto)?.[0] ?? "";
   return codigo || link ? { codigo, link } : null;
 }
