@@ -29,7 +29,7 @@ export function CancelarModal({ open, onClose, naGarantia, garantiaDias, pagoAte
       Você está dentro dos {garantiaDias} dias de garantia. A assinatura será cancelada <strong>imediatamente</strong>.
     </>
   ) : (
-    <>A renovação mensal do Teo será cancelada.</>
+    <>A renovação do Teo será cancelada.</>
   );
   const acesso = naGarantia
     ? "O Teo para de ler e avisar na hora. A sua memória fica guardada se você voltar."

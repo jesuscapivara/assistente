@@ -123,7 +123,7 @@ export function Assinatura() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(escolha),
     }).catch(() => null);
-    const j = (await r?.json().catch(() => null)) as { message?: string; cobrado_centavos?: number; fatura_url?: string | null } | null;
+    const j = (await r?.json().catch(() => null)) as { message?: string; cobrado_centavos?: number; fatura_url?: string | null; pendente?: boolean } | null;
     setSalvando(false);
     if (!r?.ok) return setErro(j?.message ?? "Não consegui trocar agora. Tente de novo em instantes.");
     setTrocando(false);
@@ -132,8 +132,8 @@ export function Assinatura() {
     setAviso(
       s?.isento || !cobrado
         ? "✅ Plano trocado. O Teo já está no plano novo."
-        : j?.fatura_url
-          ? `✅ Plano trocado, já valendo. Falta pagar a diferença de ${reais(cobrado)}.`
+        : j?.pendente
+          ? `⏳ Falta pagar a diferença de ${reais(cobrado)}: o plano novo vale assim que o pagamento cair.`
           : `✅ Plano trocado, já valendo. A diferença de ${reais(cobrado)} foi cobrada no seu cartão.`,
     );
     void carregar();
@@ -160,7 +160,10 @@ export function Assinatura() {
   const atual: Escolha = { plano: s.plano ?? "solo", ciclo: s.ciclo ?? "mensal" };
   const doAtual = planos.find((p) => p.id === atual.plano) ?? planos[0];
   const doEscolhido = planos.find((p) => p.id === escolha.plano) ?? planos[0];
-  const precoEscolhido = escolha.ciclo === "anual" ? doEscolhido.anual_centavos : doEscolhido.mensal_centavos;
+  // O checkout cobra o plano e, se ficou ligado (Solo e Duo), o pacote: o valor na tela é o cobrado.
+  const pacoteNoCheckout =
+    s.pacote_ia && escolha.plano !== "completo" && s.pacote ? (escolha.ciclo === "anual" ? s.pacote.anual_centavos : s.pacote.mensal_centavos) : 0;
+  const precoEscolhido = (escolha.ciclo === "anual" ? doEscolhido.anual_centavos : doEscolhido.mensal_centavos) + pacoteNoCheckout;
   const naGarantia = Boolean(s.garantia_ate && new Date(s.garantia_ate) > new Date());
   const forma = s.forma ? NOME_DA_FORMA[s.forma] : "";
   const selo = s.isento ? (
@@ -253,6 +256,7 @@ export function Assinatura() {
           {podeTrocar && atual.plano !== "completo" && s.pacote ? (
             <PacoteIa
               ativo={Boolean(s.pacote_ia)}
+              plano={atual.plano}
               ciclo={atual.ciclo}
               mensalCentavos={s.pacote.mensal_centavos}
               anualCentavos={s.pacote.anual_centavos}
@@ -269,7 +273,7 @@ export function Assinatura() {
                   {diferenca === null
                     ? "⏳ Calculando quanto fica…"
                     : diferenca > 0
-                      ? `⚡ Muda na hora. Hoje você paga só a diferença do que falta do período: ${reais(diferenca)}.`
+                      ? `⚡ Hoje você paga só a diferença do que falta do período: ${reais(diferenca)}. No cartão, muda na hora; no Pix ou boleto, quando o pagamento cair.`
                       : "⚡ Muda na hora, sem cobrança hoje. O valor novo vale a partir da próxima cobrança."}
                 </p>
               ) : null}

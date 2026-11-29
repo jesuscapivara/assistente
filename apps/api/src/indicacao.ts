@@ -101,7 +101,7 @@ export async function registrarNumero(db: Db, usuarioId: string, numero: string)
   }
   await db.query(
     `INSERT INTO numeros_whatsapp (numero, usuario_id, indicacao_usada) VALUES ($1, $2, $3)
-     ON CONFLICT (numero) DO UPDATE SET usuario_id = $2, indicacao_usada = numeros_whatsapp.indicacao_usada OR $3`,
+     ON CONFLICT (numero) DO UPDATE SET indicacao_usada = numeros_whatsapp.indicacao_usada OR $3`,
     [numero, usuarioId, Boolean(indicado) && !semIndicacao],
   );
   return { ok: true, semIndicacao };
@@ -120,7 +120,10 @@ export async function recompensarVencidas(
   const r = await db.query<{ indicado_id: string }>(
     `SELECT i.indicado_id FROM indicacoes i JOIN assinaturas a ON a.usuario_id = i.indicado_id
       WHERE i.recompensado_em IS NULL AND a.status = 'ativa' AND a.primeiro_pagamento_em IS NOT NULL
-        AND a.primeiro_pagamento_em <= $1::timestamptz - make_interval(days => $2::int)`,
+        AND a.primeiro_pagamento_em <= $1::timestamptz - make_interval(days => $2::int)
+        -- Só indicado com WhatsApp próprio (primeira conta do número): conta "laranja" sem número, ou
+        -- com o número de outra conta, não rende o mês.
+        AND EXISTS (SELECT 1 FROM numeros_whatsapp n WHERE n.usuario_id = i.indicado_id)`,
     [agora, garantiaDias],
   );
   const feitas: { indicado: string; indicador: string }[] = [];
@@ -165,7 +168,14 @@ export async function recompensar(
   );
   const indicador = r.rows[0]?.indicador_id;
   if (!indicador) return null;
-  const adiou = await adiarCobranca(indicador).catch(() => false);
+  let adiou: boolean;
+  try {
+    adiou = await adiarCobranca(indicador);
+  } catch {
+    // O Asaas falhou: devolve a vez, e o laço tenta de novo na próxima hora (o mês não some).
+    await db.query("UPDATE indicacoes SET recompensado_em = NULL WHERE indicado_id = $1", [indicadoId]);
+    return null;
+  }
   if (!adiou) {
     // Sem assinatura ativa (ou isento): 30 dias a mais de acesso.
     await db.query(

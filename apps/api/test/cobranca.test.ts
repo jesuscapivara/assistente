@@ -25,6 +25,9 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
   // `naReferencia` é o que a busca pela referência acha.
   let criar: "ok" | "recusa" | "sem_resposta" = "ok";
   let primeira = "PENDING";
+  // Status da cobrança avulsa da diferença de uma troca (cartão aprovado = CONFIRMED; Pix = PENDING).
+  let ajuste = "CONFIRMED";
+  let ajustesPagos: { id: string; status: string; billingType: string; value: number }[] = [];
   let naReferencia: { id: string; status: string; externalReference: string }[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     const corpo = init?.body ? JSON.parse(String(init.body)) : null;
@@ -44,6 +47,8 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
       });
     if (u.endsWith("/pixQrCode")) return Response.json({ encodedImage: "QR", payload: "PIXCOPIA" });
     if (u.endsWith("/identificationField")) return Response.json({ identificationField: "23790.00000" });
+    if (u.endsWith("/payments") && init?.method === "POST") return Response.json({ id: "pay_aj", status: ajuste, invoiceUrl: "https://asaas.exemplo/i/aj" });
+    if (u.includes("externalReference=teo-ajuste")) return Response.json({ data: ajustesPagos });
     return Response.json({});
   }) as unknown as typeof fetch;
   const pix = { forma: "PIX" as const, documento: "123.456.789-09" };
@@ -70,6 +75,8 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     pagas = [];
     criar = "ok";
     primeira = "PENDING";
+    ajuste = "CONFIRMED";
+    ajustesPagos = [];
     naReferencia = [];
     await db.query(`TRUNCATE "user" CASCADE`);
     await db.query("TRUNCATE asaas_eventos");
@@ -214,8 +221,8 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
 
     pedidos = [];
     expect(await c.trocarPlano("u1", "solo", "mensal")).toMatchObject({ ok: true, plano: "solo", ciclo: "mensal", cobrado_centavos: 0 });
-    expect(pedidos.at(-1)).toMatchObject({ metodo: "POST", corpo: { value: 39, cycle: "MONTHLY", updatePendingPayments: true } });
-    expect(pedidos.at(-1)!.url).toMatch(/\/subscriptions\/sub_1$/);
+    const atualizou = pedidos.filter((p) => p.metodo === "POST" && /\/subscriptions\/sub_1$/.test(p.url)).at(-1);
+    expect(atualizou).toMatchObject({ corpo: { value: 39, cycle: "MONTHLY", updatePendingPayments: true } });
     expect((await c.painel()).resumo).toMatchObject({ receita_mensal_centavos: 3900, por_plano: { solo: 1, duo: 0, completo: 0 } });
   });
 
@@ -311,5 +318,53 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect((await c.situacao("u1")).plano).toBe("solo");
     expect(await pagar(c, "evt_p2")).toMatchObject({ acesso: true, planoMudou: true });
     expect((await c.situacao("u1")).plano).toBe("completo");
+  });
+  it("diferença em Pix: a troca fica pendente até o webhook confirmar a fatura; vencida, cai", async () => {
+    const c = cobranca();
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_px");
+    await db.query("UPDATE assinaturas SET pago_ate = now() + interval '15 days' WHERE usuario_id = 'u1'");
+    ajuste = "PENDING";
+    const r = await c.trocarPlano("u1", "completo", "mensal");
+    expect(r).toMatchObject({ ok: true, plano: "solo", pendente: true, fatura_url: "https://asaas.exemplo/i/aj" });
+    expect((await c.situacao("u1")).plano).toBe("solo");
+    // A fatura venceu sem pagar: a troca cai.
+    expect(await c.webhook({ id: "evt_aj_v", event: "PAYMENT_OVERDUE", payment: { id: "pay_aj", externalReference: "teo-ajuste|u1" } })).toMatchObject({ usuario: "u1" });
+    expect((await db.query("SELECT troca_pendente FROM assinaturas WHERE usuario_id = 'u1'")).rows[0].troca_pendente).toBeNull();
+    // De novo, e agora paga: o webhook aplica.
+    await c.trocarPlano("u1", "completo", "mensal");
+    expect(await c.webhook({ id: "evt_aj_p", event: "PAYMENT_CONFIRMED", payment: { id: "pay_aj", externalReference: "teo-ajuste|u1" } })).toMatchObject({ planoMudou: true });
+    expect((await c.situacao("u1")).plano).toBe("completo");
+  });
+
+  it("anual para mensal: o crédito vira tempo no preço novo, não o ano inteiro", async () => {
+    const c = cobranca();
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "anual" });
+    await pagar(c, "evt_an");
+    await db.query("UPDATE assinaturas SET pago_ate = now() + interval '364 days' WHERE usuario_id = 'u1'");
+    expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: true, plano: "completo", cobrado_centavos: 0 });
+    const ate = new Date((await c.situacao("u1")).pago_ate!);
+    const meses = (ate.getTime() - Date.now()) / (30.4 * 86400_000);
+    // R$ 390 de crédito ÷ R$ 139 por mês ≈ 2,8 meses.
+    expect(meses).toBeGreaterThan(2.5);
+    expect(meses).toBeLessThan(3.1);
+  });
+
+  it("cancelar na garantia estorna também a diferença paga de uma troca", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_g");
+    pagas = [{ id: "pay_m", status: "RECEIVED", billingType: "PIX", value: 39 }];
+    ajustesPagos = [{ id: "pay_aj", status: "CONFIRMED", billingType: "CREDIT_CARD", value: 50 }];
+    const r = await c.cancelar("u1");
+    expect(r.estornadas.sort()).toEqual(["pay_aj", "pay_m"]);
+  });
+
+  it("evento de conta excluída é ignorado (sem 500); estorno pelo painel corta o acesso", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_e");
+    expect(await c.webhook({ id: "evt_estorno", event: "PAYMENT_REFUNDED", payment: { id: "pay_1", subscription: "sub_1", externalReference: "teo|u1" } })).toMatchObject({ acesso: false });
+    expect(await c.webhook({ id: "evt_fantasma", event: "PAYMENT_RECEIVED", payment: { subscription: "sub_x", externalReference: "teo|nao_existe", dueDate: "2026-12-12" } })).toBeNull();
   });
 });

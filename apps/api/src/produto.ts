@@ -30,7 +30,7 @@ import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
-import { criarCobranca, type PedidoDeAssinatura } from "./cobranca.js";
+import { AsaasErro, criarCobranca, type PedidoDeAssinatura } from "./cobranca.js";
 import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
 import { criarFrota } from "./frota.js";
 import { MODELO_TRANSCRICAO_NUVEM, transcrever } from "./transcricao.js";
@@ -142,6 +142,20 @@ async function usuarioDa(req: { headers: Record<string, unknown> }) {
   return s?.user ?? null;
 }
 
+/**
+ * O que dizer à pessoa quando o Asaas falha numa troca: a recusa (4xx, como cartão negado) vai com a
+ * descrição do Asaas; o resto (rede, banco, erro nosso) fica no log e a tela diz só para tentar de novo.
+ */
+function erroDeCobranca(err: unknown, prefixo: string) {
+  const recusa = err instanceof AsaasErro && err.status >= 400 && err.status < 500;
+  return {
+    ok: false as const,
+    status: 502,
+    code: "ASAAS_RECUSOU",
+    message: recusa ? `${prefixo}: ${String(err.descricao).slice(0, 160)}` : `${prefixo} agora. Tente de novo em instantes.`,
+  };
+}
+
 /** Comparação de segredo em tempo constante (o `!==` vaza pelo tempo quanto do token acertou). */
 function mesmoSegredo(recebido: unknown, esperado: string): boolean {
   const a = Buffer.from(String(recebido ?? ""));
@@ -251,7 +265,15 @@ app.post<{ Body: { confirmacao?: string } }>("/api/teo/conta/excluir", async (re
   // Antes de apagar: a assinatura do Asaas é encerrada, senão o cartão seguiria sendo cobrado
   // de uma conta que não existe mais. Se o Asaas não confirmar, a conta fica e a pessoa tenta de novo.
   try {
-    await cobranca.cancelar(user.id);
+    const c = await cobranca.cancelar(user.id);
+    // Boleto (ou estorno recusado) na garantia: a equipe devolve por Pix. A conta some logo depois,
+    // então o aviso leva o e-mail e as cobranças.
+    if (c.manual.length) {
+      const texto = `💸 Teo: reembolso manual da garantia (conta excluída) para ${user.email}: ${c.manual.map((m) => `${m.id} (R$ ${m.valor})`).join(", ")}. Devolver por Pix ou pelo painel do Asaas.`;
+      req.log.warn({ usuario: user.id, cobrancas: c.manual.map((m) => m.id) }, "reembolso manual pendente (conta excluída)");
+      if (cfg.TEO_TELEGRAM_BOT_TOKEN && cfg.TEO_EQUIPE_CHAT_ID)
+        await criarTelegram(cfg.TEO_TELEGRAM_BOT_TOKEN, cfg.TEO_EQUIPE_CHAT_ID).enviarTexto(texto).catch(() => undefined);
+    }
   } catch (err) {
     req.log.warn({ err: String(err).slice(0, 200) }, "exclusão de conta: Asaas não cancelou");
     return reply.code(502).send({ erro: "Não consegui encerrar a assinatura agora. Tente de novo em alguns minutos." });
@@ -1133,12 +1155,10 @@ app.post<{ Body: { plano?: unknown; ciclo?: unknown } }>("/api/teo/assinatura/pl
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
-  const r = await cobranca.trocarPlano(user.id, req.body?.plano, req.body?.ciclo).catch((err) => ({
-    ok: false as const,
-    status: 502,
-    code: "ASAAS_RECUSOU",
-    message: `Não consegui trocar agora: ${String((err as { descricao?: string }).descricao ?? err).slice(0, 160)}`,
-  }));
+  const r = await cobranca.trocarPlano(user.id, req.body?.plano, req.body?.ciclo, { remoteIp: req.ip }).catch((err) => {
+    req.log.warn({ err: String(err).slice(0, 200) }, "troca de plano falhou");
+    return erroDeCobranca(err, "Não consegui trocar");
+  });
   if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
   req.log.info({ usuario: user.id, plano: r.plano, ciclo: r.ciclo }, "plano do Teo trocado");
   await reiniciarNoPlanoNovo(user.id);
@@ -1151,12 +1171,10 @@ app.post<{ Body: { ativo?: unknown } }>("/api/teo/assinatura/pacote", async (req
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
-  const r = await cobranca.ligarPacote(user.id, req.body?.ativo === true).catch((err) => ({
-    ok: false as const,
-    status: 502,
-    code: "ASAAS_RECUSOU",
-    message: `Não consegui mudar agora: ${String((err as { descricao?: string }).descricao ?? err).slice(0, 160)}`,
-  }));
+  const r = await cobranca.ligarPacote(user.id, req.body?.ativo === true, { remoteIp: req.ip }).catch((err) => {
+    req.log.warn({ err: String(err).slice(0, 200) }, "pacote falhou");
+    return erroDeCobranca(err, "Não consegui mudar");
+  });
   if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
   req.log.info({ usuario: user.id, pacote: r.pacote_ia }, "pacote do Teo mudou");
   await reiniciarNoPlanoNovo(user.id);
@@ -1192,12 +1210,11 @@ app.post<{ Params: { usuario: string }; Body: { plano?: unknown; ciclo?: unknown
   if (!adminConfere(req)) return reply.code(404).send();
   const existe = await db.query('SELECT 1 FROM "user" WHERE id = $1', [req.params.usuario]);
   if (!existe.rowCount) return reply.code(404).send({ code: "SEM_CONTA", message: "Conta não encontrada." });
-  const r = await cobranca.trocarPlano(req.params.usuario, req.body?.plano, req.body?.ciclo).catch((err) => ({
-    ok: false as const,
-    status: 502,
-    code: "ASAAS_RECUSOU",
-    message: `O Asaas não aceitou a troca: ${String((err as { descricao?: string }).descricao ?? err).slice(0, 160)}`,
-  }));
+  // Pelo admin, a troca não cobra o cliente (nem o proporcional): o valor novo vale na renovação.
+  const r = await cobranca.trocarPlano(req.params.usuario, req.body?.plano, req.body?.ciclo, { cobrar: false }).catch((err) => {
+    req.log.warn({ err: String(err).slice(0, 200) }, "troca de plano pelo admin falhou");
+    return erroDeCobranca(err, "O Asaas não aceitou a troca");
+  });
   if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
   req.log.info({ usuario: req.params.usuario, plano: r.plano, ciclo: r.ciclo }, "plano do Teo trocado pelo admin");
   await reiniciarNoPlanoNovo(req.params.usuario);

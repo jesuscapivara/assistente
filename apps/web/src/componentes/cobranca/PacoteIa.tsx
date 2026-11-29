@@ -3,7 +3,8 @@
 /**
  * O pacote "Teo responde no WhatsApp" (Solo e Duo; apps/api/src/planos.ts): o Teo responde as
  * perguntas no grupo na hora, com 1/3 do uso do Completo, em vez de abrir o Claude ou o ChatGPT.
- * Liga e desliga aqui; quem paga tem o valor novo a partir da próxima cobrança.
+ * Liga e desliga aqui. Quem paga vê antes quanto custa hoje (o proporcional ao que falta do período)
+ * e confirma; no cartão liga na hora, em fatura liga quando ela for paga. Desligar não cobra.
  */
 import { useState } from "react";
 import { Check, MessageSquareText } from "lucide-react";
@@ -13,6 +14,7 @@ import { reais } from "@/lib/planosTeo";
 
 export function PacoteIa({
   ativo,
+  plano,
   ciclo,
   mensalCentavos,
   anualCentavos,
@@ -20,6 +22,8 @@ export function PacoteIa({
   onMudou,
 }: {
   ativo: boolean;
+  /** O plano atual (para a prévia do proporcional). */
+  plano: string;
   ciclo: "mensal" | "anual";
   mensalCentavos: number;
   anualCentavos: number;
@@ -33,12 +37,28 @@ export function PacoteIa({
   const mudar = async () => {
     setSalvando(true);
     setErro("");
+    // Quem paga vê o valor de hoje e confirma antes (os termos: o valor cobrado é o exibido antes).
+    if (!ativo && !isento) {
+      const p = await fetch(`/api/teo/assinatura/previa?plano=${plano}&ciclo=${ciclo}&pacote=1`, { cache: "no-store" }).catch(() => null);
+      const j = (await p?.json().catch(() => null)) as { diferenca_centavos?: number } | null;
+      if (!p?.ok) {
+        setSalvando(false);
+        return setErro("Não consegui calcular o valor agora. Tente de novo em instantes.");
+      }
+      const hoje = j?.diferenca_centavos ?? 0;
+      const ok = window.confirm(
+        hoje > 0
+          ? `Ligar o pacote? Hoje você paga ${reais(hoje)} (o proporcional ao que falta do período) e, a partir da próxima cobrança, ${preco}.`
+          : `Ligar o pacote? Hoje não há cobrança; a partir da próxima cobrança, ${preco}.`,
+      );
+      if (!ok) return setSalvando(false);
+    }
     const r = await fetch("/api/teo/assinatura/pacote", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ativo: !ativo }),
     }).catch(() => null);
-    const j = (await r?.json().catch(() => null)) as { message?: string; cobrado_centavos?: number; fatura_url?: string | null } | null;
+    const j = (await r?.json().catch(() => null)) as { message?: string; cobrado_centavos?: number; fatura_url?: string | null; pendente?: boolean } | null;
     setSalvando(false);
     if (!r?.ok) return setErro(j?.message ?? "Não deu certo agora. Tente de novo em instantes.");
     const cobrado = j?.cobrado_centavos ?? 0;
@@ -46,8 +66,8 @@ export function PacoteIa({
       !ativo
         ? isento || !cobrado
           ? "✅ Pacote ligado: o Teo já responde no grupo."
-          : j?.fatura_url
-            ? `✅ Pacote ligado: o Teo já responde no grupo. Falta pagar o proporcional de ${reais(cobrado)}: ${j.fatura_url}`
+          : j?.pendente
+            ? `⏳ Falta pagar o proporcional de ${reais(cobrado)}: o pacote liga assim que o pagamento cair. Pague aqui: ${j.fatura_url ?? "na sua fatura"}`
             : `✅ Pacote ligado: o Teo já responde no grupo. O proporcional de ${reais(cobrado)} foi cobrado no seu cartão.`
         : "Pacote desligado: os seus pedidos no grupo voltam a abrir o seu agente de IA.",
     );

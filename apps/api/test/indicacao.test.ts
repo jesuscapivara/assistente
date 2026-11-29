@@ -88,6 +88,8 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     const c = cobranca();
     const pagar = (id: string) => c.webhook({ id, event: "PAYMENT_CONFIRMED", payment: { subscription: "sub_b", externalReference: "teo|b", dueDate: "2026-12-29" } });
     const adiar = (id: string) => c.adiarProximaCobranca(id);
+    // O indicado tem WhatsApp próprio (sem isso, conta "laranja" não rende o mês).
+    await db.query("INSERT INTO numeros_whatsapp (numero, usuario_id) VALUES ('5565988880000', 'b') ON CONFLICT DO NOTHING");
     pedidos = [];
     await pagar("e1");
     // Pagou, mas ainda está na garantia: nada para quem indicou (quem paga e pede o estorno não rende o mês).
