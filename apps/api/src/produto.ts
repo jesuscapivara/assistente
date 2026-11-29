@@ -987,7 +987,22 @@ app.get("/api/teo/email-entrada", async (req, reply) => {
   const r = await db.query<{ n: string }>(
     `SELECT count(*)::text AS n FROM "${a.esquema}".emails_recebidos WHERE data > now() - interval '7 days'`,
   ).catch(() => ({ rows: [{ n: "0" }] }));
-  return { disponivel: true, endereco: await enderecoDeEntrada(db, a.id, cfg.TEO_EMAIL_ENTRADA_DOMINIO), recebidos7dias: Number(r.rows[0]?.n ?? 0) };
+  // As caixas que já encaminham: o "Para" original de cada e-mail que chegou nos últimos 30 dias.
+  const caixas = await db
+    .query<{ endereco: string; recebidos: string; ultimo: Date }>(
+      `SELECT m[1] AS endereco, count(*)::text AS recebidos, max(e.data) AS ultimo
+       FROM "${a.esquema}".emails_recebidos e, regexp_matches(lower(e.para), '[a-z0-9._%+-]+@[a-z0-9.-]+[a-z]', 'g') AS m
+       WHERE e.data > now() - interval '30 days' AND m[1] NOT LIKE '%@' || $1
+       GROUP BY 1 ORDER BY max(e.data) DESC LIMIT 20`,
+      [cfg.TEO_EMAIL_ENTRADA_DOMINIO],
+    )
+    .catch(() => ({ rows: [] as { endereco: string; recebidos: string; ultimo: Date }[] }));
+  return {
+    disponivel: true,
+    endereco: await enderecoDeEntrada(db, a.id, cfg.TEO_EMAIL_ENTRADA_DOMINIO),
+    recebidos7dias: Number(r.rows[0]?.n ?? 0),
+    caixas: caixas.rows.map((c) => ({ endereco: c.endereco, recebidos: Number(c.recebidos), ultimo: c.ultimo })),
+  };
 });
 
 // ─── Telas novas (/api/teo/app/*): repassa ao processo da pessoa, com o token do painel ───

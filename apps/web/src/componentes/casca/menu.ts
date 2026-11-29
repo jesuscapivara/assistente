@@ -17,7 +17,7 @@ export const MENU: ItemDoMenu[] = [
   { href: "/inicio", label: "Agora", icon: IconeInicio },
   { href: "/pessoas", label: "Pessoas", icon: IconePessoas },
   { href: "/atividade", label: "Atividade", icon: IconeAtividade },
-  { href: "/ajustes", label: "Ajustes", icon: IconeConfiguracoes, tambem: ["/conexoes"] },
+  { href: "/ajustes", label: "Ajustes", icon: IconeConfiguracoes, tambem: ["/conexoes", "/email"] },
 ];
 
 function casa(pathname: string, href: string): boolean {
@@ -35,6 +35,7 @@ const TITULOS: Record<string, string> = {
   "/atividade": "Atividade",
   "/ajustes": "Ajustes",
   "/conexoes": "Conexões",
+  "/email": "E-mail",
 };
 
 export function tituloDaPagina(pathname: string): string {

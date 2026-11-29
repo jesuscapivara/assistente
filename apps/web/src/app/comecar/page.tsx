@@ -94,6 +94,13 @@ export default async function Comecar() {
             <div className="flex flex-col gap-3">
               <ConexaoProvedor provedor="google" nome="Google" descricao="Agenda com Meet, Docs, Planilhas, Contatos, Tarefas e uma pasta do Teo no Drive. O Gmail fica com o conector do seu agente." situacao={c.google} habilitado={whatsapp} />
               <ConexaoProvedor provedor="microsoft" nome="Microsoft" descricao="Outlook (e-mail e agenda), OneDrive, Contatos e To Do." situacao={c.microsoft} habilitado={whatsapp} />
+              <p className="text-sm text-[var(--color-text-secondary)]">
+                E-mail do Gmail ou de outras caixas:{" "}
+                <Link href="/email" className="underline">
+                  encaminhe uma cópia para o Teo
+                </Link>{" "}
+                e ele avisa quando chega o que importa.
+              </p>
             </div>
           </Passo>
         </div>
