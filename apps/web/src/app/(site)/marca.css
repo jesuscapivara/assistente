@@ -246,3 +246,25 @@
   .topo nav{gap:0;font-size:14px}
   .topo nav a{padding:10px 7px;white-space:nowrap}
 }
+
+/* ── Revisão do design-squad (28/11/2026) ── */
+/* Foco visível no botão lima também nas dobras noite (o contorno era preto no preto). */
+.kore .btn.lima:focus-visible{outline-color:var(--ink,var(--preto))}
+/* Texto de apoio no plano (oliva): branco puro passa de 4,5:1. */
+.kore .plano{--muted:var(--branco)}
+/* O carimbo encostava no limão do hero. */
+.kore .hero .fatia{margin:28px 0 -40px auto}
+@container kore (max-width:760px){.kore .hero .fatia{margin:0 0 -28px auto}}
+/* A lista do balão do hero perdia o marcador (preflight do Tailwind). */
+.kore .balao ul{list-style:disc;padding-left:18px}
+.kore .balao li::marker{color:var(--muted)}
+/* Pular para o conteúdo, para quem navega pelo teclado. */
+.topo .pular{position:absolute;left:16px;top:-60px;background:var(--preto);color:var(--branco);padding:12px 16px;border-radius:999px;z-index:50;font:500 14px var(--texto);text-decoration:none}
+.topo .pular:focus{top:12px}
+/* Pílula do hero cabendo numa linha no celular. */
+@container kore (max-width:760px){.kore .pilula{font-size:10.5px;letter-spacing:.08em;padding:8px 12px}}
+/* Alvos de toque de 44px no logo e no rodapé. */
+.kore .logo{min-height:44px;display:inline-flex;align-items:center}
+.rodape a{display:inline-block;padding-block:11px}
+/* Os botões do rascunho de exemplo não são clicáveis: não podem parecer. */
+.kore .rascunho .acoes span{cursor:default;user-select:none;opacity:.92}

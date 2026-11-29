@@ -33,14 +33,14 @@ function Chamada({ segundo }: { segundo?: React.ReactNode }) {
     <>
       <div className="botoes">
         <Link className="btn lima" href="/cadastro">
-          Quero o meu acesso →
+          Criar minha conta →
         </Link>
         {segundo}
       </div>
       <p className="miudo garante">
-        Beta por convite:{" "}
-        <a href={`mailto:${EMAIL_CONVITE}?subject=Convite%20para%20o%20Teo`}>peça o seu acesso</a>. R$ 39/mês, {DIAS_GARANTIA}{" "}
-        dias de garantia.
+        Beta por convite. Ainda sem convite?{" "}
+        <a href={`mailto:${EMAIL_CONVITE}?subject=Convite%20para%20o%20Teo&body=${encodeURIComponent("Quero testar o Teo. Trabalho com: ")}`}>Peça por e-mail</a> e use o
+        mesmo endereço no cadastro. R$ 39/mês, {DIAS_GARANTIA} dias de garantia.
       </p>
     </>
   );
@@ -60,7 +60,7 @@ export default async function Landing() {
   return (
     <>
       <Header logado={logado} />
-      <main>
+      <main id="conteudo" tabIndex={-1}>
         {/* 01 · Abertura */}
         <section className="dobra" id="abertura" aria-labelledby="t01">
           <Carimbo n={1} nome="Abertura" />
@@ -69,14 +69,13 @@ export default async function Landing() {
           </div>
           <div className="miolo hero">
             <div>
-              <span className="pilula">Assistente para quem vive no WhatsApp</span>
+              <span className="pilula">Memória do WhatsApp para o seu agente de IA</span>
               <h1 className="t-hero" id="t01" style={{ marginTop: 26 }}>
                 O seu WhatsApp, finalmente <b className="grifo">com memória.</b>
               </h1>
               <p className="lead">
-                O Teo lê o seu WhatsApp de verdade, o e-mail e a agenda, e entrega tudo ao agente de IA que você já usa, como o
-                Claude ou o ChatGPT. Ele sabe quem está esperando resposta sua, o que você prometeu e o que ficou de chegar. E
-                avisa na hora. Nada sai sem o seu sim.
+                O Teo lê o seu WhatsApp, o e-mail e a agenda e avisa na hora: quem espera resposta sua, o que você prometeu e o
+                que ficou de chegar. Você pergunta pelo Claude ou pelo ChatGPT que já usa. Nada sai sem o seu sim.
               </p>
               <Chamada
                 segundo={
@@ -129,7 +128,7 @@ export default async function Landing() {
               Seu WhatsApp virou uma <b>caixa de entrada infinita.</b>
             </h2>
             <p className="lead">
-              Cliente, fornecedor, família e grupo da obra, tudo na mesma tela. O que importa chega no meio do resto, e some
+              Arquiteto, engenheiro, corretor, consultor: cliente, fornecedor, família e grupo da obra, tudo na mesma tela. O que importa chega no meio do resto, e some
               para cima em meia hora.
             </p>
             <div className="onde">
@@ -291,7 +290,7 @@ export default async function Landing() {
                 </div>
                 <div>
                   <h3>Arquivo no lugar certo</h3>
-                  <p>Peça e o arquivo da conversa vai para a pasta certa do seu Drive ou OneDrive, ou ligue para ir sozinho. Nada fica guardado no servidor.</p>
+                  <p>Peça e o arquivo da conversa vai para a pasta certa do seu Drive ou OneDrive, ou ligue para ir sozinho. O arquivo não fica guardado no servidor do Teo.</p>
                 </div>
               </div>
               <div>
@@ -335,8 +334,8 @@ export default async function Landing() {
               </div>
             </div>
             <p className="virada">
-              Os assistentes de IA conhecidos não leem o seu WhatsApp pessoal. Os que “têm WhatsApp” são um contato-robô a mais.{" "}
-              <b>O Teo lê a sua conversa de verdade.</b>
+              Os assistentes que “têm WhatsApp” são, quase sempre, um contato-robô a mais, num número novo.{" "}
+              <b>O Teo lê as conversas que você já tem.</b>
             </p>
           </div>
         </section>
@@ -349,8 +348,9 @@ export default async function Landing() {
               Nada sai <b>sem o seu sim.</b>
             </h2>
             <p className="lead">
-              O Teo lê muito e envia pouco. As travas abaixo não são configuração escondida: valem para todo mundo, desde o
-              primeiro dia.
+              A conexão com o WhatsApp não é oficial: funciona como um aparelho conectado, igual ao WhatsApp Web, e existe risco
+              de o WhatsApp restringir o número. Por isso o Teo lê muito e envia pouco, e as travas abaixo valem para todo mundo,
+              desde o primeiro dia. Feito pela equipe do KoreOS, com o mesmo login.
             </p>
             <div className="travas">
               <ol className="credos" role="list">
@@ -416,7 +416,7 @@ export default async function Landing() {
           <Carimbo n={6} nome="Preço" />
           <div className="miolo">
             <h2 className="t-sec" id="t06">
-              Um plano só. <b>Sem fidelidade.</b>
+              R$ 39 por mês. <b>Menos que um cliente que fecha com outro.</b>
             </h2>
             <div className="preco-grade">
               <Plano />
@@ -429,7 +429,7 @@ export default async function Landing() {
                 </h3>
                 <p className="lead">
                   Assine, conecte o WhatsApp e ligue o seu agente. Se nos {DIAS_GARANTIA} primeiros dias não fizer sentido,
-                  cancele e devolvemos o valor.
+                  cancele e devolvemos tudo o que você pagou.
                 </p>
                 <ol className="passos" role="list">
                   <li>Peça o seu convite e crie a conta com o mesmo e-mail.</li>
@@ -437,7 +437,8 @@ export default async function Landing() {
                   <li>Pergunte ao agente o que está pendente e veja o que volta.</li>
                 </ol>
                 <p className="miudo" style={{ marginTop: 22 }}>
-                  O agente de IA (Claude, ChatGPT ou outro) é à parte: você usa o plano que já tem nele.
+                  Os R$ 39 são só do Teo. A IA você já paga no Claude, no ChatGPT ou em outro compatível com MCP, e não
+                  cobramos por ela de novo.
                 </p>
               </div>
             </div>

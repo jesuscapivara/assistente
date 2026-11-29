@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { DIAS_GARANTIA, PRECO_MENSAL } from "./constantes";
 
+// Ganhos, não recursos (copy 7).
 const INCLUI = [
-  "WhatsApp pessoal, com o histórico real",
-  "Gmail, Agenda com Meet e Drive, ou Outlook e OneDrive",
-  "Ficha de cada pessoa, compromissos e promessas",
-  "Quem espera você e o que você espera dos outros",
-  "Avisos pelo Telegram ou notificação no celular",
-  "Áudio transcrito, foto descrita, arquivo no seu Drive",
-  "Ligação com o seu agente de IA pelo MCP",
+  "Seu WhatsApp pessoal, com o histórico que já existe",
+  "E-mail e agenda na mesma memória (Google ou Microsoft)",
+  "A ficha de cada pessoa: quem é, o que pediu, o que você prometeu",
+  "Quem espera resposta sua, e de quem você espera",
+  "Aviso na hora pelo Telegram ou no celular, inclusive de golpe",
+  "Áudio virado texto e arquivo direto no seu Drive",
+  "Funciona dentro do Claude, do ChatGPT ou de outro agente com MCP",
 ];
 
 /** O plano único do Teo, com preço fixo (sem catálogo do backend). */
@@ -23,7 +24,7 @@ export function Plano() {
           <small> /mês</small>
         </div>
         <p className="sup" style={{ marginTop: 10 }}>
-          Pix, boleto ou cartão · sem fidelidade · {DIAS_GARANTIA} dias de garantia
+          Pix, boleto ou cartão · sem fidelidade · {DIAS_GARANTIA} dias de garantia · o agente de IA você usa no plano que já tem
         </p>
       </div>
       <ul role="list">
@@ -32,7 +33,7 @@ export function Plano() {
         ))}
       </ul>
       <Link className="btn lima" href="/cadastro">
-        Quero o meu acesso →
+        Criar minha conta →
       </Link>
     </article>
   );

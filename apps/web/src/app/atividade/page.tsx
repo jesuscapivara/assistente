@@ -49,12 +49,12 @@ export default async function PaginaAtividade() {
 
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }}>
-      <div className="mx-auto max-w-3xl">
+      <div className="mx-auto max-w-6xl">
         <PageHeader titulo="Atividade" descricao="Tudo o que saiu em seu nome, por onde saiu, e o que o seu agente fez pelo Teo." />
         {!d ? (
           <p className="text-sm text-[var(--color-text-secondary)]">O seu assistente não respondeu agora. Recarregue em instantes.</p>
         ) : (
-          <div className="flex flex-col gap-4">
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <Panel padding="none">
               <PanelHeader className="px-4 pt-4">
                 <div>

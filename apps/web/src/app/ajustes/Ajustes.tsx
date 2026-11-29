@@ -28,7 +28,7 @@ export function Ajustes({ inicial }: { inicial: DadosAjustes }) {
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="grid items-start gap-3 lg:grid-cols-2">
       <Vigias d={d} recarregar={recarregar} />
       <Importantes d={d} recarregar={recarregar} />
       <PastasDeArquivo d={d} />

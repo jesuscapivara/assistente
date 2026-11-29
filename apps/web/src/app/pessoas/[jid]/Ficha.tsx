@@ -87,6 +87,9 @@ export function Ficha({ f }: { f: FichaPessoa }) {
         }
       />
       {msg ? <Aviso tipo={msg.tipo}>{msg.texto}</Aviso> : null}
+      {/* Duas colunas no monitor largo: à esquerda o que se edita, à direita o contexto. */}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="flex flex-col gap-4">
 
       <Panel>
         <PanelHeader>
@@ -205,6 +208,8 @@ export function Ficha({ f }: { f: FichaPessoa }) {
         </Button>
       </div>
 
+      </div>
+      <div className="flex flex-col gap-4">
       <Panel>
         <PanelHeader>
           <div>
@@ -298,6 +303,8 @@ export function Ficha({ f }: { f: FichaPessoa }) {
           </PanelBody>
         </Panel>
       ) : null}
+      </div>
+      </div>
     </div>
   );
 }

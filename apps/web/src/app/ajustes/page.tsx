@@ -20,7 +20,7 @@ export default async function PaginaAjustes() {
 
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }}>
-      <div className="mx-auto max-w-2xl">
+      <div className="mx-auto max-w-6xl">
         <PageHeader
           titulo="Ajustes"
           descricao="Conexões, quem fura o silêncio, o que o Teo vigia, arquivos, assinatura e os seus dados."
@@ -31,7 +31,7 @@ export default async function PaginaAjustes() {
           }
         />
         {dados ? <Ajustes inicial={dados} /> : <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>}
-        <div className="mt-3 flex flex-col gap-3">
+        <div className="mt-3 grid items-start gap-3 lg:grid-cols-2">
           <Assinatura />
           <Panel>
             <PanelHeader>

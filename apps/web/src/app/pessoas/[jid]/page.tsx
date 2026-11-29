@@ -14,7 +14,7 @@ export default async function PaginaFicha({ params }: { params: Promise<{ jid: s
   if (!ficha) notFound();
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }} titulo={`Pessoas · ${ficha.nome}`}>
-      <div className="mx-auto max-w-3xl">
+      <div className="mx-auto max-w-6xl">
         <Ficha f={ficha} />
       </div>
     </Casca>

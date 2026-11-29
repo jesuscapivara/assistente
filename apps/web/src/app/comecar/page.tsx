@@ -48,7 +48,7 @@ export default async function Comecar() {
 
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }} titulo="Começar">
-      <div className="mx-auto max-w-2xl">
+      <div className="mx-auto max-w-3xl">
         <PageHeader
           sobretitulo={`${feitos} de ${passos.length}`}
           titulo={pronto ? "O Teo está ligado." : "Vamos ligar o seu Teo."}

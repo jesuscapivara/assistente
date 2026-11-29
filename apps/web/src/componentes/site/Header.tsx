@@ -22,6 +22,9 @@ export function Header({ logado }: { logado: boolean }) {
   return (
     <>
       <header className="kore topo">
+        <a className="pular" href="#conteudo">
+          Pular para o conteúdo
+        </a>
         <Logo />
         <nav aria-label="Principal">
           {navLinks.map((l) => (
@@ -36,7 +39,7 @@ export function Header({ logado }: { logado: boolean }) {
           </Link>
           {logado ? null : (
             <Link className="btn lima" href="/cadastro">
-              Quero o meu acesso
+              Criar minha conta
             </Link>
           )}
           <button
@@ -68,7 +71,7 @@ export function Header({ logado }: { logado: boolean }) {
         <div className="acoes2">
           {logado ? null : (
             <Link className="btn lima" href="/cadastro" onClick={fechar}>
-              Quero o meu acesso →
+              Criar minha conta →
             </Link>
           )}
           <Link className="btn" href={entrar.href} onClick={fechar}>

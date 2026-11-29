@@ -46,6 +46,10 @@ export function Agora({ d }: { d: DadosAgora }) {
         <EmptyState limao title="Tudo em dia." hint="Ninguém esperando você, nada para aprovar. O Teo avisa quando algo pedir a sua atenção." />
       ) : null}
 
+      {/* No monitor largo, duas colunas: à esquerda o que pede ação sua agora, à direita o
+          que acompanhar. No celular, uma só, na mesma ordem. */}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="flex flex-col gap-6">
       {d.rascunhos.length ? (
         <Secao titulo="Para aprovar" contagem={d.rascunhos.length} largo>
           {d.rascunhos.map((r) => (
@@ -79,8 +83,10 @@ export function Agora({ d }: { d: DadosAgora }) {
         </Secao>
       ) : null}
 
+      </div>
+      <div className="flex flex-col gap-6">
       {d.esperando.length ? (
-        <Secao titulo="Esperando você" contagem={d.esperando.length}>
+        <Secao titulo="Esperando você" contagem={d.esperando.length} largo>
           {d.esperando.map((e) => (
             <Cartao key={e.jid}>
               <Linha nome={e.nome} meta={haQuanto(e.quando)} />
@@ -102,7 +108,7 @@ export function Agora({ d }: { d: DadosAgora }) {
       ) : null}
 
       {d.compromissos.length ? (
-        <Secao titulo="Seus compromissos de hoje" contagem={d.compromissos.length}>
+        <Secao titulo="Seus compromissos de hoje" contagem={d.compromissos.length} largo>
           {d.compromissos.map((k) => (
             <Cartao key={k.id}>
               <Linha nome={k.descricao} meta={horario(k.quando)} />
@@ -143,6 +149,8 @@ export function Agora({ d }: { d: DadosAgora }) {
           </Cartao>
         </Secao>
       ) : null}
+      </div>
+      </div>
     </div>
   );
 }

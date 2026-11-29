@@ -21,7 +21,7 @@ export default async function Inicio() {
 
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }}>
-      <div className="mx-auto max-w-4xl">
+      <div className="mx-auto max-w-7xl">
         <PageHeader sobretitulo="Agora" titulo={`Oi, ${primeiroNome}.`} descricao="Só o que precisa de você. O resto o Teo acompanha e avisa." />
         {dados ? (
           <Agora d={dados} />

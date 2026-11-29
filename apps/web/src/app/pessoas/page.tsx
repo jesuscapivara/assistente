@@ -30,7 +30,7 @@ export default async function PaginaPessoas({ searchParams }: { searchParams: Pr
 
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }}>
-      <div className="mx-auto max-w-4xl">
+      <div className="mx-auto max-w-6xl">
         <PageHeader titulo="Pessoas" descricao="O que o Teo sabe de cada um. Abra para corrigir, marcar como importante ou ajustar a autonomia." />
         <div className="mb-4 flex flex-col gap-3">
           <Busca inicial={q.busca ?? ""} filtro={filtro} />

@@ -1,11 +1,18 @@
 import { DIAS_GARANTIA, PRECO_MENSAL } from "./constantes";
 
 /** Perguntas da landing. Resposta honesta: nada que o produto não cumpra. */
+// Pergunta que mais trava a compra: quem ainda não usa um agente (copy-squad, 28/11/2026).
+const SEM_AGENTE = {
+  q: "Não uso Claude nem ChatGPT. Serve pra mim?",
+  a: "Ainda não. O Teo é a memória; quem conversa com você é o agente. Você vai precisar de um agente compatível com MCP, como o Claude ou o ChatGPT, num plano que aceite ligar conectores. Confira isso antes de assinar: a gente prefere perder a venda a fazer você pedir reembolso.",
+};
+
 export const FAQS: { q: string; a: string }[] = [
   {
     q: "Preciso pagar o Claude ou o ChatGPT à parte?",
     a: `Você precisa de um agente de IA compatível com MCP, como o Claude ou o ChatGPT, e usa o plano que já tem nele. O Teo não revende IA nem cobra por ela: os R$ ${PRECO_MENSAL} são só do Teo. Ligar um agente é obrigatório, porque é ele quem conversa com você; o Teo é a memória e as mãos. Depois do cadastro, o Teo mostra o passo a passo para ligar o seu.`,
   },
+  SEM_AGENTE,
   {
     q: "A conexão com o WhatsApp é oficial?",
     a: "Não. O Teo se liga ao seu WhatsApp como um aparelho conectado, do mesmo jeito que o WhatsApp Web, por uma integração que o WhatsApp não oferece nem aprova. Existe risco de o WhatsApp restringir o número. Para reduzir esse risco, o Teo lê muito e envia pouco: só envia com o seu sim (ou com a autonomia que você der a um contato), recusa mensagem igual para muita gente, limita os envios por hora e envia menos nos primeiros dias.",

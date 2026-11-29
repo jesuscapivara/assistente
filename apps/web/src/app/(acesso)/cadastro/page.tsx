@@ -54,7 +54,19 @@ export default function Cadastro() {
             , e entendo que a conexão com o WhatsApp não é oficial e o número pode ser bloqueado.
           </span>
         </label>
-        {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
+        {erro ? (
+          <Aviso tipo="erro">
+            {erro}
+            {/beta fechado|convite/i.test(erro) ? (
+              <>
+                {" "}
+                <a className="font-medium underline" href={`mailto:teo@mail.koreos.pro?subject=Convite%20para%20o%20Teo&body=${encodeURIComponent(`Quero testar o Teo. Meu e-mail: ${email}`)}`}>
+                  Pedir convite por e-mail
+                </a>
+              </>
+            ) : null}
+          </Aviso>
+        ) : null}
         <Button type="submit" variant="primary" className="w-full" loading={enviando}>
           Criar conta
         </Button>

@@ -34,8 +34,8 @@ export function Footer() {
         </nav>
       </div>
       <div className="base">
-        <span>KoreOS Teo · beta por convite</span>
-        <span>Ele lembra. Você decide.</span>
+        <span>KoreOS Teo · um produto KoreOS, o sistema de gestão de escritórios de arquitetura e engenharia · beta por convite</span>
+        <span>O Teo lembra. Você decide.</span>
       </div>
     </footer>
   );
