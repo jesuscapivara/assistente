@@ -11,7 +11,7 @@ export interface DepsIngestao {
   /** Áudio no canal de controle: comando falado, se houver como transcrever. */
   aoComandoAudio?(msg: MensagemRecebida): Promise<void>;
   /** Arquivo que o próprio dono mandou no chat de controle: o Teo lê e responde (`arquivo_do_dono.ts`). */
-  aoArquivoDoDono?(msg: MensagemRecebida): Promise<void>;
+  aoArquivoDoDono?(msg: MensagemRecebida, chatDeOrigem: string): Promise<void>;
   /** Áudio recebido numa conversa: transcreve em segundo plano, quando houver como. */
   aoAudio?(msg: MensagemRecebida): Promise<void>;
   /** Foto recebida numa conversa individual: descreve em segundo plano, para a leitura e a resposta. */
@@ -140,7 +140,7 @@ async function guardarArquivoDoDono(msg: MensagemRecebida, deps: DepsIngestao): 
   const texto = m.texto || `[${m.tipo}]`;
   if (!(await repo.gravarMensagem(deps.db, m, texto, true))) return "repetido";
   if (deps.aoArquivoDoDono) {
-    void deps.aoArquivoDoDono(m).catch((err) => deps.log?.({ err: String(err), id: m.id }, "leitura do arquivo do dono falhou"));
+    void deps.aoArquivoDoDono(m, msg.chatJid).catch((err) => deps.log?.({ err: String(err), id: m.id }, "leitura do arquivo do dono falhou"));
   } else if (m.tipo === "documento" && ehPdf(texto) && deps.aoDocumento) {
     void deps.aoDocumento(m).catch((err) => deps.log?.({ err: String(err), id: m.id }, "leitura do PDF falhou"));
   }

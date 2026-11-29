@@ -95,7 +95,7 @@ const peloTelegram = Boolean(telegram && cfg.TELEGRAM_CHAT_ID);
  * recebeu; se não (nenhum ligado, ou a central fora), o aviso segue pelo caminho de sempre.
  */
 async function pelaCentral(texto: string, png?: Buffer): Promise<boolean> {
-  if (!cfg.TEO_AVISOS_URL || (peloTelegram && Date.now() > respondaNoGrupoAte)) return false;
+  if (!cfg.TEO_AVISOS_URL || (peloTelegram && !espelho)) return false;
   try {
     const r = await fetch(cfg.TEO_AVISOS_URL, {
       method: "POST",
@@ -111,20 +111,25 @@ async function pelaCentral(texto: string, png?: Buffer): Promise<boolean> {
 }
 
 /**
- * Pergunta feita no grupo do Teo é respondida no grupo, mesmo com o Telegram próprio ligado
- * (Lucas, 29/11/2026: perguntou no grupo e a resposta foi para o Telegram). Vale 15 min depois
- * do último comando de lá; um comando por outro canal devolve a conversa a ele.
+ * Grupo do Teo e Telegram próprio são espelho (Lucas, 29/11/2026: "tudo que vai pra um vai pro
+ * outro"): o que o Teo diz sai nos dois, e o que o dono escreve num aparece no outro.
  */
-let respondaNoGrupoAte = 0;
-function canalDoComando(jid: string | null): void {
-  respondaNoGrupoAte = cfg.TEO_GRUPO_JID && jid === cfg.TEO_GRUPO_JID ? Date.now() + 15 * 60_000 : 0;
+const espelho = Boolean(peloTelegram && cfg.TEO_GRUPO_JID && cfg.TEO_AVISOS_URL);
+async function espelharFala(texto: string, origem: "grupo" | "telegram"): Promise<void> {
+  if (!espelho || !texto.trim() || texto.startsWith("🤖")) return;
+  const linha = `💬 Você no ${origem === "grupo" ? "grupo" : "Telegram"}: ${texto.slice(0, 1500)}`;
+  if (origem === "grupo") await telegram!.enviarTexto(linha).catch(() => undefined);
+  else await pelaCentral(linha);
 }
+const doGrupo = (jid: string) => Boolean(cfg.TEO_GRUPO_JID && jid === cfg.TEO_GRUPO_JID);
 
 async function avisar(texto: string, refs = ""): Promise<void> {
-  if (await pelaCentral(texto)) {
-    // Chegou por um canal que toca: o chat consigo mesmo não repete.
-  } else if (peloTelegram) {
+  // Com espelho, vai pela central (grupo) e pelo Telegram; sem ele, por um só.
+  const pelaCentralFoi = await pelaCentral(texto);
+  if (peloTelegram) {
     await telegram!.enviarTexto(texto);
+  } else if (pelaCentralFoi) {
+    // Chegou por um canal que toca: o chat consigo mesmo não repete.
   } else {
     const id = await evolution.enviarTexto(donoJid, `🤖 ${texto}`);
     await repo.registrarEnviada(db, id);
@@ -177,9 +182,10 @@ async function enviarResumo(): Promise<void> {
       ]
         .filter(Boolean)
         .join("\n\n");
+      const resumoPelaCentral = await pelaCentral(legenda.replace(/^🤖 /, ""), png);
       if (peloTelegram) {
         await telegram!.enviarFoto(png, legenda.replace(/^🤖 /, ""));
-      } else if (await pelaCentral(legenda.replace(/^🤖 /, ""), png)) {
+      } else if (resumoPelaCentral) {
         // Foi pela central (no Telegram com a imagem; nos outros canais, o texto).
       } else {
         const url = `${urlInterna(cfg)}/midia/${guardarImagem(png)}.png`;
@@ -403,9 +409,8 @@ const app = criarServidor({
     ingerir(payload, {
       db,
       jidsDoDono: jidsDoDono(cfg),
-      aoComando: (texto, msg) => (canalDoComando(msg.chatJid), comando(texto)),
+      aoComando: (texto, msg) => (doGrupo(msg.chatJid) && void espelharFala(texto, "grupo"), comando(texto)),
       aoComandoAudio: async (msg) => {
-        canalDoComando(msg.chatJid);
         if (!transcreverAudio) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
         const texto = await transcreverAudio(msg.bruto).catch(() => "");
         if (!texto) return avisar("Não entendi o áudio. Pode mandar de novo ou escrever?");
@@ -423,7 +428,8 @@ const app = criarServidor({
         const d = await ia.verImagem(await evolution.baixarMidia(msg.bruto), msg.texto);
         if (d) await db.query("UPDATE mensagens SET texto = $2 WHERE id = $1", [msg.id, `[foto: ${d}]${msg.texto ? ` ${msg.texto}` : ""}`]);
       },
-      aoArquivoDoDono: (msg) => arquivoDoDono(msg),
+      // Arquivo mandado no grupo é respondido no grupo, como um comando de lá.
+      aoArquivoDoDono: (msg, origem) => (doGrupo(origem) && void espelharFala(`📎 ${msg.texto || msg.tipo}`, "grupo"), arquivoDoDono(msg)),
       aoDocumento: async (msg) => {
         const texto = await textoDoPdf((await evolution.baixarMidia(msg.bruto)).buffer);
         if (texto) await db.query("UPDATE mensagens SET texto = $2 WHERE id = $1", [msg.id, `${msg.texto} [texto do PDF: ${texto}]`]);
@@ -592,9 +598,8 @@ await app.listen({ port: cfg.PORT, host: "0.0.0.0" });
 // Comandos pelo bot do Telegram: os mesmos do chat consigo mesmo, por texto ou áudio.
 const pararTelegram = telegram
   ? telegram.ouvir({
-      aoTexto: (texto) => (canalDoComando(null), comando(texto)),
+      aoTexto: (texto) => (void espelharFala(texto, "telegram"), comando(texto)),
       aoAudio: async (audio) => {
-        canalDoComando(null);
         if (!cfg.OPENAI_API_KEY && !cfg.TRANSCRICAO_URL) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
         const texto = await transcrever(audio, opcoesTranscricao).catch(() => "");
         if (!texto) return avisar("Não entendi o áudio. Pode mandar de novo ou escrever?");
