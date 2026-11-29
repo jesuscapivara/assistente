@@ -279,7 +279,7 @@ export function criarFrota(o: OpcoesFrota) {
         if (s.logado && n.estado !== "conectado") {
           await db.query("UPDATE frota SET estado = 'conectado', conectado_em = COALESCE(conectado_em, now()), caiu_em = NULL WHERE id = $1", [n.id]);
           // Nome que aparece no grupo para quem ainda não salvou o contato.
-          await chamar(token, "/user/profileName", { name: NOME_DO_PERFIL }).catch((err) => o.log.warn({ err: String(err).slice(0, 200), numero: n.id }, "frota: nome do perfil falhou"));
+          if (NOME_DO_PERFIL) await chamar(token, "/user/profileName", { name: NOME_DO_PERFIL }).catch((err) => o.log.warn({ err: String(err).slice(0, 200), numero: n.id }, "frota: nome do perfil falhou"));
           o.log.info({ numero: n.id }, "frota: número conectado");
         } else if (!s.logado && n.estado === "conectado") {
           await db.query("UPDATE frota SET estado = 'caiu', caiu_em = now() WHERE id = $1", [n.id]);

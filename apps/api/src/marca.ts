@@ -18,7 +18,8 @@ export interface Marca {
   /** Começo do nome do grupo no WhatsApp ("✨ Teo KoreOS"), seguido de " · Nome". */
   grupo: string;
   /** Nome no perfil do número da frota ("Teo · KoreOS"). */
-  perfilFrota: string;
+  /** Nome do perfil dos números da frota; null = não mexer (chip dividido com outra instância). */
+  perfilFrota: string | null;
   /** Cor principal (e-mail e o que mais desenhar fora do web). */
   cor: string;
   /** Mostra integrações, links e menções ao KoreOS. */
@@ -48,7 +49,8 @@ export function lerMarca(env: Record<string, string | undefined> = process.env):
     nome,
     nomeCompleto,
     grupo: v("MARCA_GRUPO", "✨ Teo KoreOS"),
-    perfilFrota: v("MARCA_PERFIL_FROTA", "Teo · KoreOS"),
+    // "-" = não mexe no nome do perfil (chip dividido com outra instância, como o Fólio com o Teo).
+    perfilFrota: v("MARCA_PERFIL_FROTA", "Teo · KoreOS") === "-" ? null : v("MARCA_PERFIL_FROTA", "Teo · KoreOS"),
     cor: v("MARCA_COR", "#5e7a18"),
     koreos: ligado(env.MARCA_KOREOS, true),
     site: ligado(env.MARCA_SITE, true),
