@@ -44,6 +44,7 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
   let falhasDeEnvio = 0;
   let falhasDoTeo = 0;
   const excluidos: string[] = [];
+  const membros = new Map<string, boolean>();
   const reiniciados: string[] = [];
 
   // Evolution falsa: guarda quem chamou o quê (o token diz se foi a pessoa ou o número do Teo).
@@ -53,6 +54,17 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
     chamadas.push({ token, caminho, corpo: init?.body ? JSON.parse(String(init.body)) : null });
     if (caminho === "/group/create") return Response.json({ data: { JID: "120363999@g.us" } });
     if (caminho === "/group/invitelink") return Response.json({ data: { InviteLink: "https://chat.whatsapp.com/Convite123" } });
+    // Como o WhatsApp de verdade: o grupo guarda o membro pelo LID, e só o promote pelo LID vale.
+    if (caminho === "/group/participant") {
+      const alvo = String(init?.body ? JSON.parse(String(init.body)).Participants?.[0] : "");
+      const d = alvo.replace(/^9|@.*$/g, "");
+      if (alvo.endsWith("@s.whatsapp.net")) membros.set(d, membros.get(d) ?? false);
+      if (alvo.endsWith("@lid")) membros.set(d, true);
+    }
+    if (caminho === "/group/info")
+      return Response.json({
+        data: { Participants: [...membros].map(([d, adm]) => ({ PhoneNumber: `${d}@s.whatsapp.net`, LID: `9${d}@lid`, IsAdmin: adm })) },
+      });
     if (caminho === "/send/text") {
       if (token.startsWith("tok-") && falhasDoTeo > 0) {
         falhasDoTeo--;
@@ -115,6 +127,7 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
   afterAll(async () => db?.end());
   beforeEach(async () => {
     chamadas = [];
+    membros.clear();
     logados = new Map();
     falhasDeEnvio = 0;
     falhasDoTeo = 0;
@@ -204,6 +217,8 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
     expect((await db.query("SELECT frota_id FROM assistentes WHERE id = 'e1'")).rows[0].frota_id).toBe("fb");
     const daPessoa = chamadas.filter((c) => c.token === "pessoa-e1" && c.caminho === "/group/participant").map((c) => [c.corpo.action, c.corpo.Participants[0]]);
     expect(daPessoa).toEqual([
+      ["promote", "5511900000002@s.whatsapp.net"],
+      ["promote", "95511900000002@lid"],
       ["promote", "5511900000002@s.whatsapp.net"],
       ["remove", "5511900000001@s.whatsapp.net"],
     ]);

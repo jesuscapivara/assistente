@@ -169,10 +169,37 @@ export function criarFrota(o: OpcoesFrota) {
     await chamar(o.cofre.decifrar(n.token), "/group/join", { code: codigo }).catch((err) =>
       o.log.info({ err: String(err).slice(0, 160) }, "frota: entrar pelo convite (provavelmente já está)"),
     );
-    // A Evolution GO 0.7.x exige "Participants" com P maiúsculo (o KoreOS descobriu: minúsculo dá 400).
-    await chamar(tokenDaPessoa, "/group/participant", { groupJid: grupo, action: "promote", Participants: [jid] }).catch((err) =>
-      o.log.warn({ err: String(err).slice(0, 200) }, "frota: promover a admin falhou"),
-    );
+    // O grupo guarda o membro pelo LID: o promote só pelo número responde "success" e não muda
+    // nada (os três grupos de 29/11/2026). Lê o grupo, acha o Teo pelo PhoneNumber, promove pelo
+    // LID e pelo número e confere; sem conseguir ler o grupo, fica a tentativa pelo número.
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      const membro = await membroDoGrupo(tokenDaPessoa, grupo, n.numero ?? "");
+      if (membro?.admin) return;
+      const alvos = [...new Set([membro?.lid, jid].filter((x): x is string => Boolean(x)))];
+      for (const alvo of alvos) {
+        // A Evolution GO 0.7.x exige "Participants" com P maiúsculo (o KoreOS descobriu: minúsculo dá 400).
+        await chamar(tokenDaPessoa, "/group/participant", { groupJid: grupo, action: "promote", Participants: [alvo] }).catch((err) =>
+          o.log.warn({ err: String(err).slice(0, 200) }, "frota: promover a admin falhou"),
+        );
+      }
+      if (!membro) return;
+      await esperar(3000);
+    }
+    o.log.warn({ grupo: grupo.slice(-8) }, "frota: o Teo não ficou admin no grupo");
+  }
+
+  /** Como o número aparece no grupo: o LID e se já é admin. Null se não der para ler. */
+  async function membroDoGrupo(token: string, grupo: string, numero: string): Promise<{ lid: string | null; admin: boolean } | null> {
+    try {
+      const j = JSON.parse(String(await chamar(token, "/group/info", { groupJid: grupo }))) as Record<string, unknown>;
+      const d = (j.data ?? j) as { Participants?: Array<Record<string, unknown>> };
+      const p = (d.Participants ?? []).find((x) => [x.PhoneNumber, x.JID, x.LID].some((v) => String(v ?? "").startsWith(`${numero}@`)));
+      if (!p) return { lid: null, admin: false };
+      const lid = [p.LID, p.JID].map((v) => String(v ?? "")).find((v) => v.endsWith("@lid")) ?? null;
+      return { lid, admin: Boolean(p.IsAdmin || p.IsSuperAdmin) };
+    } catch {
+      return null;
+    }
   }
 
   const frota = {
