@@ -25,6 +25,8 @@ export function ocultarToken(url: string): string {
     .replace(/^\/t\/([^/?#]+)\/[^/?#]+/, "/t/$1/***")
     // O link de redefinir senha do login leva o token no caminho e, na volta, na consulta.
     .replace(/^\/api\/auth\/reset-password\/[^/?#]+/, "/api/auth/reset-password/***")
+    // Webhook de e-mail recebido do Resend: o token no caminho é a senha da entrada.
+    .replace(/^\/api\/teo\/resend\/entrada\/[^/?#]+/, "/api/teo/resend/entrada/***")
     .replace(/([?&]token=)[^&#]+/g, "$1***");
 }
 
