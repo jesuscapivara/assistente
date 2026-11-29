@@ -93,7 +93,7 @@ const peloTelegram = Boolean(telegram && cfg.TELEGRAM_CHAT_ID);
  * recebeu; se não (nenhum ligado, ou a central fora), o aviso segue pelo caminho de sempre.
  */
 async function pelaCentral(texto: string, png?: Buffer): Promise<boolean> {
-  if (!cfg.TEO_AVISOS_URL || peloTelegram) return false;
+  if (!cfg.TEO_AVISOS_URL || (peloTelegram && Date.now() > respondaNoGrupoAte)) return false;
   try {
     const r = await fetch(cfg.TEO_AVISOS_URL, {
       method: "POST",
@@ -106,6 +106,16 @@ async function pelaCentral(texto: string, png?: Buffer): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Pergunta feita no grupo do Teo é respondida no grupo, mesmo com o Telegram próprio ligado
+ * (Lucas, 29/11/2026: perguntou no grupo e a resposta foi para o Telegram). Vale 15 min depois
+ * do último comando de lá; um comando por outro canal devolve a conversa a ele.
+ */
+let respondaNoGrupoAte = 0;
+function canalDoComando(jid: string | null): void {
+  respondaNoGrupoAte = cfg.TEO_GRUPO_JID && jid === cfg.TEO_GRUPO_JID ? Date.now() + 15 * 60_000 : 0;
 }
 
 async function avisar(texto: string, refs = ""): Promise<void> {
@@ -306,8 +316,9 @@ const app = criarServidor({
     ingerir(payload, {
       db,
       jidsDoDono: jidsDoDono(cfg),
-      aoComando: (texto) => comando(texto),
+      aoComando: (texto, msg) => (canalDoComando(msg.chatJid), comando(texto)),
       aoComandoAudio: async (msg) => {
+        canalDoComando(msg.chatJid);
         if (!transcreverAudio) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
         const texto = await transcreverAudio(msg.bruto).catch(() => "");
         if (!texto) return avisar("Não entendi o áudio. Pode mandar de novo ou escrever?");
@@ -493,8 +504,9 @@ await app.listen({ port: cfg.PORT, host: "0.0.0.0" });
 // Comandos pelo bot do Telegram: os mesmos do chat consigo mesmo, por texto ou áudio.
 const pararTelegram = telegram
   ? telegram.ouvir({
-      aoTexto: (texto) => comando(texto),
+      aoTexto: (texto) => (canalDoComando(null), comando(texto)),
       aoAudio: async (audio) => {
+        canalDoComando(null);
         if (!cfg.OPENAI_API_KEY && !cfg.TRANSCRICAO_URL) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
         const texto = await transcrever(audio, opcoesTranscricao).catch(() => "");
         if (!texto) return avisar("Não entendi o áudio. Pode mandar de novo ou escrever?");
