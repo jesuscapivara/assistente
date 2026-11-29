@@ -14,8 +14,12 @@ export const FAQS: { q: string; a: string }[] = [
   },
   SEM_AGENTE,
   {
-    q: "A conexão com o WhatsApp é oficial?",
-    a: "Não. O Teo se liga ao seu WhatsApp como um aparelho conectado, do mesmo jeito que o WhatsApp Web, por uma integração que o WhatsApp não oferece nem aprova. Existe risco de o WhatsApp restringir o número. Para reduzir esse risco, o Teo lê muito e envia pouco: só envia com o seu sim (ou com a autonomia que você der a um contato), recusa mensagem igual para muita gente, limita os envios por hora e envia menos nos primeiros dias.",
+    q: "Como o Teo se liga ao meu WhatsApp?",
+    a: "Como um aparelho conectado, do mesmo jeito que o WhatsApp Web: você confirma no celular e pronto. Funciona com o WhatsApp comum e com o WhatsApp Business. O Teo foi feito para usar o WhatsApp como uma pessoa usa: lê muito, envia pouco, só com o seu sim e nunca em massa.",
+  },
+  {
+    q: "Alguém do Teo lê as minhas conversas?",
+    a: "Não. As suas conversas ficam guardadas para o seu Teo e o seu agente, num espaço separado para cada cliente, e ninguém da equipe lê o que você conversa.",
   },
   {
     q: "Funciona no celular?",
@@ -31,11 +35,11 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Quais contas ele conecta?",
-    a: "O WhatsApp pessoal (o histórico real, não um número novo), o Google (Gmail, Agenda com Meet e Drive) e a Microsoft (Outlook e OneDrive). E o seu agente de IA, pelo MCP.",
+    a: "O seu WhatsApp, comum ou Business (o histórico real, não um número novo), o Google (Gmail, Agenda com Meet e Drive) e a Microsoft (Outlook e OneDrive). E o seu agente de IA, pelo MCP.",
   },
   {
     q: "Como eu cancelo?",
-    a: `Sem fidelidade: você cancela quando quiser. Se cancelar nos ${DIAS_GARANTIA} primeiros dias, devolvemos o valor pago. O pagamento é por Pix, boleto ou cartão.`,
+    a: `Sem fidelidade: você cancela quando quiser. Se cancelar nos ${DIAS_GARANTIA} primeiros dias, devolvemos tudo o que você pagou, sem pergunta. O pagamento é por Pix, boleto ou cartão.`,
   },
   {
     q: "Por que preciso de convite?",

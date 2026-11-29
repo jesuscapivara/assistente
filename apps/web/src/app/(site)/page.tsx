@@ -348,9 +348,8 @@ export default async function Landing() {
               Nada sai <b>sem o seu sim.</b>
             </h2>
             <p className="lead">
-              A conexão com o WhatsApp não é oficial: funciona como um aparelho conectado, igual ao WhatsApp Web, e existe risco
-              de o WhatsApp restringir o número. Por isso o Teo lê muito e envia pouco, e as travas abaixo valem para todo mundo,
-              desde o primeiro dia. Feito pela equipe do KoreOS, com o mesmo login.
+              O Teo se liga como o WhatsApp Web e foi feito para usar o WhatsApp como uma pessoa usa: lê muito e envia pouco. As
+              travas abaixo valem para todo mundo, desde o primeiro dia. Feito pela equipe do KoreOS, com o mesmo login.
             </p>
             <div className="travas">
               <ol className="credos" role="list">
@@ -429,7 +428,7 @@ export default async function Landing() {
                 </h3>
                 <p className="lead">
                   Assine, conecte o WhatsApp e ligue o seu agente. Se nos {DIAS_GARANTIA} primeiros dias não fizer sentido,
-                  cancele e devolvemos tudo o que você pagou.
+                  cancele e devolvemos tudo o que você pagou, sem pergunta.
                 </p>
                 <ol className="passos" role="list">
                   <li>Peça o seu convite e crie a conta com o mesmo e-mail.</li>

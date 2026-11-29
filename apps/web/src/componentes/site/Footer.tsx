@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Logo } from "./Logo";
-import { EMAIL_CONVITE } from "./constantes";
+import { EMAIL_CONVITE, EMPRESA } from "./constantes";
 
 /** Rodapé da landing: o produto, a conta e as páginas legais. */
 export function Footer() {
@@ -34,7 +34,9 @@ export function Footer() {
         </nav>
       </div>
       <div className="base">
-        <span>KoreOS Teo · um produto KoreOS, o sistema de gestão de escritórios de arquitetura e engenharia · beta por convite</span>
+        <span>
+          KoreOS Teo · um produto KoreOS · {EMPRESA.razao} · CNPJ {EMPRESA.cnpj} · {EMPRESA.endereco}
+        </span>
         <span>O Teo lembra. Você decide.</span>
       </div>
     </footer>
