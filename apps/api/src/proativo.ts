@@ -1,3 +1,4 @@
+import { orcamentosSemResposta } from "./orcamentos.js";
 import type { Db } from "./db.js";
 import { eventoEmTexto } from "./ferramentas_google.js";
 import { agoraPorExtenso, dataCurta, linhas, relogio } from "./formato.js";
@@ -239,6 +240,7 @@ export async function revisaoSemanal(deps: DepsProativo, agora = new Date()): Pr
   );
   const esperando = await repo.esperandoResposta(deps.db, 24);
   const sumidos = await radar(deps.db);
+  const orcamentos = await orcamentosSemResposta(deps.db, 3, agora);
   const padroes = await padroesDaSemana(deps.db, agora);
   const { dia } = relogio(agora, deps.fuso);
   const [ano, mes, d] = dia.split("-").map(Number);
@@ -254,6 +256,7 @@ export async function revisaoSemanal(deps: DepsProativo, agora = new Date()): Pr
     `Respostas enviadas pelo assistente: ${enviados.rows[0].n}`,
     atrasados.length ? `Atrasados:\n${atrasados.map((k) => `#${k.id} ${k.descricao} (${k.contato_nome ?? "?"})`).join("\n")}` : "",
     esperando.length ? `Esperando resposta dele há mais de 1 dia:\n${esperando.map((e) => `${e.nome}: ${e.situacao || `"${e.ultima.slice(0, 80)}"`}`).join("\n")}` : "",
+    orcamentos.length ? `Orçamentos e propostas sem resposta:\n${orcamentos.map((o) => `${o.nome} (há ${o.dias} dias): "${o.trecho}"`).join("\n")}` : "",
     sumidos.length ? `Faz tempo que não fala com:\n${sumidos.map((x) => `${x.nome} (${x.relacao || "cadência"}, ${x.dias} dias)`).join("\n")}` : "",
     padroes.mais_conversas.length ? `Com quem mais falou:\n${padroes.mais_conversas.slice(0, 5).map((x) => `${x.nome} (${x.mensagens} mensagens)`).join("\n")}` : "",
     padroes.vigias_sem_resposta ? `Mensagens enviadas que ficaram sem resposta: ${padroes.vigias_sem_resposta}` : "",

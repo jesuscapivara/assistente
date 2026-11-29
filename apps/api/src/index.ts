@@ -1,3 +1,4 @@
+import { avisarOrcamentos } from "./orcamentos.js";
 import { primeiroRaioX } from "./raio_x.js";
 import { estudarEscolhidas, situacaoDoEstudo, type Escolha } from "./estudo.js";
 import { limitesDo } from "./franquia.js";
@@ -583,6 +584,8 @@ const diarias: TarefaDiaria[] = [
     },
   },
   { chave: "cobrancas", hora: "10:00", rodar: () => cobrancas(base, cfg.COBRAR_APOS_DIAS) },
+  // Orçamento ou proposta que o dono mandou e ficou sem resposta (orcamentos.ts, sem IA).
+  { chave: "orcamentos", hora: "10:30", rodar: () => avisarOrcamentos(base, cfg.ORCAMENTO_APOS_DIAS) },
   { chave: "fim_do_dia", hora: "18:00", rodar: () => fimDoDia(base) },
   { chave: "revisao_semanal", hora: "18:30", diaDaSemana: 0, rodar: () => revisaoSemanal(base) },
 ];

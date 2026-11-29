@@ -137,6 +137,8 @@ const Esquema = z.object({
     .default("07:30"),
   // Espera a conversa "assentar" antes de extrair: rajadas de mensagens viram uma chamada só.
   EXTRACAO_QUIETO_MIN: z.coerce.number().int().min(0).default(3),
+  // Dias sem resposta depois de um orçamento ou proposta do dono, para avisar (orcamentos.ts).
+  ORCAMENTO_APOS_DIAS: z.coerce.number().int().min(1).max(30).default(3),
   // Planos Solo e Duo do KoreOS Teo: conversa comum lida em lote, depois de 30 min de silêncio e
   // no máximo 90 min depois da primeira mensagem (Lucas, 29/11/2026: gastar o mínimo de IA).
   EXTRACAO_LOTE_QUIETO_MIN: z.coerce.number().int().min(0).default(30),

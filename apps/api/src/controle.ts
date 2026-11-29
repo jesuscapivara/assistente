@@ -525,7 +525,11 @@ async function agirNoItem(deps: DepsControle, c: Extract<Comando, { tipo: "item"
   const contato = await repo.lerContato(deps.db, item.jid);
   if (!contato || contato.excluido) return deps.avisar("Essa conversa não está mais no assistente.");
   if (c.acao === "cobra") return cobrarContato(deps, contato);
-  await proporResposta(deps, contato.jid, c.resto || `Responder ao que está pendente: ${contato.situacao || "a última mensagem"}.`);
+  // Orçamento sem resposta (orcamentos.ts): o pedido é um lembrete gentil, não uma resposta.
+  const pedido = item.titulo.endsWith("(orçamento)")
+    ? "Lembrar com gentileza do orçamento ou proposta que o dono mandou e ficou sem resposta: perguntar se ficou alguma dúvida ou se pode ajudar a decidir, sem soar insistente e sem mudar valor nem prazo."
+    : `Responder ao que está pendente: ${contato.situacao || "a última mensagem"}.`;
+  await proporResposta(deps, contato.jid, c.resto || pedido);
 }
 
 export function depsDaPauta(deps: DepsControle): DepsPauta {
