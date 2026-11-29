@@ -1,3 +1,4 @@
+import { limitesDo } from "./franquia.js";
 import { iniciarAgenda, type TarefaDiaria } from "./agenda.js";
 import { enviarAgendados, responderSozinho } from "./autonomia.js";
 import { desenharCartao, planoDoCartao } from "./cartao.js";
@@ -238,13 +239,11 @@ async function sincronizarNomes(): Promise<void> {
 
 const depsControle: DepsControle = {
   ...base,
-  // KoreOS Teo, planos Solo e Duo: franquia de perguntas livres e desvio para o agente da pessoa.
+  // KoreOS Teo: limite de uso das perguntas pelo plano; Solo e Duo desviam para o agente da pessoa.
   franquia:
     process.env.TEO_PRODUTO !== "1"
       ? null
-      : cfg.TEO_PLANO === "completo"
-        ? { porDia: cfg.TEO_PERGUNTAS_DIA_COMPLETO, desviar: false }
-        : { porDia: cfg.TEO_PERGUNTAS_DIA, desviar: true },
+      : { limites: limitesDo(cfg.TEO_PLANO, cfg.TEO_USO_MULTIPLICADOR), desviar: cfg.TEO_PLANO !== "completo" },
   enviarResumo,
   evolution,
   expediente: expediente(cfg),

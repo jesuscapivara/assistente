@@ -1,4 +1,4 @@
-import { contarPergunta, INSTRUCAO_DESVIO, mensagemDoAgente, pedidoDesviado } from "./franquia.js";
+import { avisoDeOitenta, INSTRUCAO_DESVIO, mensagemDeUsoEsgotado, mensagemDoAgente, pedidoDesviado, quandoVolta, situacaoDoUso, type Limites } from "./franquia.js";
 import { limiteDeEnvioPorHora, naFilaDeEnvio } from "./teto_envio.js";
 import { adicionarInteresse, descreverInteresse, lerInteresse, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
@@ -25,11 +25,12 @@ import { motivoDeDisparo } from "./anti_disparo.js";
 
 export interface DepsControle {
   /**
-   * KoreOS Teo: perguntas livres por dia no WhatsApp (franquia.ts). Solo e Duo (`desviar`): o que
-   * é complexo vai para o agente da pessoa por link. Completo: vai ao modelo forte. Sem isto
-   * (assistente pessoal), o agente leve atende tudo.
+   * KoreOS Teo: uso das perguntas livres no WhatsApp, em % do custo do dia e da semana
+   * (franquia.ts). Solo e Duo (`desviar`): o que é complexo ou passa do uso vai para o agente da
+   * pessoa por link. Completo: o Teo responde tudo, até o limite maior. Sem isto (assistente
+   * pessoal), sem limite.
    */
-  franquia?: { porDia: number; desviar: boolean } | null;
+  franquia?: { limites: Limites; desviar: boolean } | null;
   db: Db;
   ia: Ia;
   evolution: Evolution;
@@ -630,17 +631,18 @@ export function sistemaAgente(dono: string, perfil: string, extras: string[]): s
 
 /** Pedido em linguagem livre: vai para o Claude com as ferramentas de consulta. */
 async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
-  // Solo e Duo: passou da franquia do dia, nem chama o modelo; vai para o agente da pessoa.
+  // Acabou o uso (do dia ou da semana): nem chama o modelo. Solo e Duo vão ao agente da pessoa.
   if (deps.franquia) {
-    const { cabe } = await contarPergunta(deps.db, deps.fuso, deps.franquia.porDia);
-    if (!cabe)
-      return deps.avisar(
-        deps.franquia.desviar
-          ? mensagemDoAgente(texto, "franquia", deps.franquia.porDia)
-          : `Por hoje acabaram as ${deps.franquia.porDia} perguntas do seu plano (renova à meia-noite). Os avisos e lembretes continuam chegando normalmente.`,
-      );
+    const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites);
+    if (s.esgotado)
+      return deps.avisar(deps.franquia.desviar ? mensagemDoAgente(texto, "franquia", quandoVolta(s, deps.fuso)) : mensagemDeUsoEsgotado(s, deps.fuso));
   }
-  await deps.avisar(await responderPedido(deps, texto));
+  const resposta = await responderPedido(deps, texto);
+  // A resposta que cruzou os 80% ganha o aviso no fim, uma vez por janela.
+  const aviso = deps.franquia
+    ? await avisoDeOitenta(deps.db, await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites), deps.fuso).catch(() => "")
+    : "";
+  await deps.avisar(resposta + aviso);
   // Depois de responder: o dono não espera por isto.
   void atualizarCaderno(deps).catch(() => undefined);
 }
@@ -707,7 +709,7 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
   // Solo e Duo: o leve viu que o pedido é pesado e devolve o link que abre o agente da pessoa
   // já com a pergunta.
   const desviado = deps.franquia && resposta ? pedidoDesviado(resposta) : null;
-  if (desviado) return mensagemDoAgente(desviado, "complexo", deps.franquia!.porDia);
+  if (desviado) return mensagemDoAgente(desviado, "complexo");
   return resposta || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
 }
 

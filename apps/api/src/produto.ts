@@ -5,6 +5,7 @@
  * login (F1) e, desde a F2, um assistente por pessoa, cada um num processo próprio que
  * roda o `index.ts` com o ambiente dela (ver `assistentes.ts`).
  */
+import { limitesDo, situacaoDoUso } from "./franquia.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
@@ -914,6 +915,19 @@ app.put<{ Body: Record<string, unknown> }>("/api/teo/voz", async (req, reply) =>
   if (!a) return;
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   return noEsquema(a, (d) => gravarVoz(d, req.body ?? {}));
+});
+
+// O assistente do produto roda no fuso padrão (FUSO de config.ts): o dia do uso vira nele.
+const FUSO_DO_ASSISTENTE = "America/Sao_Paulo";
+
+// Uso das perguntas no grupo do Teo, em % do dia e da semana (franquia.ts), para o card de Ajustes.
+app.get("/api/teo/uso", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  reply.header("Cache-Control", "no-store");
+  const { plano } = await cobranca.situacao(a.user_id);
+  const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limitesDo(plano))).catch(() => null);
+  return s ? { plano, ...s } : { plano, pct_dia: 0, pct_semana: 0, renova_dia: null, renova_semana: null, esgotado: null };
 });
 
 app.get<{ Querystring: { busca?: string } }>("/api/teo/ajustes/contatos", async (req, reply) => {

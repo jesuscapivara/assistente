@@ -10,6 +10,7 @@ import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Conexoes } from "@/lib/tipos";
 import { Ajustes, type DadosAjustes } from "./Ajustes";
 import { EmailEncaminhado } from "./EmailEncaminhado";
+import { UsoDoTeo } from "./UsoDoTeo";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +52,10 @@ export default async function PaginaAjustes() {
             </PanelBody>
           </Panel>
           <EmailEncaminhado />
-          <Assinatura />
+          <UsoDoTeo />
+          <div className="lg:col-span-2">
+            <Assinatura />
+          </div>
           <Panel>
             <PanelHeader>
               <div>

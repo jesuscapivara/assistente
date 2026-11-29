@@ -4,7 +4,7 @@ import { DIAS_GARANTIA, PRECO_MENSAL } from "./constantes";
 // Pergunta que mais trava a compra: quem ainda não usa um agente (copy-squad, 28/11/2026).
 const SEM_AGENTE = {
   q: "Não uso Claude nem ChatGPT. Serve pra mim?",
-  a: "Serve, no plano Completo. Nele o Teo tem cérebro próprio: você conversa com ele direto no grupo do Teo no WhatsApp, por texto ou áudio, com até 30 perguntas por dia. Nos planos Solo e Duo, quem conversa com você é o agente que você já usa (Claude, ChatGPT ou outro com MCP).",
+  a: "Serve, no plano Completo. Nele o Teo tem cérebro próprio: você conversa com ele direto no grupo do Teo no WhatsApp, por texto ou áudio, com um uso generoso por dia (você acompanha em porcentagem, como no Claude). Nos planos Solo e Duo, quem conversa com você é o agente que você já usa (Claude, ChatGPT ou outro com MCP).",
 };
 
 export const FAQS: { q: string; a: string }[] = [

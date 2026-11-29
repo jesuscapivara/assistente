@@ -24,7 +24,7 @@ export const TEXTO_DO_PLANO: Record<IdPlano, { frase: string; paraQuem: string; 
   solo: {
     frase: "O Teo no agente de IA que você já usa.",
     paraQuem: "Para quem já usa Claude ou ChatGPT",
-    itens: ["1 WhatsApp", "Conversa no seu Claude ou ChatGPT", "Avisos no grupo do Teo, com notificação", "15 perguntas rápidas por dia no grupo"],
+    itens: ["1 WhatsApp", "Conversa no seu Claude ou ChatGPT", "Avisos no grupo do Teo, com notificação", "Perguntas rápidas no grupo, com uso diário"],
   },
   duo: {
     frase: "Empresa e pessoal, cada um no seu lugar.",
@@ -34,7 +34,7 @@ export const TEXTO_DO_PLANO: Record<IdPlano, { frase: string; paraQuem: string; 
   completo: {
     frase: "O Teo responde tudo direto no WhatsApp.",
     paraQuem: "Para quem não usa IA nenhuma",
-    itens: ["Sem precisar de Claude nem ChatGPT", "Converse no grupo do Teo, por texto ou áudio", "30 perguntas por dia com o cérebro do Teo", "Avisos, agenda e arquivos, como no Solo"],
+    itens: ["Sem precisar de Claude nem ChatGPT", "Converse no grupo do Teo, por texto ou áudio", "Uso generoso do cérebro do Teo, medido como no Claude", "Avisos, agenda e arquivos, como no Solo"],
   },
 };
 

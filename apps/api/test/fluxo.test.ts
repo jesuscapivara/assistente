@@ -347,42 +347,64 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect(conteudo).toMatch(/PEDIDO AGORA:\nSim$/);
   });
 
-  it("Solo e Duo: franquia de perguntas por dia; depois, link para o agente sem chamar o modelo", async () => {
-    const solo = { ...deps, franquia: { porDia: 2, desviar: true } };
-    await tratarComando(solo, "quem me escreveu hoje?");
-    await tratarComando(solo, "e a Fernanda?");
-    expect(avisos).toEqual(["resposta do agente", "resposta do agente"]);
-    expect(ia.sistemasDoAgente[0]).toMatch(/AGENTE:/);
-    await tratarComando(solo, "o que falta da obra?");
-    expect(ia.agentes).toHaveLength(2);
-    expect(avisos[2]).toMatch(/acabaram as 2 perguntas/);
-    expect(avisos[2]).toContain(`https://claude.ai/new?q=${encodeURIComponent("Use o Teo: o que falta da obra?")}`);
-    expect(avisos[2]).toContain("https://chatgpt.com/?q=");
+  // Gasto simulado na tabela consumo: 100 mil tokens de entrada no Haiku = US$ 0,01.
+  const gastar = (usd: number, quando = "now()") =>
+    db.query(`INSERT INTO consumo (funcao, modelo, entrada, saida, cache_leitura, cache_escrita, criado_em) VALUES ('agente', 'claude-haiku-5-5', $1, 0, 0, 0, ${quando})`, [
+      Math.round(usd * 1e7),
+    ]);
+  const SOLO = { limites: { diaUsd: 0.05, semanaUsd: 0.2 }, desviar: true };
+  const COMPLETO = { limites: { diaUsd: 0.3, semanaUsd: 1.2 }, desviar: false };
+
+  it("uso em %: aos 80% a resposta ganha o aviso, uma vez; a leitura de fundo não conta", async () => {
+    await db.query("TRUNCATE consumo");
+    await db.query("INSERT INTO consumo (funcao, modelo, entrada, saida, cache_leitura, cache_escrita) VALUES ('extracao', 'claude-haiku-5-5', 9000000, 0, 0, 0)");
+    await gastar(0.042);
+    await tratarComando({ ...deps, franquia: SOLO }, "quem me escreveu hoje?");
+    expect(avisos[0]).toMatch(/^resposta do agente\n\n⚠️ Você já usou 84% do uso de hoje/);
+    await tratarComando({ ...deps, franquia: SOLO }, "e a Fernanda?");
+    expect(avisos[1]).toBe("resposta do agente");
   });
 
-  it("Solo e Duo: pedido complexo vira link que abre no agente da pessoa; no Completo, não", async () => {
+  it("Solo e Duo: acabou o uso, nem chama o modelo e manda o link do agente da pessoa", async () => {
+    await db.query("TRUNCATE consumo");
+    await gastar(0.05);
+    await tratarComando({ ...deps, franquia: SOLO }, "o que falta da obra?");
+    expect(ia.agentes).toHaveLength(0);
+    expect(avisos[0]).toMatch(/^Acabou o seu uso de perguntas por aqui \(volta à meia-noite\)/);
+    expect(avisos[0]).toContain(`https://claude.ai/new?q=${encodeURIComponent("Use o Teo: o que falta da obra?")}`);
+    expect(avisos[0]).toContain("https://chatgpt.com/?q=");
+  });
+
+  it("Completo: acabou o uso da semana, diz quando volta, sem link", async () => {
+    await db.query("TRUNCATE consumo");
+    await gastar(1.2, "now() - interval '3 days'");
+    await tratarComando({ ...deps, franquia: COMPLETO }, "e a agenda?");
+    expect(ia.agentes).toHaveLength(0);
+    expect(avisos[0]).toMatch(/^Acabou o seu uso da semana para perguntas por aqui\. Volta n[ao] \S+, \d{2}\/\d{2}, às \d{2}:\d{2}\./);
+    expect(avisos[0]).not.toContain("claude.ai");
+  });
+
+  it("Solo e Duo: pedido complexo vira link que abre no agente da pessoa; sem franquia, não", async () => {
+    await db.query("TRUNCATE consumo");
     ia.respostaDoAgente = "AGENTE: escrever a proposta da obra do Largo";
-    await tratarComando({ ...deps, franquia: { porDia: 15, desviar: true } }, "escreve uma proposta completa para a obra do Largo");
+    await tratarComando({ ...deps, franquia: SOLO }, "escreve uma proposta completa para a obra do Largo");
+    expect(ia.sistemasDoAgente[0]).toMatch(/AGENTE:/);
     expect(avisos[0]).toMatch(/^Essa é melhor no seu agente/);
     expect(avisos[0]).toContain(encodeURIComponent("Use o Teo: escrever a proposta da obra do Largo"));
     await tratarComando(deps, "outra coisa");
     expect(ia.sistemasDoAgente[1]).not.toMatch(/AGENTE:/);
   });
 
-  it("Completo: tudo no leve, sem desvio; o forte só quando a pessoa pede; franquia sem link", async () => {
-    const completo = { ...deps, franquia: { porDia: 3, desviar: false } };
+  it("Completo: tudo no leve, sem desvio; o forte só quando a pessoa pede", async () => {
+    await db.query("TRUNCATE consumo");
     ia.respostaDoForte = "Proposta pronta, com calma: …";
-    await tratarComando(completo, "escreve uma proposta completa para a obra do Largo");
+    await tratarComando({ ...deps, franquia: COMPLETO }, "escreve uma proposta completa para a obra do Largo");
     expect(ia.pesos).toEqual(["leve"]);
     expect(ia.sistemasDoAgente[0]).not.toMatch(/AGENTE:/);
     expect(avisos[0]).toBe("resposta do agente");
-    await tratarComando(completo, "pensa com calma e revisa essa proposta");
+    await tratarComando({ ...deps, franquia: COMPLETO }, "pensa com calma e revisa essa proposta");
     expect(ia.pesos).toEqual(["leve", "normal"]);
     expect(avisos[1]).toBe("Proposta pronta, com calma: …");
-    await tratarComando(completo, "e a agenda?");
-    await tratarComando(completo, "mais uma");
-    expect(avisos.at(-1)).toMatch(/acabaram as 3 perguntas do seu plano/);
-    expect(avisos.at(-1)).not.toContain("claude.ai");
   });
 
   it("rascunho: sai só com ok, uma vez, e volta para aguardando se o envio falhar", async () => {
