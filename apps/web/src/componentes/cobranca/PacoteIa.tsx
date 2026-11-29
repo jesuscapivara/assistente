@@ -44,9 +44,9 @@ export function PacoteIa({
     onMudou(
       !ativo
         ? isento
-          ? "Pacote ligado: o Teo já responde as suas perguntas no grupo."
+          ? "Pacote ligado: o Teo já responde no grupo."
           : "Pacote ligado: o Teo já responde no grupo. O valor novo vale a partir da próxima cobrança."
-        : "Pacote desligado: as perguntas voltam a abrir o seu agente de IA.",
+        : "Pacote desligado: os seus pedidos no grupo voltam a abrir o seu agente de IA.",
     );
   };
 

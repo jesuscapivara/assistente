@@ -100,7 +100,7 @@ export function UsoDoTeo() {
           <div className="min-w-0 flex-1">
             <PanelTitle>Uso do Teo</PanelTitle>
             <PanelSubtitle>
-              Quanto já foi das perguntas que você faz ao Teo no grupo. Os avisos e a leitura das suas conversas não gastam.
+              Quanto já foi do seu uso do Teo no grupo. Os avisos e a leitura das suas conversas não gastam.
             </PanelSubtitle>
           </div>
         </div>
@@ -108,8 +108,8 @@ export function UsoDoTeo() {
         <Barra rotulo="Últimos 7 dias" pct={uso.pct_semana} nota={quando(uso.renova_semana, false)} />
         <p className="m-0 rounded-xl bg-[var(--color-surface-hover)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
           {uso.plano === "completo"
-            ? "Perguntas rápidas gastam pouco; pedir que o Teo “pense com calma” usa o modelo mais forte e gasta bem mais."
-            : "Pacote Teo responde no WhatsApp. Passou do uso, a pergunta abre o seu Claude ou ChatGPT, como antes."}
+            ? "Pedidos rápidos gastam pouco do uso; pedir que o Teo “pense com calma” usa o modelo mais forte e gasta bem mais."
+            : "Pacote Teo responde no WhatsApp. Acabou o uso, o pedido abre o seu Claude ou ChatGPT, como antes."}
         </p>
       </PanelBody>
     </Panel>

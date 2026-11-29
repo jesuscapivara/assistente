@@ -360,7 +360,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     await db.query("INSERT INTO consumo (funcao, modelo, entrada, saida, cache_leitura, cache_escrita) VALUES ('extracao', 'claude-haiku-5-5', 9000000, 0, 0, 0)");
     await gastar(0.252);
     await tratarComando({ ...deps, franquia: COMPLETO }, "quem me escreveu hoje?");
-    expect(avisos[0]).toMatch(/^resposta do agente\n\n⚠️ Você já usou 84% do uso de hoje/);
+    expect(avisos[0]).toMatch(/^resposta do agente\n\n⚠️ Você já usou 84% do seu uso de hoje/);
     await tratarComando({ ...deps, franquia: COMPLETO }, "e a Fernanda?");
     expect(avisos[1]).toBe("resposta do agente");
   });
@@ -390,7 +390,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     await gastar(0.1);
     await tratarComando({ ...deps, franquia: PACOTE }, "e a Fernanda?");
     expect(ia.pesos).toHaveLength(1);
-    expect(avisos[1]).toMatch(/^Acabou o seu uso de perguntas por aqui \(volta à meia-noite\)/);
+    expect(avisos[1]).toMatch(/^🔋 Acabou o seu uso por aqui \(volta à meia-noite\)/);
     expect(avisos[1]).toContain("claude.ai/new?q=");
   });
 
@@ -399,7 +399,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     await gastar(1.2, "now() - interval '3 days'");
     await tratarComando({ ...deps, franquia: COMPLETO }, "e a agenda?");
     expect(ia.agentes).toHaveLength(0);
-    expect(avisos[0]).toMatch(/^Acabou o seu uso da semana para perguntas por aqui\. Volta n[ao] \S+, \d{2}\/\d{2}, às \d{2}:\d{2}\./);
+    expect(avisos[0]).toMatch(/^🔋 Acabou o seu uso da semana\. Volta n[ao] \S+, \d{2}\/\d{2}, às \d{2}:\d{2}\./);
     expect(avisos[0]).not.toContain("claude.ai");
   });
 

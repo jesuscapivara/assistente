@@ -106,7 +106,7 @@ export function quandoVolta(s: SituacaoDoUso, fuso: string): string {
 /** Acabou o uso do Completo: avisa quando volta. Os avisos e lembretes seguem. */
 export function mensagemDeUsoEsgotado(s: SituacaoDoUso, fuso: string): string {
   const qual = s.esgotado === "semana" ? "da semana" : "de hoje";
-  return `Acabou o seu uso ${qual} para perguntas por aqui. Volta ${quandoVolta(s, fuso)}. Os avisos e lembretes continuam chegando normalmente.`;
+  return `🔋 Acabou o seu uso ${qual}. Volta ${quandoVolta(s, fuso)}. Os avisos e lembretes continuam chegando normalmente.`;
 }
 
 /**
@@ -121,7 +121,7 @@ export async function avisoDeOitenta(db: Db, s: SituacaoDoUso, fuso: string): Pr
   if (await lerEstado(db, chave)) return "";
   await gravarEstado(db, chave, "1");
   const pct = qual === "semana" ? s.pct_semana : s.pct_dia;
-  return `\n\n⚠️ Você já usou ${Math.min(pct, 99)}% do uso ${qual === "semana" ? "da semana" : "de hoje"} para perguntas por aqui. Volta ${quandoVolta({ ...s, esgotado: qual }, fuso)}.`;
+  return `\n\n⚠️ Você já usou ${Math.min(pct, 99)}% do seu uso ${qual === "semana" ? "da semana" : "de hoje"}. Volta ${quandoVolta({ ...s, esgotado: qual }, fuso)}.`;
 }
 
 /** Como o agente leve sinaliza que o pedido é do agente da pessoa (ver `INSTRUCAO_DESVIO`). */
@@ -144,7 +144,7 @@ export function mensagemDoAgente(pergunta: string, motivo: "plano" | "complexo" 
       ? "Quem responde isso é o seu agente de IA, com o Teo à mão. Toque para abrir já com a pergunta:"
       : motivo === "complexo"
         ? "Essa é melhor no seu agente de IA: ele tem o raciocínio mais forte e o Teo à mão. Toque para abrir já com a pergunta:"
-        : `Acabou o seu uso de perguntas por aqui (volta ${quando}). Continue no seu agente, já com a pergunta:`;
+        : `🔋 Acabou o seu uso por aqui (volta ${quando}). Continue no seu agente, já com o pedido:`;
   return `${abertura}\n\n• Claude: ${l.claude}\n• ChatGPT: ${l.chatgpt}`;
 }
 
