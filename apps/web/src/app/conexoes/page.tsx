@@ -14,11 +14,12 @@ import { ConexaoKoreos } from "./ConexaoKoreos";
 import { ConexaoProvedor } from "./ConexaoProvedor";
 import { ConexaoWhatsApp } from "./ConexaoWhatsApp";
 import { ReceitasAgente } from "./ReceitasAgente";
+import { MARCA } from "@/lib/marca";
 
 export const dynamic = "force-dynamic";
 
 const RESULTADO: Record<string, string> = {
-  ok: "Conexão feita. O Teo já pode usar.",
+  ok: `Conexão feita. O ${MARCA.nome} já pode usar.`,
   cancelado: "Você cancelou a autorização. Nada mudou.",
   erro: "Não deu certo agora. Tente de novo.",
 };
@@ -76,7 +77,7 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
       <div className="mx-auto max-w-6xl">
         <PageHeader
           titulo="Conectar"
-          descricao="Aqui você liga o Teo às suas coisas: o WhatsApp, o seu agente de IA, os avisos no celular, a agenda e o e-mail. Cada uma você liga e desliga quando quiser."
+          descricao={`Aqui você liga o ${MARCA.nome} às suas coisas: o WhatsApp, o seu agente de IA, os avisos no celular, a agenda e o e-mail. Cada uma você liga e desliga quando quiser.`}
         />
 
         <nav aria-label="O que está ligado" className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -105,24 +106,24 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
         </p>
 
         <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3 lg:grid-cols-2 [&>*]:min-w-0">
-          <Secao id="whatsapp" visual={<LogoMarca marca="whatsapp" tamanho="sm" />} titulo="WhatsApp" para="É de onde o Teo lê as suas conversas. Sem ele, o resto não funciona.">
+          <Secao id="whatsapp" visual={<LogoMarca marca="whatsapp" tamanho="sm" />} titulo="WhatsApp" para={`É de onde o ${MARCA.nome} lê as suas conversas. Sem ele, o resto não funciona.`}>
             <ConexaoWhatsApp inicial={conexoes.whatsapp} />
           </Secao>
 
-          <Secao id="agente" visual={<LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" />} titulo="Seu agente de IA" para="É onde você conversa com o Teo: pergunta o que precisa de você, pede resumos e rascunhos.">
+          <Secao id="agente" visual={<LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" />} titulo="Seu agente de IA" para={`É onde você conversa com o ${MARCA.nome}: pergunta o que precisa de você, pede resumos e rascunhos.`}>
             <ConexaoAgentes inicial={agentes ?? { endereco: "", conexoes: [] }} habilitado={pronto} />
             <ReceitasAgente />
           </Secao>
 
-          <Secao id="avisos" visual={<LadrilhoIcone icone={Bell} tom="alerta" tamanho="sm" />} titulo="Avisos no celular" para="Por onde o Teo te chama na hora certa. O WhatsApp não notifica mensagem sua para você mesmo.">
+          <Secao id="avisos" visual={<LadrilhoIcone icone={Bell} tom="alerta" tamanho="sm" />} titulo="Avisos no celular" para={`Por onde o ${MARCA.nome} te chama na hora certa. O WhatsApp não notifica mensagem sua para você mesmo.`}>
             <ConexaoAvisos habilitado={pronto} />
           </Secao>
 
-          <Secao id="apps" visual={<LadrilhoIcone icone={CalendarDays} tom="info" tamanho="sm" />} titulo="Agenda, contatos e arquivos" para="Para o Teo saber das suas reuniões, achar horários livres e guardar arquivos.">
+          <Secao id="apps" visual={<LadrilhoIcone icone={CalendarDays} tom="info" tamanho="sm" />} titulo="Agenda, contatos e arquivos" para={`Para o ${MARCA.nome} saber das suas reuniões, achar horários livres e guardar arquivos.`}>
             <ConexaoProvedor
               provedor="google"
               nome="Google"
-              descricao="Agenda com Meet, Contatos (só leitura) e uma pasta do Teo no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente."
+              descricao={`Agenda com Meet, Contatos (só leitura) e uma pasta do ${MARCA.nome} no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente.`}
               situacao={conexoes.google}
               habilitado={pronto}
               aviso={RESULTADO[q.google ?? ""]}
@@ -135,14 +136,14 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
               habilitado={pronto}
               aviso={RESULTADO[q.microsoft ?? ""]}
             />
-            <ConexaoKoreos ligado={conexoes.koreos.ligado} habilitado={pronto} />
+            {conexoes.koreos.disponivel !== false ? <ConexaoKoreos ligado={conexoes.koreos.ligado} habilitado={pronto} /> : null}
           </Secao>
 
           <Secao
             id="email"
             visual={<LadrilhoIcone icone={Mail} tom="ok" tamanho="sm" />}
             titulo="E-mail"
-            para="O Outlook ligado acima o Teo lê sozinho. Gmail, e-mail da empresa e de outros provedores chegam por encaminhamento."
+            para={`O Outlook ligado acima o ${MARCA.nome} lê sozinho. Gmail, e-mail da empresa e de outros provedores chegam por encaminhamento.`}
           >
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
               <span className="flex min-w-0 items-center gap-3">

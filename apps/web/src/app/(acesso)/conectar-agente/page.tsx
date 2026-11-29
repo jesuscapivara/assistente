@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState } from "react";
 import { Button } from "ui";
 import { Aviso, TelaDeAcesso } from "@/componentes/TelaDeAcesso";
 import { PERMISSOES, type Permissao } from "@/lib/permissoes";
+import { MARCA } from "@/lib/marca";
 
 // Tela de consentimento do OAuth do MCP: o claude.ai (ou o Claude Code) manda a pessoa
 // para cá, ela confere quem pede e autoriza. Sem sessão, entra e volta para esta mesma URL.
@@ -54,12 +55,12 @@ function Consentimento() {
 
   if (!d) return <p className="text-sm text-[var(--color-text-secondary)]">Conferindo o pedido…</p>;
   if (!d.valido) return <Aviso tipo="erro">{d.motivo}</Aviso>;
-  if (!d.temAssistente) return <Aviso tipo="erro">Conecte o seu WhatsApp no Teo antes de ligar um agente.</Aviso>;
+  if (!d.temAssistente) return <Aviso tipo="erro">Conecte o seu WhatsApp no {MARCA.nome} antes de ligar um agente.</Aviso>;
 
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-[var(--color-text-primary)]">
-        <strong>{d.nome}</strong> quer acessar o seu Teo. Escolha o que ele pode fazer. Em qualquer caso, nada é enviado sem o seu
+        <strong>{d.nome}</strong> quer acessar o seu {MARCA.nome}. Escolha o que ele pode fazer. Em qualquer caso, nada é enviado sem o seu
         sim.
       </p>
       <fieldset className="flex flex-col gap-2">
@@ -91,7 +92,7 @@ function Consentimento() {
 
 export default function ConectarAgente() {
   return (
-    <TelaDeAcesso titulo="Ligar um agente ao Teo" subtitulo="Claude, Claude Code ou outro agente compatível com MCP.">
+    <TelaDeAcesso titulo={`Ligar um agente ao ${MARCA.nome}`} subtitulo="Claude, Claude Code ou outro agente compatível com MCP.">
       <Suspense>
         <Consentimento />
       </Suspense>

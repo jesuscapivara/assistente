@@ -1,5 +1,6 @@
 import type { ElementType } from "react";
 import { IconeAtividade, IconeConectar, IconeConfiguracoes, IconeInicio, IconePessoas } from "@/componentes/marca/IconesKore";
+import { MARCA } from "@/lib/marca";
 
 /**
  * O menu do Teo: uma fonte só para o trilho do computador, a barra do celular e o
@@ -39,14 +40,14 @@ const TITULOS: Record<string, string> = {
   "/ajustes": "Ajustes",
   "/conexoes": "Conectar",
   "/email": "E-mail",
-  "/voz": "Como o Teo fala",
+  "/voz": `Como o ${MARCA.nome} fala`,
 };
 
 export function tituloDaPagina(pathname: string): string {
   const chave = Object.keys(TITULOS)
     .sort((a, b) => b.length - a.length)
     .find((k) => casa(pathname, k));
-  return chave ? TITULOS[chave] : "KoreOS Teo";
+  return chave ? TITULOS[chave] : MARCA.nomeCompleto;
 }
 
 /** Iniciais para o avatar (o Teo não guarda foto). */

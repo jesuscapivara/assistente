@@ -5,6 +5,7 @@ import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Inp
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { LogoMarca } from "@/componentes/marca/Logos";
 import type { SituacaoWhatsApp } from "@/lib/tipos";
+import { MARCA } from "@/lib/marca";
 
 /** 12345678 → 1234-5678, como o WhatsApp mostra. */
 function formatarCodigo(c: string) {
@@ -86,7 +87,7 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
             <div className="min-w-0">
             <CardTitle>WhatsApp conectado</CardTitle>
             <CardSubtitle>
-              Número terminado em {s.numero?.slice(-4)}. O Teo lê as suas conversas e guarda a memória de cada pessoa.
+              Número terminado em {s.numero?.slice(-4)}. O {MARCA.nome} lê as suas conversas e guarda a memória de cada pessoa.
             </CardSubtitle>
             </div>
           </div>
@@ -96,7 +97,7 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
           {confirmarSaida ? (
             <div className="flex flex-col gap-3">
               <p className="text-sm text-[var(--color-text-primary)]">
-                O Teo para de ler e responder. A memória fica guardada: conectando o mesmo número de novo, ele continua de onde parou.
+                O {MARCA.nome} para de ler e responder. A memória fica guardada: conectando o mesmo número de novo, ele continua de onde parou.
               </p>
               <div className="flex gap-2">
                 <Button variant="danger" size="sm" loading={enviando} onClick={desconectar}>
@@ -164,7 +165,7 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
           <div className="min-w-0">
           <CardTitle>{s.estado === "parado" ? "WhatsApp desconectado" : "Conectar o seu WhatsApp"}</CardTitle>
           <CardSubtitle>
-            O Teo entra como mais um aparelho conectado, como o WhatsApp Web. A conexão não é oficial do WhatsApp: o Teo lê, envia pouco
+            O {MARCA.nome} entra como mais um aparelho conectado, como o WhatsApp Web. A conexão não é oficial do WhatsApp: o {MARCA.nome} lê, envia pouco
             e só com o seu sim, e nunca faz disparo em massa, para não pôr o seu número em risco.
           </CardSubtitle>
           </div>
@@ -196,7 +197,7 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
               placeholder="(51) 99999-0000"
               value={numero}
               onChange={(e) => setNumero(e.target.value)}
-              helperText="É por ele que o Teo reconhece as mensagens que você manda para você mesmo."
+              helperText={`É por ele que o ${MARCA.nome} reconhece as mensagens que você manda para você mesmo.`}
               fullWidth
             />
             {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}

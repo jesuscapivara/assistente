@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Fólio">
+  <rect width="64" height="64" rx="14" fill="#1F2A44"/>
+  <path d="M19 13h18l9 9v29H19z" fill="#F4F1EA"/>
+  <path d="M37 13v9h9z" fill="#C9A961"/>
+  <rect x="24" y="28" width="17" height="2.2" rx="1.1" fill="#1F2A44"/>
+  <rect x="24" y="33.5" width="17" height="2.2" rx="1.1" fill="#1F2A44"/>
+  <rect x="24" y="39" width="11" height="2.2" rx="1.1" fill="#1F2A44"/>
+  <rect x="24" y="44.5" width="6" height="2.2" rx="1.1" fill="#C9A961"/>
+</svg>

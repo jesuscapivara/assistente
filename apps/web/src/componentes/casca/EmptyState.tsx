@@ -1,6 +1,7 @@
 import type { ElementType, ReactNode } from "react";
 import { cn } from "ui";
 import { LimaoTraco } from "@/componentes/marca/LimaoTraco";
+import { MARCA } from "@/lib/marca";
 
 /*
  * Copiado de ro7/vm/frontend/src/components/ui/EmptyState.tsx, só com as classes do
@@ -23,7 +24,8 @@ export interface EmptyStateProps {
 export function EmptyState({ icon: Icon, title, hint, action, className, limao = false }: EmptyStateProps) {
   return (
     <div className={cn("px-6 py-10 text-center", className)}>
-      {limao ? (
+      {/* O limão é a marca do KoreOS: outra marca (MARCA_KOREOS=0) fica com o ícone. */}
+      {limao && MARCA.koreos ? (
         <span aria-hidden className="mx-auto mb-3 block w-fit text-[var(--marca-limao)]">
           <LimaoTraco forma="meia" tamanho={84} animacao="uma-vez" duracao={1.8} />
         </span>

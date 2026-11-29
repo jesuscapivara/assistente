@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
+import { MARCA } from "@/lib/marca";
 
 export interface DadosAjustes {
   vigias: { id: number; nome: string | null; email_assunto: string; motivo: string; origem: string; criado_em: string; expira_em: string; email_conversa: string | null }[];
@@ -43,7 +44,7 @@ function Vigias({ d, recarregar }: { d: DadosAjustes; recarregar: () => Promise<
       <CardHeader>
         <div>
           <CardTitle>Esperando resposta</CardTitle>
-          <CardSubtitle>Conversas e e-mails que o Teo vigia: você recebe o aviso quando responderem. Todo envio fica vigiado 48 h.</CardSubtitle>
+          <CardSubtitle>Conversas e e-mails que o {MARCA.nome} vigia: você recebe o aviso quando responderem. Todo envio fica vigiado 48 h.</CardSubtitle>
         </div>
         <Badge>{d.vigias.length}</Badge>
       </CardHeader>
@@ -154,7 +155,7 @@ function PastasDeArquivo({ d }: { d: DadosAjustes }) {
         <div>
           <CardTitle>Arquivos</CardTitle>
           <CardSubtitle>
-            Onde o agente salva os arquivos das conversas. Use {"{contato}"}, {"{tipo}"}, {"{ano}"} e {"{mes}"} na pasta. Nada fica guardado no Teo.
+            Onde o agente salva os arquivos das conversas. Use {"{contato}"}, {"{tipo}"}, {"{ano}"} e {"{mes}"} na pasta. Nada fica guardado no {MARCA.nome}.
           </CardSubtitle>
         </div>
       </CardHeader>
@@ -172,11 +173,11 @@ function PastasDeArquivo({ d }: { d: DadosAjustes }) {
               <option value="onedrive">OneDrive</option>
             </select>
           </label>
-          <Input label="Pasta no Google Drive" placeholder="Teo/{contato}" value={p.drive ?? ""} onChange={(e) => setP({ ...p, drive: e.target.value })} fullWidth />
-          <Input label="Pasta no OneDrive" placeholder="Teo/{contato}" value={p.onedrive ?? ""} onChange={(e) => setP({ ...p, onedrive: e.target.value })} fullWidth />
+          <Input label="Pasta no Google Drive" placeholder={`${MARCA.nome}/{contato}`} value={p.drive ?? ""} onChange={(e) => setP({ ...p, drive: e.target.value })} fullWidth />
+          <Input label="Pasta no OneDrive" placeholder={`${MARCA.nome}/{contato}`} value={p.onedrive ?? ""} onChange={(e) => setP({ ...p, onedrive: e.target.value })} fullWidth />
           <Input
             label="Pasta no computador (para o agente que roda nele)"
-            placeholder="C:\Users\voce\Documentos\Teo"
+            placeholder={`C:\\Users\\voce\\Documentos\\${MARCA.nome}`}
             value={p.local ?? ""}
             onChange={(e) => setP({ ...p, local: e.target.value })}
             fullWidth
@@ -214,7 +215,7 @@ function Webhook({ atual, recarregar }: { atual: string | null; recarregar: () =
         <div>
           <CardTitle>Webhook</CardTitle>
           <CardSubtitle>
-            Para automação (n8n, Make, um robô seu): o Teo manda cada aviso para este endereço, assinado no cabeçalho X-Teo-Assinatura. Só https
+            Para automação (n8n, Make, um robô seu): o {MARCA.nome} manda cada aviso para este endereço, assinado no cabeçalho X-Teo-Assinatura. Só https
             público. O texto das mensagens vai junto.
           </CardSubtitle>
         </div>

@@ -7,6 +7,7 @@ import { lerArquivoGuardado } from "./midia.js";
 import { voltaSegura } from "./painel.js";
 import * as dados from "./app_dados.js";
 import type { Db } from "./db.js";
+import { MARCA } from "./marca.js";
 
 function tokenConfere(recebido: string, esperado: string): boolean {
   const a = Buffer.from(recebido);
@@ -338,17 +339,17 @@ export function criarServidor(opts: {
 }
 
 function paginaSimples(texto: string): string {
-  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KoreOS Teo</title><body style="font-family:system-ui;max-width:28rem;margin:3rem auto;padding:0 1rem"><p>${texto}</p></body></html>`;
+  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${MARCA.nomeCompleto}</title><body style="font-family:system-ui;max-width:28rem;margin:3rem auto;padding:0 1rem"><p>${texto}</p></body></html>`;
 }
 
 /**
  * Página do link de envio: a pessoa escolhe o arquivo no celular e ele sobe para a mesma
  * URL. Fica no Teo no máximo 30 min, esperando o sim do envio; depois some.
  */
-const PAGINA_ENVIO = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Enviar arquivo · KoreOS Teo</title>
+const PAGINA_ENVIO = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Enviar arquivo · ${MARCA.nomeCompleto}</title>
 <body style="font-family:system-ui;max-width:28rem;margin:3rem auto;padding:0 1rem">
-<h1 style="font-size:1.3rem">Enviar arquivo para o Teo</h1>
-<p>Escolha o arquivo (até 64 MB). Ele fica no Teo por no máximo 30 minutos, só até a mensagem sair, e depois é apagado.</p>
+<h1 style="font-size:1.3rem">Enviar arquivo para o ${MARCA.nome}</h1>
+<p>Escolha o arquivo (até 64 MB). Ele fica no ${MARCA.nome} por no máximo 30 minutos, só até a mensagem sair, e depois é apagado.</p>
 <input id="f" type="file" multiple style="margin:1rem 0">
 <p id="s"></p>
 <script>

@@ -5,6 +5,7 @@ import { KoreBrandLogo } from "@/componentes/marca/KoreBrandLogo";
 import { LimaoTraco } from "@/componentes/marca/LimaoTraco";
 import { FioDeMao } from "./FioDeMao";
 import { SementesAoVento } from "./SementesAoVento";
+import { MARCA } from "@/lib/marca";
 
 /**
  * O lado da marca nas telas de entrada, copiado de ro7/vm/frontend/src/components/entrada/
@@ -32,13 +33,13 @@ export function LadoDaMarca() {
 
   return (
     <section
-      aria-label="KoreOS Teo"
+      aria-label={MARCA.nomeCompleto}
       className="relative flex min-h-[300px] flex-col overflow-hidden bg-[var(--surface-canvas)] px-6 pt-6 lg:min-h-dvh lg:px-14 lg:pt-11"
     >
       <SementesAoVento alvo={limao} juntar={false} />
       <div className="relative z-10">
         {/* O logo leva de volta à landing: quem caiu no login por engano tem por onde sair. */}
-        <a href="/" aria-label="KoreOS Teo, página inicial" className="inline-block">
+        <a href="/" aria-label={`${MARCA.nomeCompleto}, página inicial`} className="inline-block">
           <KoreBrandLogo size="sm" priority />
         </a>
       </div>
@@ -48,7 +49,13 @@ export function LadoDaMarca() {
       <div className="relative z-10 mt-auto">
         <div className="flex justify-end pr-6 lg:pr-16">
           <div ref={limao} className="text-[var(--marca-limao)]">
-            <LimaoTraco forma="simples" tamanho={tamanho} animacao="uma-vez" duracao={2.4} espessura={1.3} />
+            {/* O limão é a marca do KoreOS; outra marca põe o símbolo dela em cima do fio. */}
+            {MARCA.koreos ? (
+              <LimaoTraco forma="simples" tamanho={tamanho} animacao="uma-vez" duracao={2.4} espessura={1.3} />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={MARCA.simbolo} alt="" width={tamanho} height={tamanho} style={{ width: tamanho * 0.7, height: tamanho * 0.7 }} />
+            )}
           </div>
         </div>
         <div className="-mx-6 text-[var(--text-strong)] lg:-mx-14" style={{ marginTop: encosta }}>

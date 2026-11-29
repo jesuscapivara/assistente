@@ -13,6 +13,7 @@
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { Google } from "./google.js";
+import { MARCA } from "./marca.js";
 
 const LIMITE_TEXTO = 20_000;
 
@@ -64,7 +65,7 @@ export function ferramentasSuite(google: Google, escopos: string[]) {
       betaZodTool({
         name: "drive_buscar",
         description:
-          "Procura arquivos no Google Drive do dono pelo nome e pelo conteúdo. Com o acesso só à pasta do Teo (drive.file, o normal), acha o que o Teo criou ou salvou; o resto do Drive é com o conector do Google do agente. Devolve id, tipo, data e link de cada um (o id serve para drive_ler).",
+          `Procura arquivos no Google Drive do dono pelo nome e pelo conteúdo. Com o acesso só à pasta do ${MARCA.nome} (drive.file, o normal), acha o que o ${MARCA.nome} criou ou salvou; o resto do Drive é com o conector do Google do agente. Devolve id, tipo, data e link de cada um (o id serve para drive_ler).`,
         inputSchema: z.object({
           termo: z.string().describe("palavras para procurar"),
           tipo: z.enum(["qualquer", "documento", "planilha", "apresentacao", "pdf", "pasta"]).default("qualquer"),
@@ -249,7 +250,7 @@ export function ferramentasSuite(google: Google, escopos: string[]) {
 export function instrucoesSuite(escopos: string[]): string {
   const tem = (re: RegExp) => escopos.some((e) => re.test(e));
   const partes = [
-    tem(ESCOPO.drive) && (escopos.some((e) => /auth\/drive\.file/.test(e)) ? "o Drive (só os arquivos que o Teo criou ou salvou)" : "o Drive (procurar e ler arquivos)"),
+    tem(ESCOPO.drive) && (escopos.some((e) => /auth\/drive\.file/.test(e)) ? `o Drive (só os arquivos que o ${MARCA.nome} criou ou salvou)` : "o Drive (procurar e ler arquivos)"),
     tem(ESCOPO.docs) && "o Docs (criar documento e acrescentar texto)",
     tem(ESCOPO.planilhas) && "as Planilhas (ler e acrescentar linhas)",
     tem(ESCOPO.contatos) && "os Contatos",

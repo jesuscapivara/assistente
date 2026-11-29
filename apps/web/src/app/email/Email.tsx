@@ -7,6 +7,7 @@ import { Badge, Button, buttonVariants, Card, CardBody } from "ui";
 import { PageHeader } from "@/componentes/casca";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 import type { Conexoes } from "@/lib/tipos";
+import { MARCA } from "@/lib/marca";
 
 interface Entrada {
   disponivel: boolean;
@@ -33,12 +34,12 @@ const PROVEDORES: { id: string; nome: string; quem: string; visual: React.ReactN
         </a>
         .
       </>,
-      <>Clique em “Adicionar um endereço de encaminhamento”, cole o endereço do Teo e clique em Avançar e depois em Prosseguir.</>,
+      <>Clique em “Adicionar um endereço de encaminhamento”, cole o endereço do {MARCA.nome} e clique em Avançar e depois em Prosseguir.</>,
       <>O Google pode pedir para você confirmar no celular que é você. É normal: aprove e volte para a tela.</>,
-      <>O Gmail manda um e-mail de confirmação para o Teo, e o Teo te mostra o link nos seus avisos. Abra o link e clique em Confirmar.</>,
-      <>Marque “Encaminhar uma cópia dos e-mails recebidos para”, escolha o endereço do Teo e “manter cópia do Gmail na Caixa de entrada”. Salve.</>,
+      <>O Gmail manda um e-mail de confirmação para o {MARCA.nome}, e o {MARCA.nome} te mostra o link nos seus avisos. Abra o link e clique em Confirmar.</>,
+      <>Marque “Encaminhar uma cópia dos e-mails recebidos para”, escolha o endereço do {MARCA.nome} e “manter cópia do Gmail na Caixa de entrada”. Salve.</>,
     ],
-    atencao: <>Quer mandar só alguns e-mails? Em vez do último passo, crie um filtro (por remetente, assunto ou marcador) e escolha “Encaminhar para” o endereço do Teo.</>,
+    atencao: <>Quer mandar só alguns e-mails? Em vez do último passo, crie um filtro (por remetente, assunto ou marcador) e escolha “Encaminhar para” o endereço do {MARCA.nome}.</>,
   },
   {
     id: "workspace",
@@ -47,7 +48,7 @@ const PROVEDORES: { id: string; nome: string; quem: string; visual: React.ReactN
     visual: <LogoMarca marca="google" />,
     passos: [
       <>O caminho é o mesmo do Gmail: Configurações → Encaminhamento e POP/IMAP → Adicionar um endereço de encaminhamento.</>,
-      <>Confirme pelo link que aparece nos avisos do Teo e ligue o encaminhamento mantendo a cópia na caixa.</>,
+      <>Confirme pelo link que aparece nos avisos do {MARCA.nome} e ligue o encaminhamento mantendo a cópia na caixa.</>,
     ],
     atencao: (
       <>
@@ -67,14 +68,14 @@ const PROVEDORES: { id: string; nome: string; quem: string; visual: React.ReactN
         <Link className="underline" href="/conexoes#apps">
           Conectar → Microsoft
         </Link>
-        . O Teo lê sozinho, sem encaminhar nada.
+        . O {MARCA.nome} lê sozinho, sem encaminhar nada.
       </>,
       <>
         Se preferir encaminhar: abra o{" "}
         <a className="underline" href="https://outlook.live.com/mail/0/options/mail/forwarding" target="_blank" rel="noreferrer">
           Outlook na web → Configurações → E-mail → Encaminhamento
         </a>
-        , ligue, cole o endereço do Teo e marque “Manter uma cópia”.
+        , ligue, cole o endereço do {MARCA.nome} e marque “Manter uma cópia”.
       </>,
     ],
   },
@@ -91,7 +92,7 @@ const PROVEDORES: { id: string; nome: string; quem: string; visual: React.ReactN
         </Link>
         . Se a empresa pedir aprovação do administrador, use o encaminhamento abaixo.
       </>,
-      <>No Outlook na web da empresa: Configurações → E-mail → Encaminhamento, cole o endereço do Teo e mantenha a cópia. Salve.</>,
+      <>No Outlook na web da empresa: Configurações → E-mail → Encaminhamento, cole o endereço do {MARCA.nome} e mantenha a cópia. Salve.</>,
     ],
     atencao: (
       <>
@@ -107,7 +108,7 @@ const PROVEDORES: { id: string; nome: string; quem: string; visual: React.ReactN
     visual: <LadrilhoIcone icone={Mail} tom="neutro" />,
     passos: [
       <>No webmail, procure em Configurações por “Encaminhamento”, “Redirecionamento” ou “Encaminhadores” (no cPanel fica em E-mail → Encaminhadores).</>,
-      <>Cole o endereço do Teo e, se houver a opção, mantenha uma cópia na sua caixa.</>,
+      <>Cole o endereço do {MARCA.nome} e, se houver a opção, mantenha uma cópia na sua caixa.</>,
     ],
   },
 ];
@@ -155,7 +156,7 @@ export function Email() {
       <PageHeader
         sobretitulo="Conectar"
         titulo="E-mail"
-        descricao="O Teo acompanha as suas caixas e avisa quando chega o que importa. Ler, procurar e responder continua com o seu agente."
+        descricao={`O ${MARCA.nome} acompanha as suas caixas e avisa quando chega o que importa. Ler, procurar e responder continua com o seu agente.`}
       />
 
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -182,7 +183,7 @@ export function Email() {
                     {diretas.length ? <Badge variant="success">{diretas.length} ligada{diretas.length > 1 ? "s" : ""}</Badge> : null}
                   </div>
                   <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-                    Outlook, Hotmail e Microsoft 365: ligue a conta e o Teo lê a caixa de entrada sozinho, a cada 2 minutos. Nada para configurar.
+                    Outlook, Hotmail e Microsoft 365: ligue a conta e o {MARCA.nome} lê a caixa de entrada sozinho, a cada 2 minutos. Nada para configurar.
                   </p>
                 </div>
               </div>
@@ -212,7 +213,7 @@ export function Email() {
                     {encaminhadas.length ? <Badge variant="success">{encaminhadas.length} caixa{encaminhadas.length > 1 ? "s" : ""}</Badge> : null}
                   </div>
                   <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-                    Gmail, e-mail da empresa, Hostinger e qualquer outro: encaminhe uma cópia para o seu endereço no Teo. Quantas caixas quiser.
+                    Gmail, e-mail da empresa, Hostinger e qualquer outro: encaminhe uma cópia para o seu endereço no {MARCA.nome}. Quantas caixas quiser.
                   </p>
                 </div>
               </div>
@@ -228,7 +229,7 @@ export function Email() {
               ) : (
                 <>
                   <div className="rounded-xl bg-[var(--color-surface-hover)] p-3">
-                    <p className="m-0 mb-1 text-caption text-[var(--color-text-tertiary)]">Seu endereço no Teo</p>
+                    <p className="m-0 mb-1 text-caption text-[var(--color-text-tertiary)]">Seu endereço no {MARCA.nome}</p>
                     <div className="flex flex-wrap items-center gap-2">
                       <code className="min-w-0 flex-1 break-all text-sm text-[var(--color-text-primary)]">{e.endereco}</code>
                       <Button
@@ -243,7 +244,7 @@ export function Email() {
                         {copiado ? "Copiado" : "Copiar"}
                       </Button>
                     </div>
-                    <p className="m-0 mt-1 text-caption text-[var(--color-text-tertiary)]">Use só para o encaminhamento: quem tiver ele consegue mandar e-mail ao seu Teo.</p>
+                    <p className="m-0 mt-1 text-caption text-[var(--color-text-tertiary)]">Use só para o encaminhamento: quem tiver ele consegue mandar e-mail ao seu {MARCA.nome}.</p>
                   </div>
                   {encaminhadas.length ? (
                     <ul className="m-0 flex list-none flex-col gap-2 p-0">

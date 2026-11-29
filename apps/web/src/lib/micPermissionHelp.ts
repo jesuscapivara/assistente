@@ -1,3 +1,4 @@
+import { MARCA } from "@/lib/marca";
 // Copiado de ro7/vm/frontend/src/lib/micPermissionHelp.ts (29/11/2026), trocando Kore OS por Teo.
 export type MicHelpProfile =
   | "ios-safari"
@@ -52,7 +53,7 @@ const HELP_BY_PROFILE: Record<MicHelpProfile, Omit<MicPermissionHelp, "profile">
     steps: [
       "Na barra de endereço, toque no botão aA (à esquerda do link) → Configurações do site → Microfone → Permitir.",
       "Se não achar o aA: abra Ajustes do iPhone → Apps → Safari → Microfone → ative para o navegador.",
-      "Depois volte ao Teo, toque no microfone de novo e escolha Permitir se o iOS perguntar.",
+      `Depois volte ao ${MARCA.nome}, toque no microfone de novo e escolha Permitir se o iOS perguntar.`,
     ],
   },
   "android-chrome": {
@@ -62,7 +63,7 @@ const HELP_BY_PROFILE: Record<MicHelpProfile, Omit<MicPermissionHelp, "profile">
       "Toque nos três pontos (⋮) no canto superior direito.",
       "Toque em Informações do site ou Configurações do site.",
       "Em Permissões, abra Microfone e escolha Permitir.",
-      "Volte ao Teo e toque no microfone de novo.",
+      `Volte ao ${MARCA.nome} e toque no microfone de novo.`,
     ],
   },
   "android-samsung": {
@@ -72,7 +73,7 @@ const HELP_BY_PROFILE: Record<MicHelpProfile, Omit<MicPermissionHelp, "profile">
       "Toque no menu (três linhas ou três pontos).",
       "Abra Configurações do site ou Informações da página.",
       "Microfone → Permitir.",
-      "Toque no microfone do Teo novamente.",
+      `Toque no microfone do ${MARCA.nome} novamente.`,
     ],
   },
   "mac-safari": {
@@ -80,7 +81,7 @@ const HELP_BY_PROFILE: Record<MicHelpProfile, Omit<MicPermissionHelp, "profile">
     summary: "No Safari use o menu da página ou Ajustes do sistema.",
     steps: [
       "No menu Safari (barra superior), clique em Ajustes para [nome do site]… → Microfone → Permitir.",
-      "Ou: Safari → Ajustes → Sites → Microfone → encontre o Teo e escolha Permitir.",
+      `Ou: Safari → Ajustes → Sites → Microfone → encontre o ${MARCA.nome} e escolha Permitir.`,
       "Recarregue a página e toque no microfone de novo.",
     ],
   },
@@ -101,7 +102,7 @@ const HELP_BY_PROFILE: Record<MicHelpProfile, Omit<MicPermissionHelp, "profile">
       "Clique no ícone de cadeado ou câmera à esquerda da barra de endereço.",
       "Microfone → Permitir.",
       "Alternativa: menu ⋯ (três pontos) → Configurações → Cookies e permissões do site → Microfone.",
-      "Recarregue a página e toque no microfone do Teo.",
+      `Recarregue a página e toque no microfone do ${MARCA.nome}.`,
     ],
   },
   "desktop-firefox": {
@@ -131,7 +132,7 @@ const HELP_BY_PROFILE: Record<MicHelpProfile, Omit<MicPermissionHelp, "profile">
       "Procure à esquerda do endereço: cadeado, escudo, slider ou ícone de câmera. Abra Microfone → Permitir.",
       "Se não aparecer nada: abra o menu do navegador (⋮ ou três linhas) e procure Configurações do site ou Permissões.",
       "No celular, a permissão quase sempre fica no menu do navegador, não na barra de endereço.",
-      "Depois de permitir, recarregue a página e toque no microfone do Teo outra vez.",
+      `Depois de permitir, recarregue a página e toque no microfone do ${MARCA.nome} outra vez.`,
     ],
   },
 };

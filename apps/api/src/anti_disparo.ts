@@ -1,4 +1,5 @@
 import type { Db } from "./db.js";
+import { MARCA } from "./marca.js";
 
 /**
  * Trava contra disparo em massa (pedido do Lucas, 28/11/2026): "o que a gente não pode
@@ -21,7 +22,7 @@ const MINIMO_CARACTERES = 30;
 export const MAX_DESTINATARIOS_EMAIL = 10;
 
 export const RECUSA =
-  "O Teo não faz disparo em massa, nem a pedido: mensagem igual ou parecida para muita gente, ou para quem nunca falou com você, é o que bloqueia o número no WhatsApp. Escreva para cada pessoa pelo assunto dela, ou use uma ferramenta própria de marketing.";
+  `O ${MARCA.nome} não faz disparo em massa, nem a pedido: mensagem igual ou parecida para muita gente, ou para quem nunca falou com você, é o que bloqueia o número no WhatsApp. Escreva para cada pessoa pelo assunto dela, ou use uma ferramenta própria de marketing.`;
 
 function palavras(t: string): string[] {
   return t

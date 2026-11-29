@@ -6,6 +6,7 @@ import { Badge, Button, Input } from "ui";
 import { EmptyState, Panel, PanelBody } from "@/componentes/casca";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { agir, haQuanto, horario, pedacosWhatsapp, type DadosAgora } from "@/lib/app";
+import { MARCA } from "@/lib/marca";
 
 /** Abre a conversa no WhatsApp do próprio aparelho (número do jid). */
 const noWhatsapp = (jid: string) => `https://wa.me/${jid.split("@")[0]}`;
@@ -43,7 +44,7 @@ export function Agora({ d }: { d: DadosAgora }) {
       ) : null}
 
       {nada ? (
-        <EmptyState limao title="Tudo em dia." hint="Ninguém esperando você, nada para aprovar. O Teo avisa quando algo pedir a sua atenção." />
+        <EmptyState limao title="Tudo em dia." hint={`Ninguém esperando você, nada para aprovar. O ${MARCA.nome} avisa quando algo pedir a sua atenção.`} />
       ) : null}
 
       {/* No monitor largo, duas colunas: à esquerda o que pede ação sua agora, à direita o

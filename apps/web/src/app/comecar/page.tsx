@@ -14,6 +14,7 @@ import { ConexaoAvisos } from "../conexoes/ConexaoAvisos";
 import { ConexaoProvedor } from "../conexoes/ConexaoProvedor";
 import { ConexaoWhatsApp } from "../conexoes/ConexaoWhatsApp";
 import { VozDoTeo } from "@/componentes/voz/VozDoTeo";
+import { MARCA } from "@/lib/marca";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,7 @@ interface Avisos {
 }
 
 const RESULTADO: Record<string, string> = {
-  ok: "Conexão feita. O Teo já pode usar.",
+  ok: `Conexão feita. O ${MARCA.nome} já pode usar.`,
   cancelado: "Você cancelou a autorização. Nada mudou.",
   erro: "Não deu certo agora. Tente de novo.",
 };
@@ -61,7 +62,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
   const pronto = whatsapp && agente;
 
   const canais = avisos
-    ? [avisos.grupo?.ligado && "grupo do Teo no WhatsApp", avisos.telegram.ligado && "Telegram", avisos.push.aparelhos > 0 && "notificação no celular", avisos.whatsapp.ligado && "WhatsApp do KoreOS"].filter(Boolean).join(", ")
+    ? [avisos.grupo?.ligado && `grupo do ${MARCA.nome} no WhatsApp`, avisos.telegram.ligado && "Telegram", avisos.push.aparelhos > 0 && "notificação no celular", avisos.whatsapp.ligado && `WhatsApp do ${MARCA.koreos ? "KoreOS" : MARCA.nome}`].filter(Boolean).join(", ")
     : "";
   const passos = [
     { chave: "whatsapp", feito: whatsapp, resumo: whatsapp ? `Conectado, número terminado em ${c.whatsapp.numero?.slice(-4) ?? ""}` : "" },
@@ -88,7 +89,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
       <div className="mx-auto max-w-3xl">
         <PageHeader
           sobretitulo={`${feitos} de ${passos.length} prontos`}
-          titulo={pronto ? "O Teo está ligado." : "Vamos ligar o seu Teo."}
+          titulo={pronto ? `O ${MARCA.nome} está ligado.` : `Vamos ligar o seu ${MARCA.nome}.`}
           descricao={
             pronto
               ? "O essencial está feito. Os passos que faltam deixam os avisos mais certeiros."
@@ -110,7 +111,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
             <PanelBody>
               <p className="text-sm font-medium text-[var(--color-text-primary)]">Agora é com o seu agente.</p>
               <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                Abra o Claude ou o ChatGPT e pergunte: <strong>“Teo, o que precisa de mim hoje?”</strong>
+                Abra o Claude ou o ChatGPT e pergunte: <strong>“{MARCA.nome}, o que precisa de mim hoje?”</strong>
                 {numeros && numeros.mensagens > 0 ? (
                   <>
                     {" "}
@@ -150,7 +151,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
           <Passo
             n={3}
             visual={<LadrilhoIcone icone={MessageCircleHeart} tom="ok" tamanho="sm" />}
-            titulo="Como o Teo fala com você"
+            titulo={`Como o ${MARCA.nome} fala com você`}
             feito={conhece}
             resumo={passos[2].resumo}
             aberto={aberto === "voz"}
@@ -167,7 +168,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
             resumo={passos[3].resumo}
             aberto={aberto === "avisos"}
             travado={!whatsapp ? "Depois do WhatsApp." : undefined}
-            dica="O WhatsApp não notifica mensagem sua para você mesmo: escolha por onde o Teo te chama."
+            dica={`O WhatsApp não notifica mensagem sua para você mesmo: escolha por onde o ${MARCA.nome} te chama.`}
           >
             <ConexaoAvisos habilitado={whatsapp} />
           </Passo>
@@ -179,13 +180,13 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
             resumo={passos[4].resumo}
             aberto={aberto === "agenda"}
             travado={!whatsapp ? "Depois do WhatsApp." : undefined}
-            dica="Resumo antes das reuniões, horários livres e arquivos numa pasta do Teo."
+            dica={`Resumo antes das reuniões, horários livres e arquivos numa pasta do ${MARCA.nome}.`}
           >
             <div className="flex flex-col gap-3">
               <ConexaoProvedor
                 provedor="google"
                 nome="Google"
-                descricao="Agenda com Meet, Contatos (só leitura) e uma pasta do Teo no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente."
+                descricao={`Agenda com Meet, Contatos (só leitura) e uma pasta do ${MARCA.nome} no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente.`}
                 situacao={c.google}
                 habilitado={whatsapp}
                 volta="comecar"
@@ -201,7 +202,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
               <p className="text-sm text-[var(--color-text-secondary)]">
                 E-mail do Gmail ou de outras caixas:{" "}
                 <Link href="/email" className="underline">
-                  encaminhe uma cópia para o Teo
+                  encaminhe uma cópia para o {MARCA.nome}
                 </Link>{" "}
                 e ele avisa quando chega o que importa.
               </p>

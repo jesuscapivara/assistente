@@ -17,6 +17,7 @@
 import { betterAuth, APIError } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import type { Db } from "./db.js";
+import { MARCA } from "./marca.js";
 
 /** Rotas do Better Auth que recebem senha nova no corpo (mesma lista do KoreOS). */
 export const ROTAS_COM_SENHA_NOVA = new Set(["/sign-up/email", "/reset-password", "/change-password"]);
@@ -74,7 +75,7 @@ export interface OpcoesAuth {
 export function criarAuth(o: OpcoesAuth) {
   const origem = new URL(o.urlPublica).origin;
   return betterAuth({
-    appName: "KoreOS Teo",
+    appName: `${MARCA.nomeCompleto}`,
     baseURL: origem,
     basePath: "/api/auth",
     secret: o.segredo,
@@ -100,7 +101,7 @@ export function criarAuth(o: OpcoesAuth) {
         try {
           await o.enviarEmail({
             para,
-            assunto: "Redefinir sua senha do KoreOS Teo",
+            assunto: `Redefinir sua senha do ${MARCA.nomeCompleto}`,
             texto: `${nome ? `Oi, ${nome}. ` : ""}Para criar uma senha nova, abra o link abaixo. Ele vale por 1 hora.\n\n${url}\n\nSe não foi você que pediu, ignore este e-mail: sua senha continua a mesma.`,
             html: emailDeSenha(nome, url),
           });
@@ -145,7 +146,7 @@ export function criarAuth(o: OpcoesAuth) {
           const email = (ctx.body as { email?: unknown } | undefined)?.email;
           if (!o.cadastroAberto && !cadastroPermitido(email, o.cadastroPermitido)) {
             throw new APIError("FORBIDDEN", {
-              message: "O KoreOS Teo está em beta fechado. Peça um convite para entrar.",
+              message: `O ${MARCA.nomeCompleto} está em beta fechado. Peça um convite para entrar.`,
             });
           }
         }
@@ -164,7 +165,7 @@ function emailDeSenha(nome: string, url: string): string {
   const link = escapar(url);
   return `<!doctype html><html lang="pt-BR"><body style="margin:0;background:#f4f5ee;font-family:Inter,Arial,sans-serif;color:#0b0b0b">
 <div style="max-width:480px;margin:32px auto;background:#fff;border-radius:16px;padding:32px">
-<p style="font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#5e7a18;margin:0 0 16px">KoreOS Teo</p>
+<p style="font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:${MARCA.cor};margin:0 0 16px">${MARCA.nomeCompleto}</p>
 <p style="font-size:16px;line-height:1.5;margin:0 0 16px">${nome ? `Oi, ${escapar(nome)}.` : "Oi."} Para criar uma senha nova, use o botão abaixo. O link vale por 1 hora.</p>
 <p style="margin:24px 0"><a href="${link}" style="display:inline-block;background:#0b0b0b;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600">Criar senha nova</a></p>
 <p style="font-size:13px;line-height:1.5;color:#616456;margin:0">Se não foi você que pediu, ignore este e-mail: sua senha continua a mesma.</p>

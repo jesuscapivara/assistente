@@ -25,7 +25,8 @@ export interface Conexoes {
   whatsapp: SituacaoWhatsApp;
   google: ConexaoProvedor;
   microsoft: ConexaoProvedor;
-  koreos: { ligado: boolean };
+  /** `disponivel: false` quando a instância é de outra marca (MARCA_KOREOS=0). */
+  koreos: { ligado: boolean; disponivel?: boolean };
   telegram: { ligado: boolean };
 }
 

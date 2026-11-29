@@ -10,6 +10,7 @@ import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Conexoes } from "@/lib/tipos";
 import { Ajustes, type DadosAjustes } from "./Ajustes";
 import { EmailEncaminhado } from "./EmailEncaminhado";
+import { MARCA } from "@/lib/marca";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export default async function PaginaAjustes() {
       <div className="mx-auto max-w-6xl">
         <PageHeader
           titulo="Ajustes"
-          descricao="Quem fura o silêncio, o que o Teo vigia, arquivos, assinatura e os seus dados. Para ligar WhatsApp, agente, agenda e e-mail, use Conectar no menu."
+          descricao={`Quem fura o silêncio, o que o ${MARCA.nome} vigia, arquivos, assinatura e os seus dados. Para ligar WhatsApp, agente, agenda e e-mail, use Conectar no menu.`}
         />
         {dados ? <Ajustes inicial={dados} /> : <p className="text-sm text-[var(--color-text-secondary)]">
             Conecte o WhatsApp primeiro, em{" "}
@@ -41,7 +42,7 @@ export default async function PaginaAjustes() {
               <div className="flex items-start gap-3">
                 <LadrilhoIcone icone={MessageCircleHeart} tom="ok" tamanho="lg" />
                 <div className="min-w-0 flex-1">
-                  <PanelTitle>Como o Teo fala com você</PanelTitle>
+                  <PanelTitle>Como o {MARCA.nome} fala com você</PanelTitle>
                   <PanelSubtitle>Tom, tamanho das respostas, emojis e o que mais importa para você.</PanelSubtitle>
                   <Link href="/voz" className={`${buttonVariants({ variant: "secondary", size: "sm" })} mt-3`}>
                     Ajustar
@@ -56,7 +57,7 @@ export default async function PaginaAjustes() {
             <PanelHeader>
               <div>
                 <PanelTitle>Seus dados</PanelTitle>
-                <PanelSubtitle>Tudo o que o Teo guarda, em um arquivo aberto (JSON). Para sair, baixe e depois exclua a conta.</PanelSubtitle>
+                <PanelSubtitle>Tudo o que o {MARCA.nome} guarda, em um arquivo aberto (JSON). Para sair, baixe e depois exclua a conta.</PanelSubtitle>
               </div>
             </PanelHeader>
             <PanelBody>

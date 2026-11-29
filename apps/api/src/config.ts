@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MARCA } from "./marca.js";
 
 /**
  * Configuração pelo ambiente, validada na subida: faltar uma chave aqui é erro de
@@ -107,7 +108,7 @@ const Esquema = z.object({
   CADASTRO_PERMITIDO: z.string().default(""),
   // E-mail de recuperação de senha pela API do Resend. Sem chave, o pedido falha com aviso.
   RESEND_API_KEY: z.string().optional(),
-  EMAIL_REMETENTE: z.string().default("KoreOS Teo <teo@mail.koreos.pro>"),
+  EMAIL_REMETENTE: z.string().default(`${MARCA.nomeCompleto} <teo@mail.koreos.pro>`),
 
   // MCP de leitura em /mcp (opcional), para as sessões do Claude Code do dono: vai no
   // cabeçalho `Authorization: Bearer <token>`. Sem token, a rota não existe.

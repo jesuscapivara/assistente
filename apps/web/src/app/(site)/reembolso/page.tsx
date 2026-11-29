@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { DIAS_GARANTIA, EMAIL_ALTERNATIVO, EMAIL_CONTATO, EMPRESA, PRECO_MENSAL } from "@/componentes/site/constantes";
 import { PaginaLegal, type SecaoLegal } from "@/componentes/site/PaginaLegal";
+import { notFound } from "next/navigation";
+import { MARCA } from "@/lib/marca";
 
 export const metadata: Metadata = {
   title: "Política de reembolso · KoreOS Teo",
@@ -172,6 +174,8 @@ const SECOES: SecaoLegal[] = [
 ];
 
 export default function Reembolso() {
+  // Instância sem site (MARCA_SITE=0, white-label): a raiz leva ao login e as páginas legais somem.
+  if (!MARCA.site) notFound();
   return (
     <PaginaLegal
       carimbo="Reembolso"

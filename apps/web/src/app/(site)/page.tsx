@@ -6,6 +6,8 @@ import { Plano } from "@/componentes/site/Plano";
 import { DIAS_GARANTIA } from "@/componentes/site/constantes";
 import { FAQS } from "@/componentes/site/faq";
 import { temSessao } from "@/componentes/site/sessao";
+import { redirect } from "next/navigation";
+import { MARCA } from "@/lib/marca";
 
 /*
  * Landing de vendas do KoreOS Teo, na raiz de teo.koreos.pro. Visual das "pranchas"
@@ -45,6 +47,8 @@ function Chamada({ segundo }: { segundo?: React.ReactNode }) {
 }
 
 export default async function Landing() {
+  // Instância sem site (MARCA_SITE=0, white-label): a raiz leva ao login e as páginas legais somem.
+  if (!MARCA.site) redirect("/entrar");
   const logado = await temSessao();
 
   return (

@@ -31,6 +31,7 @@ import { formatCpfOrCnpjInput, validarCpfOuCnpj } from "@/lib/br/cpfCnpjFormat";
 import { formatTelefoneInput } from "@/lib/br/telefoneFormat";
 import { validarCelularBr } from "@/lib/br/telefoneBr";
 import { TEXTO_EM_ANDAMENTO, TEXTO_SEM_CONFIRMACAO, lerRespostaDoAsaas, postarComLimite } from "@/lib/billing/respostaDoAsaas";
+import { MARCA } from "@/lib/marca";
 
 export type FormaAsaas = "CREDIT_CARD" | "BOLETO" | "PIX";
 export type TitularSalvo = { cep: string | null; numero: string | null; celular: string | null } | null;
@@ -102,7 +103,7 @@ function SeloDeSeguranca({ garantiaDias }: { garantiaDias: number }) {
         </li>
         <li className="flex items-start gap-2">
           <Lock size={15} className="mt-px shrink-0" aria-hidden />
-          <span>Padrão de segurança de cartões PCI-DSS. Os dados do cartão vão criptografados direto ao Asaas: o Teo não guarda o cartão.</span>
+          <span>Padrão de segurança de cartões PCI-DSS. Os dados do cartão vão criptografados direto ao Asaas: o {MARCA.nome} não guarda o cartão.</span>
         </li>
       </ul>
       <p className="m-0 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
@@ -118,7 +119,7 @@ function SeloDeSeguranca({ garantiaDias }: { garantiaDias: number }) {
           </a>
         ))}
         <a href="/privacidade" target="_blank" rel="noopener noreferrer" className="text-[var(--color-text-tertiary)] underline underline-offset-2 hover:text-[var(--color-primary)]">
-          Como o Teo trata o pagamento
+          Como o {MARCA.nome} trata o pagamento
         </a>
       </p>
     </div>
@@ -347,7 +348,7 @@ export function ContratarModal({
 
   return (
     <Modal open={open} onClose={onClose} size={resultado ? "md" : "lg"}>
-      <ModalHeader onClose={onClose}>Assinar o Teo</ModalHeader>
+      <ModalHeader onClose={onClose}>Assinar o {MARCA.nome}</ModalHeader>
       {!resultado ? (
         <p className="m-0 flex items-center gap-1.5 border-b border-[var(--color-border)] px-6 pb-3 text-xs font-medium text-[var(--color-success)]">
           <ShieldCheck size={14} aria-hidden />
@@ -358,11 +359,11 @@ export function ContratarModal({
         <>
           <ModalBody className="space-y-4">
             {resultado.situacao === "pago" ? (
-              <Alert variant="success">Pagamento aprovado. Estamos ligando o seu Teo…</Alert>
+              <Alert variant="success">Pagamento aprovado. Estamos ligando o seu {MARCA.nome}…</Alert>
             ) : resultado.pix ? (
               <div className="space-y-3 text-center">
                 <p className="text-sm text-[var(--color-text-secondary)]">
-                  Pague {valorTexto ? <strong>{valorTexto}</strong> : null} com o Pix pelo app do seu banco. O Teo liga sozinho assim que o pagamento cair.
+                  Pague {valorTexto ? <strong>{valorTexto}</strong> : null} com o Pix pelo app do seu banco. O {MARCA.nome} liga sozinho assim que o pagamento cair.
                 </p>
                 {resultado.pix.imagem ? (
                   // QR Code em base64 vindo do Asaas: não passa pelo otimizador de imagem do Next.
@@ -380,7 +381,7 @@ export function ContratarModal({
             ) : resultado.boleto ? (
               <div className="space-y-3">
                 <p className="text-sm text-[var(--color-text-secondary)]">
-                  Pague {valorTexto ? <strong>{valorTexto}</strong> : null} pelo app do banco ou numa lotérica. O Teo liga quando o banco confirmar, em até 2 dias úteis.
+                  Pague {valorTexto ? <strong>{valorTexto}</strong> : null} pelo app do banco ou numa lotérica. O {MARCA.nome} liga quando o banco confirmar, em até 2 dias úteis.
                 </p>
                 <p className="break-all rounded-[var(--radius-md)] bg-[var(--color-surface-hover)] p-3 font-mono text-sm text-[var(--color-text-primary)]">
                   {resultado.boleto.linhaDigitavel}
@@ -402,7 +403,7 @@ export function ContratarModal({
                 </div>
               </div>
             ) : (
-              <Alert variant="info">Cobrança criada. O Teo liga assim que o pagamento for confirmado.</Alert>
+              <Alert variant="info">Cobrança criada. O {MARCA.nome} liga assim que o pagamento for confirmado.</Alert>
             )}
             <p className="text-xs text-[var(--color-text-tertiary)]">Esta tela confere o pagamento sozinha. Pode deixá-la aberta.</p>
           </ModalBody>
@@ -420,7 +421,7 @@ export function ContratarModal({
               <aside className="flex flex-col gap-3 rounded-[var(--radius-lg)] bg-[var(--color-surface-hover)] p-4">
                 <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">Resumo do pedido</p>
                 <div>
-                  <p className="m-0 text-base font-semibold text-[var(--color-text-primary)]">KoreOS Teo</p>
+                  <p className="m-0 text-base font-semibold text-[var(--color-text-primary)]">{MARCA.nomeCompleto}</p>
                   <p className="m-0 text-sm text-[var(--color-text-secondary)]">Plano mensal</p>
                 </div>
                 {destaques.length ? (
@@ -602,11 +603,11 @@ export function ContratarModal({
                   </div>
                 ) : forma === "BOLETO" ? (
                   <p className="m-0 rounded-[var(--radius-md)] border border-[var(--color-border)] p-3 text-sm text-[var(--color-text-secondary)]">
-                    O boleto aparece aqui mesmo, com a linha digitável e o PDF. O Teo liga quando o banco confirmar, em até 2 dias úteis.
+                    O boleto aparece aqui mesmo, com a linha digitável e o PDF. O {MARCA.nome} liga quando o banco confirmar, em até 2 dias úteis.
                   </p>
                 ) : (
                   <p className="m-0 rounded-[var(--radius-md)] border border-[var(--color-border)] p-3 text-sm text-[var(--color-text-secondary)]">
-                    O QR Code do Pix aparece aqui mesmo. O Teo liga na hora em que o pagamento cair. Nos meses seguintes, o Pix do mês chega por e-mail.
+                    O QR Code do Pix aparece aqui mesmo. O {MARCA.nome} liga na hora em que o pagamento cair. Nos meses seguintes, o Pix do mês chega por e-mail.
                   </p>
                 )}
 

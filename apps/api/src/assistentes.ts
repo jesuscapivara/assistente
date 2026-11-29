@@ -205,6 +205,14 @@ const HERDADAS = [
   "TRANSCRICAO_URL",
   "MODELO_TRANSCRICAO",
   "ENVIO_LIMITE_HORA",
+  // Marca da instância (marca.ts): o processo de cada pessoa fala com o nome dela.
+  "MARCA_NOME",
+  "MARCA_NOME_COMPLETO",
+  "MARCA_GRUPO",
+  "MARCA_PERFIL_FROTA",
+  "MARCA_COR",
+  "MARCA_KOREOS",
+  "MARCA_SITE",
 ];
 
 /** Uma conexão da pessoa com outro serviço (tabela `conexoes`). */

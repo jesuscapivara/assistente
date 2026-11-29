@@ -40,6 +40,7 @@ import { pararVigia, vigiasAbertos } from "./vigia.js";
 import { configurarWebhook, webhookAtual } from "./webhook_saida.js";
 import { buscarContatos, NOME_SQL, nomeDe } from "./repo.js";
 import type { Db } from "./db.js";
+import { grupoSemEmoji, MARCA } from "./marca.js";
 
 const cfg = z
   .object({
@@ -49,7 +50,7 @@ const cfg = z
     URL_PUBLICA: z.string().url(),
     CADASTRO_PERMITIDO: z.string().default(""),
     RESEND_API_KEY: z.string().optional(),
-    EMAIL_REMETENTE: z.string().default("KoreOS Teo <teo@mail.koreos.pro>"),
+    EMAIL_REMETENTE: z.string().default(`${MARCA.nomeCompleto} <teo@mail.koreos.pro>`),
     // WhatsApp (F2/F3). Sem a chave global, a tela de conectar avisa que não está pronto.
     EVOLUTION_API_URL: z.string().url().default("http://evolution:8080"),
     EVOLUTION_GLOBAL_API_KEY: z.string().optional(),
@@ -225,7 +226,7 @@ app.get("/api/teo/conta/exportar", async (req, reply) => {
   }
   req.log.info({ assistente: a?.id ?? null }, "dados exportados a pedido da pessoa");
   reply.header("Cache-Control", "no-store");
-  reply.header("Content-Disposition", `attachment; filename="koreos-teo-${new Date().toISOString().slice(0, 10)}.json"`);
+  reply.header("Content-Disposition", `attachment; filename="${MARCA.slug}-${new Date().toISOString().slice(0, 10)}.json"`);
   return reply.type("application/json; charset=utf-8").send(JSON.stringify(dados, null, 1));
 });
 
@@ -410,7 +411,8 @@ app.get("/api/teo/conexoes", async (req, reply) => {
     whatsapp: publico(a),
     google: de("google"),
     microsoft: de("microsoft"),
-    koreos: { ligado: Boolean(extras.KOREOS_MCP_TOKEN) },
+    // MARCA_KOREOS=0 (outra marca): a integração com o KoreOS some da tela.
+    koreos: { ligado: Boolean(extras.KOREOS_MCP_TOKEN), disponivel: MARCA.koreos },
     telegram: { ligado: Boolean(extras.TELEGRAM_BOT_TOKEN && extras.TELEGRAM_CHAT_ID) },
   };
 });
@@ -631,6 +633,7 @@ app.post<{ Body: { rotulo?: string; permissao?: string } }>("/api/teo/agentes/ch
 // ─── KoreOS: o token MCP do KoreOS da pessoa, para o assistente consultar ─────────
 
 app.post<{ Body: { token?: string } }>("/api/teo/conexoes/koreos", async (req, reply) => {
+  if (!MARCA.koreos) return reply.code(404).send();
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
@@ -715,11 +718,11 @@ app.post("/mcp", async (req, reply) => {
   const acesso = await oauth.acessoDoToken(req.headers.authorization);
   const id = acesso?.assistente;
   if (id && !(await acessoDoAssistente(id)))
-    return reply.code(402).send({ jsonrpc: "2.0", error: { code: -32000, message: `O Teo está sem assinatura ativa. Assine em ${origem}/ajustes para continuar.` }, id: null });
+    return reply.code(402).send({ jsonrpc: "2.0", error: { code: -32000, message: `O ${MARCA.nome} está sem assinatura ativa. Assine em ${origem}/ajustes para continuar.` }, id: null });
   if (!id) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
   const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
   if (!a || !supervisor.rodando(a.id)) {
-    return reply.code(503).send({ jsonrpc: "2.0", error: { code: -32000, message: "O seu assistente não está ligado agora. Confira o WhatsApp em teo.koreos.pro." }, id: null });
+    return reply.code(503).send({ jsonrpc: "2.0", error: { code: -32000, message: `O seu assistente não está ligado agora. Confira o WhatsApp em ${new URL(origem).host}.` }, id: null });
   }
   const r = await fetch(`http://127.0.0.1:${a.porta}/mcp`, {
     method: "POST",
@@ -855,7 +858,7 @@ async function arquivoDoAssistente(
 app.post("/arquivo", arquivoDoAssistente);
 app.get("/arquivo/:id", arquivoDoAssistente);
 
-app.log.info({ migracoes: aplicadas, email: Boolean(cfg.RESEND_API_KEY), whatsapp: Boolean(evolution) }, "KoreOS Teo no ar");
+app.log.info({ migracoes: aplicadas, email: Boolean(cfg.RESEND_API_KEY), whatsapp: Boolean(evolution) }, `${MARCA.nomeCompleto} no ar`);
 // ─── Ajustes (item 8 da pesquisa): o que hoje só se configurava conversando com o agente ───
 // Lê e grava no schema da pessoa, com as mesmas funções que o assistente usa, num cliente
 // do banco preso àquele schema.
@@ -1014,10 +1017,10 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   );
   reply.header("Cache-Control", "no-store");
   if (!r.ok) {
-    req.log.warn({ usuario: user.id, code: r.code }, "checkout do Teo recusado");
+    req.log.warn({ usuario: user.id, code: r.code }, `checkout do ${MARCA.nome} recusado`);
     return reply.code(r.status).send({ code: r.code, message: r.message });
   }
-  req.log.info({ usuario: user.id, forma: r.forma, situacao: r.situacao }, "checkout do Teo");
+  req.log.info({ usuario: user.id, forma: r.forma, situacao: r.situacao }, `checkout do ${MARCA.nome}`);
   return r;
 });
 
@@ -1028,14 +1031,14 @@ app.post<{ Body: { motivo?: unknown } }>("/api/teo/assinatura/cancelar", async (
   const r = await cobranca.cancelar(user.id);
   // O motivo (opcional, do diálogo de cancelar) fica no log para a equipe ler.
   const motivo = String(req.body?.motivo ?? "").trim().slice(0, 500);
-  req.log.info({ usuario: user.id, garantia: r.garantia, motivo: motivo || undefined }, "assinatura do Teo cancelada");
+  req.log.info({ usuario: user.id, garantia: r.garantia, motivo: motivo || undefined }, `assinatura do ${MARCA.nome} cancelada`);
   if (r.garantia) {
     const a = await assistenteDoUsuario(db, user.id);
     if (a) supervisor.parar(a.id);
   }
   // Boleto (ou estorno recusado) dentro da garantia: a equipe devolve por Pix.
   if (r.manual.length) {
-    const texto = `💸 Teo: reembolso manual da garantia para ${user.email}: ${r.manual.map((m) => `${m.id} (R$ ${m.valor})`).join(", ")}. Devolver por Pix ou pelo painel do Asaas.`;
+    const texto = `💸 ${MARCA.nome}: reembolso manual da garantia para ${user.email}: ${r.manual.map((m) => `${m.id} (R$ ${m.valor})`).join(", ")}. Devolver por Pix ou pelo painel do Asaas.`;
     req.log.warn({ usuario: user.id, cobrancas: r.manual.map((m) => m.id) }, "reembolso manual pendente");
     if (cfg.TEO_TELEGRAM_BOT_TOKEN && cfg.TEO_EQUIPE_CHAT_ID)
       await criarTelegram(cfg.TEO_TELEGRAM_BOT_TOKEN, cfg.TEO_EQUIPE_CHAT_ID).enviarTexto(texto).catch(() => undefined);
@@ -1254,9 +1257,9 @@ const frota = criarFrota({
   excluirDaLeitura: (a, grupo) =>
     noEsquema(a, async (d) => {
       await d.query(
-        `INSERT INTO contatos (jid, nome, grupo, excluido) VALUES ($1, 'Teo KoreOS', TRUE, TRUE)
-         ON CONFLICT (jid) DO UPDATE SET excluido = TRUE, nome = 'Teo KoreOS', atualizado_em = now()`,
-        [grupo],
+        `INSERT INTO contatos (jid, nome, grupo, excluido) VALUES ($1, $2, TRUE, TRUE)
+         ON CONFLICT (jid) DO UPDATE SET excluido = TRUE, nome = $2, atualizado_em = now()`,
+        [grupo, grupoSemEmoji()],
       );
     }),
   reiniciar: async (id) => {
@@ -1366,7 +1369,7 @@ app.post("/api/teo/avisos/testar", async (req, reply) => {
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   const a = await assistenteDoUsuario(db, user.id);
   if (!a) return reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
-  const canais = await central.entregar(a.id, { texto: "🔔 *Teste do Teo*\nSe você está vendo isto, os avisos chegam por aqui." });
+  const canais = await central.entregar(a.id, { texto: `🔔 *Teste do ${MARCA.nome}*\nSe você está vendo isto, os avisos chegam por aqui.` });
   return { canais };
 });
 
@@ -1393,7 +1396,7 @@ async function vigiarConexoes() {
       const pode = await cobranca.temAcesso(a.user_id);
       if (!pode && supervisor.rodando(a.id)) {
         // Teste acabou ou pagamento em atraso além da tolerância: o assistente para (a memória fica).
-        await central.entregar(a.id, { texto: `O Teo está sem assinatura ativa. Para ele voltar a ler e avisar, assine em ${origem}/ajustes.` }).catch(() => []);
+        await central.entregar(a.id, { texto: `O ${MARCA.nome} está sem assinatura ativa. Para ele voltar a ler e avisar, assine em ${origem}/ajustes.` }).catch(() => []);
         supervisor.parar(a.id);
         app.log.info({ assistente: a.id }, "assistente parado: sem assinatura");
       }

@@ -17,6 +17,7 @@ import type { Assistente, EvolutionAdmin } from "./assistentes.js";
 import type { Cofre } from "./cofre.js";
 import type { Db } from "./db.js";
 import { criarEvolution } from "./whatsapp/evolution.js";
+import { MARCA } from "./marca.js";
 
 export type EstadoDoNumero = "novo" | "pareando" | "conectado" | "caiu" | "aposentado";
 
@@ -47,13 +48,13 @@ export const ESPERA_ANTES_DE_REMANEJAR_MIN = 10;
 export function nomeDoGrupo(nomeDaPessoa: string): string {
   const primeiro = (nomeDaPessoa.trim().split(/\s+/)[0] ?? "").toLocaleLowerCase("pt-BR");
   const bonito = primeiro ? primeiro.charAt(0).toLocaleUpperCase("pt-BR") + primeiro.slice(1) : "";
-  return bonito ? `✨ Teo KoreOS · ${bonito}`.slice(0, 100) : "✨ Teo KoreOS";
+  return bonito ? `${MARCA.grupo} · ${bonito}`.slice(0, 100) : MARCA.grupo;
 }
-export const NOME_DO_PERFIL = "Teo · KoreOS";
+export const NOME_DO_PERFIL = MARCA.perfilFrota;
 const DESCRICAO_DO_GRUPO =
-  "Seu Teo: aqui chegam os avisos que importam (quem respondeu, pessoa importante, golpe, reunião) e você responde ou pede por texto ou áudio. Pode pôr mais gente da sua confiança no grupo.";
+  `Seu ${MARCA.nome}: aqui chegam os avisos que importam (quem respondeu, pessoa importante, golpe, reunião) e você responde ou pede por texto ou áudio. Pode pôr mais gente da sua confiança no grupo.`;
 const BOAS_VINDAS =
-  "Oi! Eu sou o *Teo* 🤖\n\nDaqui para frente os seus avisos chegam aqui, com notificação: quem respondeu, pessoa importante escrevendo, golpe, reunião chegando.\n\nDois toques que ajudam:\n1. *Salve este número* nos seus contatos como Teo.\n2. *Fixe este grupo* no topo das conversas.\n\nPode me responder aqui mesmo, por texto ou áudio.";
+  `Oi! Eu sou o *${MARCA.nome}* 🤖\n\nDaqui para frente os seus avisos chegam aqui, com notificação: quem respondeu, pessoa importante escrevendo, golpe, reunião chegando.\n\nDois toques que ajudam:\n1. *Salve este número* nos seus contatos como ${MARCA.nome}.\n2. *Fixe este grupo* no topo das conversas.\n\nPode me responder aqui mesmo, por texto ou áudio.`;
 
 /**
  * Quantos clientes o número aguenta hoje. Número novo aquece devagar, como o número de cada
@@ -185,7 +186,7 @@ export function criarFrota(o: OpcoesFrota) {
       if (!membro) return;
       await esperar(3000);
     }
-    o.log.warn({ grupo: grupo.slice(-8) }, "frota: o Teo não ficou admin no grupo");
+    o.log.warn({ grupo: grupo.slice(-8) }, `frota: o ${MARCA.nome} não ficou admin no grupo`);
   }
 
   /** Como o número aparece no grupo: o LID e se já é admin. Null se não der para ler. */
@@ -325,7 +326,7 @@ export function criarFrota(o: OpcoesFrota) {
       const grupo = etapas?.grupo_teo;
       if (!grupo || !etapas.frota_id) throw new Error("a pessoa ainda não tem o grupo");
       const n = await linha(etapas.frota_id);
-      if (!n || n.estado !== "conectado" || !n.numero) throw new Error("o número do Teo desta pessoa está fora do ar");
+      if (!n || n.estado !== "conectado" || !n.numero) throw new Error(`o número do ${MARCA.nome} desta pessoa está fora do ar`);
       if (etapas?.grupo_pronto_em) return grupo;
       await db.query("UPDATE assistentes SET grupo_tentado_em = now() WHERE id = $1", [a.id]);
       const tokenDaPessoa = o.cofre.decifrar(a.token_instancia);
@@ -335,13 +336,13 @@ export function criarFrota(o: OpcoesFrota) {
       await chamar(tokenDaPessoa, "/group/description", { groupJid: grupo, description: DESCRICAO_DO_GRUPO }).catch(() => undefined);
       // A primeira mensagem é da pessoa: para o WhatsApp, foi ela quem procurou o Teo.
       if (!etapas?.grupo_oi_em) {
-        await comPaciencia(() => pessoa.enviarTexto(grupo, "Oi, Teo! 👋"));
+        await comPaciencia(() => pessoa.enviarTexto(grupo, `Oi, ${MARCA.nome}! 👋`));
         await db.query("UPDATE assistentes SET grupo_oi_em = now() WHERE id = $1", [a.id]);
       }
       await comPaciencia(() => mandar(n, a.id, grupo, BOAS_VINDAS));
       await db.query("UPDATE assistentes SET grupo_pronto_em = now(), grupo_erro = NULL WHERE id = $1", [a.id]);
       await o.reiniciar(a.id);
-      o.log.info({ assistente: a.id, numero: n.id }, "frota: grupo do Teo pronto");
+      o.log.info({ assistente: a.id, numero: n.id }, `frota: grupo do ${MARCA.nome} pronto`);
       return grupo;
     },
 
@@ -377,7 +378,7 @@ export function criarFrota(o: OpcoesFrota) {
       if (antigo?.numero)
         await chamar(tokenDaPessoa, "/group/participant", { groupJid: a.grupo_teo, action: "remove", Participants: [`${antigo.numero}@s.whatsapp.net`] }).catch(() => undefined);
       await db.query("UPDATE assistentes SET frota_id = $2 WHERE id = $1", [a.id, novo.id]);
-      await mandar(novo, a.id, a.grupo_teo, "Oi! Daqui para frente eu falo com você por este número. *Salve este contato* como Teo para não perder nenhum aviso.");
+      await mandar(novo, a.id, a.grupo_teo, `Oi! Daqui para frente eu falo com você por este número. *Salve este contato* como ${MARCA.nome} para não perder nenhum aviso.`);
       o.log.info({ assistente: a.id, de: antigo?.id ?? null, para: novo.id }, "frota: cliente remanejado");
       return novo.id;
     },

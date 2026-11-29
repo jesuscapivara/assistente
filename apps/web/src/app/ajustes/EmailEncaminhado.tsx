@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge, buttonVariants, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
+import { MARCA } from "@/lib/marca";
 
 interface Entrada {
   disponivel: boolean;
@@ -31,7 +32,7 @@ export function EmailEncaminhado() {
             {n ? <Badge variant="success">{n === 1 ? "1 caixa encaminhando" : `${n} caixas encaminhando`}</Badge> : <Badge>Desligado</Badge>}
           </div>
           <CardSubtitle>
-            Encaminhe uma cópia das suas caixas (pessoal, da empresa, de qualquer provedor) e o Teo avisa quando chega e-mail de quem importa.
+            Encaminhe uma cópia das suas caixas (pessoal, da empresa, de qualquer provedor) e o {MARCA.nome} avisa quando chega e-mail de quem importa.
           </CardSubtitle>
         </div>
       </CardHeader>

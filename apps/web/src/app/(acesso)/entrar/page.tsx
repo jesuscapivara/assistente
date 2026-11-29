@@ -6,6 +6,7 @@ import { Suspense, useState } from "react";
 import { Button, Input, PasswordInput } from "ui";
 import { Aviso, TelaDeAcesso } from "@/componentes/TelaDeAcesso";
 import { authCliente, mensagemDeErro } from "@/lib/auth-cliente";
+import { MARCA } from "@/lib/marca";
 
 function Formulario() {
   const router = useRouter();
@@ -60,7 +61,7 @@ function Formulario() {
 
 export default function Entrar() {
   return (
-    <TelaDeAcesso titulo="Entre no seu Teo" subtitulo="Seu assistente no WhatsApp.">
+    <TelaDeAcesso titulo={`Entre no seu ${MARCA.nome}`} subtitulo="Seu assistente no WhatsApp.">
       <Suspense>
         <Formulario />
       </Suspense>

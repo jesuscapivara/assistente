@@ -4,6 +4,7 @@
  * ferramenta `sobre_o_dono`. Não muda o jeito de o dono escrever aos contatos (isso é o `perfil`).
  */
 import type { Db } from "./db.js";
+import { MARCA } from "./marca.js";
 
 export const TONS = ["direto", "amigavel", "formal", "descontraido"] as const;
 export const TAMANHOS = ["curto", "medio", "detalhado"] as const;
@@ -87,5 +88,5 @@ export function vozEmInstrucoes(v: Voz | null): string {
     v.foco.length ? `O que mais importa para ele (priorize ao resumir e ao avisar): ${v.foco.map((f) => NOME_DO_FOCO[f]).join(", ")}.` : "",
     v.sobre ? `O que ele contou sobre si:\n${v.sobre}` : "",
   ].filter(Boolean);
-  return `\n\n# Como o dono quer ser respondido (ele escolheu no Teo; vale acima do seu jeito padrão)\n${linhas.join("\n")}`;
+  return `\n\n# Como o dono quer ser respondido (ele escolheu no ${MARCA.nome}; vale acima do seu jeito padrão)\n${linhas.join("\n")}`;
 }

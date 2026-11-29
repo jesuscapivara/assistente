@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Card, CardBody, Input } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
+import { MARCA } from "@/lib/marca";
 
 /** Excluir a conta: some tudo (conversas, fichas, conexões). Pede a palavra EXCLUIR. */
 export function ExcluirConta() {
@@ -33,7 +34,7 @@ export function ExcluirConta() {
         {aberto ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-[var(--color-text-primary)]">
-              Isso desconecta o seu WhatsApp do Teo e apaga para sempre as conversas, as fichas das pessoas, o que ele aprendeu
+              Isso desconecta o seu WhatsApp do {MARCA.nome} e apaga para sempre as conversas, as fichas das pessoas, o que ele aprendeu
               sobre você e as conexões com agentes. Não dá para desfazer.
             </p>
             <Input label="Digite EXCLUIR para confirmar" value={confirmacao} onChange={(e) => setConfirmacao(e.target.value)} fullWidth />

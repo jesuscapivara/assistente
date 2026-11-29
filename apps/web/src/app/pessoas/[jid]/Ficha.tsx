@@ -7,6 +7,7 @@ import { Badge, Button, Input } from "ui";
 import { PageHeader, Panel, PanelBody, PanelHeader, PanelTitle, PanelSubtitle } from "@/componentes/casca";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { agir, haQuanto, horario, type FichaPessoa } from "@/lib/app";
+import { MARCA } from "@/lib/marca";
 
 const RELACOES = ["cliente", "fornecedor", "parceiro", "familia", "amigo", "colega", "outro"];
 const AUTONOMIA: [string, string][] = [
@@ -94,8 +95,8 @@ export function Ficha({ f }: { f: FichaPessoa }) {
       <Panel>
         <PanelHeader>
           <div>
-            <PanelTitle>O que o Teo sabe</PanelTitle>
-            <PanelSubtitle>O que o Teo entendeu das conversas. Corrija o que estiver errado.</PanelSubtitle>
+            <PanelTitle>O que o {MARCA.nome} sabe</PanelTitle>
+            <PanelSubtitle>O que o {MARCA.nome} entendeu das conversas. Corrija o que estiver errado.</PanelSubtitle>
           </div>
         </PanelHeader>
         <PanelBody>
@@ -155,7 +156,7 @@ export function Ficha({ f }: { f: FichaPessoa }) {
       <Panel>
         <PanelHeader>
           <div>
-            <PanelTitle>Como o Teo trata essa pessoa</PanelTitle>
+            <PanelTitle>Como o {MARCA.nome} trata essa pessoa</PanelTitle>
           </div>
         </PanelHeader>
         <PanelBody>
@@ -213,7 +214,7 @@ export function Ficha({ f }: { f: FichaPessoa }) {
       <Panel>
         <PanelHeader>
           <div>
-            <PanelTitle>Ou diga ao Teo o que ele entendeu errado</PanelTitle>
+            <PanelTitle>Ou diga ao {MARCA.nome} o que ele entendeu errado</PanelTitle>
             <PanelSubtitle>Ele relê a conversa e corrige a leitura (situação, quem espera quem).</PanelSubtitle>
           </div>
         </PanelHeader>

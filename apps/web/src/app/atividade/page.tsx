@@ -4,6 +4,7 @@ import { Badge } from "ui";
 import { Casca, EmptyState, PageHeader, Panel, PanelBody, PanelHeader, PanelSubtitle, PanelTitle } from "@/componentes/casca";
 import { horario, type DadosAtividade } from "@/lib/app";
 import { lerApi, lerSessao } from "@/lib/sessao";
+import { MARCA } from "@/lib/marca";
 
 export const dynamic = "force-dynamic";
 
@@ -50,7 +51,7 @@ export default async function PaginaAtividade() {
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }}>
       <div className="mx-auto max-w-6xl">
-        <PageHeader titulo="Atividade" descricao="Tudo o que saiu em seu nome, por onde saiu, e o que o seu agente fez pelo Teo." />
+        <PageHeader titulo="Atividade" descricao={`Tudo o que saiu em seu nome, por onde saiu, e o que o seu agente fez pelo ${MARCA.nome}.`} />
         {!d ? (
           <p className="text-sm text-[var(--color-text-secondary)]">O seu assistente não respondeu agora. Recarregue em instantes.</p>
         ) : (
@@ -82,7 +83,7 @@ export default async function PaginaAtividade() {
                   </ul>
                 ) : (
                   <div className="p-4">
-                    <EmptyState title="Nada enviado ainda." hint="Quando o Teo mandar algo em seu nome, aparece aqui." />
+                    <EmptyState title="Nada enviado ainda." hint={`Quando o ${MARCA.nome} mandar algo em seu nome, aparece aqui.`} />
                   </div>
                 )}
               </PanelBody>
@@ -111,7 +112,7 @@ export default async function PaginaAtividade() {
                   </ul>
                 ) : (
                   <div className="p-4">
-                    <EmptyState title="Nada ainda." hint="Quando o seu agente mudar algo ou enviar pelo Teo, aparece aqui." />
+                    <EmptyState title="Nada ainda." hint={`Quando o seu agente mudar algo ou enviar pelo ${MARCA.nome}, aparece aqui.`} />
                   </div>
                 )}
               </PanelBody>

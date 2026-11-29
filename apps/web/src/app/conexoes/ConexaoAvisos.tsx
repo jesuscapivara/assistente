@@ -5,6 +5,7 @@ import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle } fr
 import { BellRing, Pin, UserPlus } from "lucide-react";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
+import { MARCA } from "@/lib/marca";
 
 interface Situacao {
   /** O grupo do Teo ("✨ Teo KoreOS · Nome") no WhatsApp, com um número da frota do Teo (o canal principal). */
@@ -75,7 +76,7 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
   async function ligarPush() {
     setMsg(null);
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      return setMsg({ tipo: "erro", texto: ios.aparelho ? "No iPhone, primeiro adicione o Teo à tela de início (abaixo) e abra por lá." : "Este navegador não recebe notificações." });
+      return setMsg({ tipo: "erro", texto: ios.aparelho ? `No iPhone, primeiro adicione o ${MARCA.nome} à tela de início (abaixo) e abra por lá.` : "Este navegador não recebe notificações." });
     }
     setOcupado("push");
     try {
@@ -124,7 +125,7 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
         <div>
           <CardTitle>Avisos</CardTitle>
           <CardSubtitle>
-            Por onde o Teo te avisa na hora: resposta que você esperava, pessoa importante, golpe, prazo. O WhatsApp não notifica mensagem
+            Por onde o {MARCA.nome} te avisa na hora: resposta que você esperava, pessoa importante, golpe, prazo. O WhatsApp não notifica mensagem
             sua para você mesmo, então ligue pelo menos um destes.
           </CardSubtitle>
         </div>
@@ -146,17 +147,17 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
                     <LogoMarca marca="whatsapp" />
                     <div className="min-w-0">
                       <p className="m-0 text-sm font-medium text-[var(--color-text-primary)]">
-                        Grupo do Teo no seu WhatsApp <span className="text-[var(--state-ok-text)]">· ligado</span>
+                        Grupo do {MARCA.nome} no seu WhatsApp <span className="text-[var(--state-ok-text)]">· ligado</span>
                       </p>
                       <p className="m-0 text-caption text-[var(--color-text-secondary)]">
-                        Os avisos chegam lá, com notificação, pelo número do Teo {fone(s.grupo.numero)}.
+                        Os avisos chegam lá, com notificação, pelo número do {MARCA.nome} {fone(s.grupo.numero)}.
                       </p>
                     </div>
                   </div>
                   <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <span className="flex items-start gap-2 rounded-lg bg-[var(--color-surface)] px-3 py-2 text-caption text-[var(--color-text-secondary)]">
                       <UserPlus size={16} aria-hidden className="mt-px shrink-0 text-[var(--accent-text)]" />
-                      Salve o número do Teo nos contatos: toque no nome dele no grupo e em “Adicionar contato”.
+                      Salve o número do {MARCA.nome} nos contatos: toque no nome dele no grupo e em “Adicionar contato”.
                     </span>
                     <span className="flex items-start gap-2 rounded-lg bg-[var(--color-surface)] px-3 py-2 text-caption text-[var(--color-text-secondary)]">
                       <Pin size={16} aria-hidden className="mt-px shrink-0 text-[var(--accent-text)]" />
@@ -168,8 +169,8 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
                 <div className="flex items-center gap-3 rounded-xl border border-dashed border-[var(--color-border)] px-3 py-2.5">
                   <LogoMarca marca="whatsapp" />
                   <p className="m-0 text-caption text-[var(--color-text-secondary)]">
-                    <strong className="text-[var(--color-text-primary)]">Grupo do Teo:</strong> estamos preparando o seu. Ele aparece no seu WhatsApp
-                    sozinho, com o número do Teo dentro, e os avisos passam a chegar lá com notificação.
+                    <strong className="text-[var(--color-text-primary)]">Grupo do {MARCA.nome}:</strong> estamos preparando o seu. Ele aparece no seu WhatsApp
+                    sozinho, com o número do {MARCA.nome} dentro, e os avisos passam a chegar lá com notificação.
                   </p>
                 </div>
               )
@@ -217,13 +218,13 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
             </Linha>
             {ios.aparelho && !ios.instalado ? (
               <p className="text-caption text-[var(--color-text-secondary)]">
-                No iPhone: toque em Compartilhar › Adicionar à Tela de Início, abra o Teo por lá e ligue a notificação.
+                No iPhone: toque em Compartilhar › Adicionar à Tela de Início, abra o {MARCA.nome} por lá e ligue a notificação.
               </p>
             ) : null}
 
             <Linha
               visual={<LogoMarca marca="whatsapp" />}
-              titulo="WhatsApp do KoreOS"
+              titulo={`WhatsApp do ${MARCA.koreos ? "KoreOS" : MARCA.nome}`}
               descricao="Os avisos chegam de um número da plataforma, que toca como qualquer conversa."
               disponivel={s.whatsapp.disponivel}
               ligado={s.whatsapp.ligado}

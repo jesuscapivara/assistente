@@ -1,6 +1,7 @@
 import { cadastroPermitido } from "./auth.js";
 import type { Db } from "./db.js";
 import { digitosNacionais, validarCelularBr } from "./telefone_br.js";
+import { MARCA } from "./marca.js";
 
 /**
  * Cobrança do KoreOS Teo (28/11/2026, decisão do Lucas: mensal fixo, Asaas do KoreOS, sem
@@ -92,7 +93,7 @@ export class AsaasErro extends Error {
 const semCerteza = (err: unknown) => !(err instanceof AsaasErro && err.status >= 400 && err.status < 500);
 
 const MENSAGEM_SEM_CONFIRMACAO =
-  'O Asaas não confirmou a cobrança a tempo. Não pague por outro meio: se o pagamento passou, o Teo libera sozinho em alguns minutos. Aguarde e use "Conferir de novo".';
+  `O Asaas não confirmou a cobrança a tempo. Não pague por outro meio: se o pagamento passou, o ${MARCA.nome} libera sozinho em alguns minutos. Aguarde e use "Conferir de novo".`;
 /** Por quanto tempo uma tentativa sem resposta ainda é procurada no Asaas antes de criar outra. */
 const JANELA_INCERTA_MS = 30 * 60 * 1000;
 const FORMAS = new Set<FormaAsaas>(["CREDIT_CARD", "PIX", "BOLETO"]);
@@ -150,7 +151,7 @@ export function criarCobranca(o: OpcoesCobranca) {
     if (!o.apiKey) throw new Error("cobrança não configurada");
     const r = await f(`${o.apiUrl.replace(/\/+$/, "")}${caminho}`, {
       method: metodo,
-      headers: { access_token: o.apiKey, "Content-Type": "application/json", Accept: "application/json", "User-Agent": "KoreOS-Teo" },
+      headers: { access_token: o.apiKey, "Content-Type": "application/json", Accept: "application/json", "User-Agent": MARCA.agente },
       body: corpo ? JSON.stringify(corpo) : undefined,
       signal: AbortSignal.timeout(15_000),
     });
@@ -305,7 +306,7 @@ export function criarCobranca(o: OpcoesCobranca) {
         value: o.precoCentavos / 100,
         nextDueDate: new Date(agora.getTime() - 3 * 3600_000).toISOString().slice(0, 10),
         cycle: "MONTHLY",
-        description: "KoreOS Teo, assinatura mensal",
+        description: `${MARCA.nomeCompleto}, assinatura mensal`,
         externalReference: REFERENCIA(u.id),
       };
       try {
@@ -428,7 +429,7 @@ export function criarCobranca(o: OpcoesCobranca) {
           continue;
         }
         try {
-          await asaas("POST", `/payments/${c.id}/refund`, { description: `Garantia de ${o.garantiaDias} dias do KoreOS Teo` });
+          await asaas("POST", `/payments/${c.id}/refund`, { description: `Garantia de ${o.garantiaDias} dias do ${MARCA.nomeCompleto}` });
           r.estornadas.push(c.id);
         } catch {
           r.manual.push({ id: c.id, valor: c.value });

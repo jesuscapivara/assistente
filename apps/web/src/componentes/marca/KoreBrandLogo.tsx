@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { cn } from "ui";
+import { MARCA } from "@/lib/marca";
 
 /*
  * Copiado de ro7/vm/frontend/src/components/KoreBrandLogo.tsx. Lá a variante sai do
@@ -41,6 +42,15 @@ type KoreBrandLogoProps = {
 
 export function KoreBrandLogo({ size = "lg", className, priority = false, comTeo = true }: KoreBrandLogoProps) {
   const classe = cn("object-contain", SIZE_CLASSES[size]);
+  // Outra marca (NEXT_PUBLIC_MARCA_ID com desenhos em public/marcas/<id>): o logo dela já traz o nome.
+  if (MARCA.propria) {
+    return (
+      <span className={cn("inline-flex items-center", className)}>
+        <Image src={MARCA.logoClaro} alt={MARCA.nomeCompleto} width={320} height={96} className={cn(classe, "dark:hidden")} priority={priority} />
+        <Image src={MARCA.logoEscuro} alt={MARCA.nomeCompleto} width={320} height={96} className={cn(classe, "hidden dark:block")} priority={priority} />
+      </span>
+    );
+  }
   return (
     <span className={cn("inline-flex items-center gap-2", className)}>
       <Image src={KORE_LOGO_ON_LIGHT_BG} alt="KoreOS" width={320} height={96} className={cn(classe, "dark:hidden")} priority={priority} />

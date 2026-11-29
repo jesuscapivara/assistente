@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
+import { MARCA } from "@/lib/marca";
 
 /** KoreOS: o token MCP (kore_mcp_…) para o Teo consultar projetos, tarefas e contas. */
 export function ConexaoKoreos({ ligado, habilitado }: { ligado: boolean; habilitado: boolean }) {
@@ -32,7 +33,7 @@ export function ConexaoKoreos({ ligado, habilitado }: { ligado: boolean; habilit
       <CardHeader>
         <div>
           <CardTitle>KoreOS</CardTitle>
-          <CardSubtitle>Projetos, tarefas, clientes e as contas do dia no resumo e nas perguntas ao Teo.</CardSubtitle>
+          <CardSubtitle>Projetos, tarefas, clientes e as contas do dia no resumo e nas perguntas ao {MARCA.nome}.</CardSubtitle>
         </div>
         {ligado ? <Badge>Ligado</Badge> : null}
       </CardHeader>

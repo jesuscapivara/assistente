@@ -5,6 +5,7 @@ import type { Db } from "./db.js";
 import { criarTelegram } from "./telegram.js";
 import { lerMensagem } from "./whatsapp/evento.js";
 import { criarEvolution } from "./whatsapp/evolution.js";
+import { MARCA } from "./marca.js";
 
 /**
  * Central de avisos do KoreOS Teo (28/11/2026). O WhatsApp não notifica mensagem da própria
@@ -106,7 +107,7 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
     let entregou = false;
     const limpo = semMarcacao(texto);
     const [titulo, ...resto] = limpo.split("\n");
-    const corpo = JSON.stringify({ titulo: titulo.slice(0, 120) || "Teo", texto: resto.join("\n").trim().slice(0, 400), url: "/inicio" });
+    const corpo = JSON.stringify({ titulo: titulo.slice(0, 120) || MARCA.nome, texto: resto.join("\n").trim().slice(0, 400), url: "/inicio" });
     for (const s of r.rows) {
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, corpo, { TTL: 3600 });
@@ -237,19 +238,19 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
               if (inicio) {
                 const id = inicio[1] ? await central.consumirCodigo(inicio[1], "telegram") : null;
                 if (!id) {
-                  await responder(chatId, `Para receber os avisos do seu Teo aqui, abra ${o.urlPublica}/conexoes › Avisos › Telegram.`);
+                  await responder(chatId, `Para receber os avisos do seu ${MARCA.nome} aqui, abra ${o.urlPublica}/conexoes › Avisos › Telegram.`);
                   continue;
                 }
                 await db.query("UPDATE assistentes SET telegram_chat_id = NULL WHERE telegram_chat_id = $1", [chatId]);
                 await db.query("UPDATE assistentes SET telegram_chat_id = $2 WHERE id = $1", [id, chatId]);
-                await responder(chatId, "Pronto: os avisos do seu Teo chegam aqui. Você também pode responder e pedir por aqui, como no WhatsApp.");
+                await responder(chatId, `Pronto: os avisos do seu ${MARCA.nome} chegam aqui. Você também pode responder e pedir por aqui, como no WhatsApp.`);
                 o.log.info({ assistente: id }, "Telegram de avisos ligado");
                 continue;
               }
               const dono = await db.query<{ id: string }>("SELECT id FROM assistentes WHERE telegram_chat_id = $1", [chatId]);
               const assistente = dono.rows[0]?.id;
               if (!assistente) {
-                await responder(chatId, `Este chat não está ligado a nenhum Teo. Abra ${o.urlPublica}/conexoes › Avisos › Telegram.`);
+                await responder(chatId, `Este chat não está ligado a nenhum ${MARCA.nome}. Abra ${o.urlPublica}/conexoes › Avisos › Telegram.`);
                 continue;
               }
               if (typeof m.text === "string") await o.encaminhar(assistente, { texto: m.text }).catch((err) => o.log.warn({ err: String(err).slice(0, 200) }, "comando pelo Telegram falhou"));
@@ -264,7 +265,7 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
               }
             }
           } catch (err) {
-            o.log.warn({ err: String(err).replace(tg.token, "***").slice(0, 200) }, "Telegram do Teo: leitura falhou, tento de novo");
+            o.log.warn({ err: String(err).replace(tg.token, "***").slice(0, 200) }, `Telegram do ${MARCA.nome}: leitura falhou, tento de novo`);
             await new Promise((r) => setTimeout(r, 10_000));
           }
         }
@@ -295,7 +296,7 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
         }
         await db.query("UPDATE assistentes SET aviso_whatsapp = NULL WHERE aviso_whatsapp = $1", [numero]);
         await db.query("UPDATE assistentes SET aviso_whatsapp = $2 WHERE id = $1", [id, numero]);
-        await naFila(() => evo.enviarTexto(`${numero}@s.whatsapp.net`, "Pronto: os avisos do seu Teo chegam por aqui. Salve este contato para não perder nenhum."));
+        await naFila(() => evo.enviarTexto(`${numero}@s.whatsapp.net`, `Pronto: os avisos do seu ${MARCA.nome} chegam por aqui. Salve este contato para não perder nenhum.`));
         o.log.info({ assistente: id }, "WhatsApp de avisos ligado");
         return;
       }

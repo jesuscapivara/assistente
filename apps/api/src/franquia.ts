@@ -7,6 +7,7 @@
  * há franquia nem desvio: o Teo resolve ali mesmo.
  */
 import { gravarEstado, lerEstado, type Db } from "./db.js";
+import { MARCA } from "./marca.js";
 
 export const PERGUNTAS_POR_DIA_PADRAO = 15;
 
@@ -35,7 +36,7 @@ export async function contarPergunta(db: Db, fuso: string, porDia: number, agora
 
 /** Links que abrem o Claude e o ChatGPT já com a pergunta, pedindo para usar o Teo. */
 export function linksDoAgente(pergunta: string): { claude: string; chatgpt: string } {
-  const q = encodeURIComponent(`Use o Teo: ${pergunta.trim()}`.slice(0, 1500));
+  const q = encodeURIComponent(`Use o ${MARCA.nome}: ${pergunta.trim()}`.slice(0, 1500));
   return { claude: `https://claude.ai/new?q=${q}`, chatgpt: `https://chatgpt.com/?q=${q}` };
 }
 
@@ -44,7 +45,7 @@ export function mensagemDoAgente(pergunta: string, motivo: "complexo" | "franqui
   const l = linksDoAgente(pergunta);
   const abertura =
     motivo === "complexo"
-      ? "Essa é melhor no seu agente de IA: ele tem o raciocínio mais forte e o Teo à mão. Toque para abrir já com a pergunta:"
+      ? `Essa é melhor no seu agente de IA: ele tem o raciocínio mais forte e o ${MARCA.nome} à mão. Toque para abrir já com a pergunta:`
       : `Por hoje acabaram as ${porDia} perguntas por aqui (renova à meia-noite). Continue no seu agente, já com a pergunta:`;
   return `${abertura}\n\n• Claude: ${l.claude}\n• ChatGPT: ${l.chatgpt}`;
 }

@@ -4,12 +4,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "ui";
-import { KORE_SIMBOLO } from "@/componentes/marca/KoreBrandLogo";
 import { IconeFixar, IconeSoltar } from "@/componentes/marca/IconesKore";
 import { Avatar, MenuDaConta, type UsuarioDaCasca } from "./MenuDaConta";
 import { MENU } from "./menu";
 import { SidebarNavItem } from "./SidebarNavItem";
 import { useMenuKore } from "./useMenuKore";
+import { MARCA } from "@/lib/marca";
 
 /**
  * Menu lateral do computador (a partir de `md`). Reduzido de
@@ -52,10 +52,10 @@ export function Sidebar({ usuario }: { usuario: UsuarioDaCasca }) {
             className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-[4px] py-1.5 transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[11px] bg-white shadow-(--shadow-button-soft)">
-              <Image src={KORE_SIMBOLO} alt="KoreOS Teo" width={72} height={72} className="h-full w-full object-contain" />
+              <Image src={MARCA.simbolo} alt={MARCA.nomeCompleto} width={72} height={72} className="h-full w-full object-contain" />
             </span>
             <span className={cn("min-w-0 flex-1 truncate text-sm font-semibold leading-tight text-[var(--text-strong)]", ROTULO)}>
-              KoreOS Teo
+              {MARCA.nomeCompleto}
             </span>
           </Link>
           <button

@@ -7,6 +7,7 @@ import { Aviso } from "@/componentes/TelaDeAcesso";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 import type { Agentes } from "@/lib/tipos";
 import { PERMISSOES, rotuloDaPermissao, type Permissao } from "@/lib/permissoes";
+import { MARCA } from "@/lib/marca";
 
 const data = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "nunca";
@@ -51,7 +52,7 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
   const [chave, setChave] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const comando = `claude mcp add --transport http teo ${agentes.endereco}`;
+  const comando = `claude mcp add --transport http ${MARCA.id} ${agentes.endereco}`;
 
   // A página trouxe o estado novo (o agente autorizou em outra aba): vale o do servidor.
   useEffect(() => setAgentes(inicial), [inicial]);
@@ -99,8 +100,8 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
         </a>{" "}
         (na web; depois vale no celular também).
       </>,
-      <>Clique em “Adicionar conector personalizado”, dê o nome “Teo” e cole o endereço acima.</>,
-      <>Clique em Conectar e autorize com esta mesma conta do Teo.</>,
+      <>Clique em “Adicionar conector personalizado”, dê o nome “{MARCA.nome}” e cole o endereço acima.</>,
+      <>Clique em Conectar e autorize com esta mesma conta do {MARCA.nome}.</>,
     ],
     chatgpt: [
       <>
@@ -110,18 +111,18 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
         </a>
         , abra “Configurações avançadas” e ligue o Modo desenvolvedor.
       </>,
-      <>Volte, clique em Criar, dê o nome “Teo”, cole o endereço acima e escolha autenticação OAuth.</>,
-      <>Autorize com esta mesma conta do Teo. Numa conversa, ligue o Teo em “+” › Mais.</>,
+      <>Volte, clique em Criar, dê o nome “{MARCA.nome}”, cole o endereço acima e escolha autenticação OAuth.</>,
+      <>Autorize com esta mesma conta do {MARCA.nome}. Numa conversa, ligue o {MARCA.nome} em “+” › Mais.</>,
     ],
     code: [
       <>No terminal, rode o comando abaixo.</>,
       <>
-        No Claude Code, digite <code>/mcp</code>, escolha “teo” e autorize com esta mesma conta do Teo.
+        No Claude Code, digite <code>/mcp</code>, escolha “{MARCA.id}” e autorize com esta mesma conta do {MARCA.nome}.
       </>,
     ],
     outro: [
       <>No app ou cliente do seu agente, procure “servidor MCP remoto” (ou “conector personalizado”) e cole o endereço acima.</>,
-      <>Autorize com esta mesma conta do Teo quando o navegador abrir.</>,
+      <>Autorize com esta mesma conta do {MARCA.nome} quando o navegador abrir.</>,
       <>Se ele pedir um cabeçalho Authorization em vez de abrir o navegador, crie uma chave pessoal em Avançado, aqui embaixo.</>,
     ],
   };
@@ -134,7 +135,7 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
           <div className="min-w-0">
           <CardTitle>Seu agente de IA</CardTitle>
           <CardSubtitle>
-            O Teo é a memória e as mãos; o cérebro é o seu agente, no plano que você já tem. É nele que você conversa com o Teo. Nada sai sem
+            O {MARCA.nome} é a memória e as mãos; o cérebro é o seu agente, no plano que você já tem. É nele que você conversa com o {MARCA.nome}. Nada sai sem
             o seu sim.
           </CardSubtitle>
           </div>

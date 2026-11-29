@@ -5,6 +5,7 @@ import { Casca, EmptyState, PageHeader, Panel, PanelBody } from "@/componentes/c
 import { haQuanto, type LinhaPessoa } from "@/lib/app";
 import { lerApi, lerSessao } from "@/lib/sessao";
 import { Busca } from "./Busca";
+import { MARCA } from "@/lib/marca";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export default async function PaginaPessoas({ searchParams }: { searchParams: Pr
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }}>
       <div className="mx-auto max-w-6xl">
-        <PageHeader titulo="Pessoas" descricao="O que o Teo sabe de cada um. Abra para corrigir, marcar como importante ou ajustar a autonomia." />
+        <PageHeader titulo="Pessoas" descricao={`O que o ${MARCA.nome} sabe de cada um. Abra para corrigir, marcar como importante ou ajustar a autonomia.`} />
         <div className="mb-4 flex flex-col gap-3">
           <Busca inicial={q.busca ?? ""} filtro={filtro} />
           <div className="flex flex-wrap gap-1.5">

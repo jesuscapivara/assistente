@@ -37,7 +37,20 @@ services:
 
   web:
     image: teo-web:${VERSAO:-local}
-    build: { context: .., dockerfile: apps/web/Dockerfile }
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      # A marca entra no build do web (o Next grava as NEXT_PUBLIC_* no código). Vazias = KoreOS Teo.
+      args:
+        NEXT_PUBLIC_MARCA_ID: ${NEXT_PUBLIC_MARCA_ID:-}
+        NEXT_PUBLIC_MARCA_NOME: ${NEXT_PUBLIC_MARCA_NOME:-}
+        NEXT_PUBLIC_MARCA_NOME_COMPLETO: ${NEXT_PUBLIC_MARCA_NOME_COMPLETO:-}
+        NEXT_PUBLIC_MARCA_DESCRICAO: ${NEXT_PUBLIC_MARCA_DESCRICAO:-}
+        NEXT_PUBLIC_MARCA_COR: ${NEXT_PUBLIC_MARCA_COR:-}
+        NEXT_PUBLIC_MARCA_COR_ESCURO: ${NEXT_PUBLIC_MARCA_COR_ESCURO:-}
+        NEXT_PUBLIC_MARCA_FUNDO: ${NEXT_PUBLIC_MARCA_FUNDO:-}
+        NEXT_PUBLIC_MARCA_KOREOS: ${NEXT_PUBLIC_MARCA_KOREOS:-}
+        NEXT_PUBLIC_MARCA_SITE: ${NEXT_PUBLIC_MARCA_SITE:-}
     restart: unless-stopped
     env_file: .env
     healthcheck:

@@ -2,6 +2,7 @@ import type { Db } from "./db.js";
 import type { Email, Google } from "./google.js";
 import * as repo from "./repo.js";
 import { dispararEvento } from "./webhook_saida.js";
+import { MARCA } from "./marca.js";
 
 /**
  * E-mail por encaminhamento (28/11/2026). O Teo deixou de pedir o Gmail ao Google: os escopos
@@ -13,7 +14,7 @@ import { dispararEvento } from "./webhook_saida.js";
  */
 
 export const SEM_GMAIL =
-  "O Teo não acessa o seu Gmail diretamente. Para ler, rascunhar ou enviar e-mail, use o conector do Gmail do seu agente (Claude ou ChatGPT).";
+  `O ${MARCA.nome} não acessa o seu Gmail diretamente. Para ler, rascunhar ou enviar e-mail, use o conector do Gmail do seu agente (Claude ou ChatGPT).`;
 
 export interface EmailRecebido {
   id: string;
@@ -113,7 +114,7 @@ export function comCaixaEncaminhada(g: Google, db: Db): Google {
     emails: (busca, max) => buscarNaCaixa(db, busca, max),
     async email(id) {
       const r = await db.query("SELECT id, de, para, assunto, texto, data, message_id FROM emails_recebidos WHERE id = $1 OR message_id = $1", [id]);
-      if (!r.rows[0]) throw new Error("E-mail não encontrado entre os encaminhados ao Teo.");
+      if (!r.rows[0]) throw new Error(`E-mail não encontrado entre os encaminhados ao ${MARCA.nome}.`);
       return comoEmail(r.rows[0]);
     },
     rascunhoEmail: async () => {

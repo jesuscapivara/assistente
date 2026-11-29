@@ -41,6 +41,7 @@ import { criarTelegram } from "./telegram.js";
 import { ligarContaTelegram } from "./telegram_conta.js";
 import { transcrever } from "./transcricao.js";
 import { criarEvolution } from "./whatsapp/evolution.js";
+import { MARCA } from "./marca.js";
 
 const cfg = lerConfig();
 const db = abrirDb(cfg.DATABASE_URL);
@@ -338,7 +339,7 @@ async function respostaAoConvite(texto: string): Promise<boolean> {
         feitos.push(`• *${e.titulo}* já estava na agenda`);
         continue;
       }
-      await google.criarEvento({ titulo: e.titulo, inicio: e.inicio, fim: e.fim, local: e.local ?? undefined, descricao: "Lançado pelo Teo a partir de um convite (.ics)." });
+      await google.criarEvento({ titulo: e.titulo, inicio: e.inicio, fim: e.fim, local: e.local ?? undefined, descricao: `Lançado pelo ${MARCA.nome} a partir de um convite (.ics).` });
       feitos.push(`• *${e.titulo}* lançado ✅`);
     } catch (err) {
       app.log.warn({ err: String(err).slice(0, 200) }, "lançar o .ics na agenda falhou");

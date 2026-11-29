@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button, Checkbox, Input, PasswordInput, PasswordRequirements, passwordMeetsPolicy } from "ui";
 import { Aviso, TelaDeAcesso } from "@/componentes/TelaDeAcesso";
 import { authCliente, mensagemDeErro } from "@/lib/auth-cliente";
+import { MARCA } from "@/lib/marca";
 
 export default function Cadastro() {
   const router = useRouter();
@@ -42,22 +43,27 @@ export default function Cadastro() {
         </div>
         <label className="flex items-start gap-2 text-sm text-[var(--color-text-secondary)]">
           <Checkbox checked={aceite} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setAceite(e.target.checked)} />
-          <span>
-            Li e aceito os{" "}
-            <Link href="/termos" target="_blank" className="underline">
-              termos
-            </Link>{" "}
-            e a{" "}
-            <Link href="/privacidade" target="_blank" className="underline">
-              política de privacidade
-            </Link>
-            , e entendo que a conexão com o WhatsApp não é oficial e o número pode ser bloqueado.
-          </span>
+          {/* Sem site (MARCA_SITE=0), não há páginas de termos: fica só o aviso do risco do WhatsApp. */}
+          {MARCA.site ? (
+            <span>
+              Li e aceito os{" "}
+              <Link href="/termos" target="_blank" className="underline">
+                termos
+              </Link>{" "}
+              e a{" "}
+              <Link href="/privacidade" target="_blank" className="underline">
+                política de privacidade
+              </Link>
+              , e entendo que a conexão com o WhatsApp não é oficial e o número pode ser bloqueado.
+            </span>
+          ) : (
+            <span>Entendo que a conexão com o WhatsApp não é oficial e o número pode ser bloqueado.</span>
+          )}
         </label>
         {erro ? (
           <Aviso tipo="erro">
             {erro}
-            {/beta fechado|convite/i.test(erro) ? (
+            {/beta fechado|convite/i.test(erro) && MARCA.koreos ? (
               <>
                 {" "}
                 <a className="font-medium underline" href={`mailto:teo@mail.koreos.pro?subject=Convite%20para%20o%20Teo&body=${encodeURIComponent(`Quero testar o Teo. Meu e-mail: ${email}`)}`}>

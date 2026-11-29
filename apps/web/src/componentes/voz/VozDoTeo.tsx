@@ -26,6 +26,7 @@ import { Button, cn } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { LadrilhoIcone } from "@/componentes/marca/Logos";
 import { Ditado } from "./Ditado";
+import { MARCA } from "@/lib/marca";
 
 type Tom = "direto" | "amigavel" | "formal" | "descontraido";
 type Tamanho = "curto" | "medio" | "detalhado";
@@ -165,7 +166,7 @@ export function VozDoTeo({ nomeSugerido = "", aoSalvar, compacto = false }: { no
     // Compacto (dentro do passo a passo, numa coluna estreita): a prévia e o Salvar vêm no fim.
     <div className={cn("grid grid-cols-1 items-start gap-4", !compacto && "lg:grid-cols-[minmax(0,1fr)_320px]")}>
       <div className="flex flex-col gap-3">
-        <Pergunta n={1} icone={UserRound} tom="acento" titulo="Como o Teo te chama?">
+        <Pergunta n={1} icone={UserRound} tom="acento" titulo={`Como o ${MARCA.nome} te chama?`}>
           <input
             value={v.apelido}
             onChange={(e) => muda({ apelido: e.target.value })}
@@ -241,7 +242,7 @@ export function VozDoTeo({ nomeSugerido = "", aoSalvar, compacto = false }: { no
           </div>
         </Pergunta>
 
-        <Pergunta n={6} icone={ShieldAlert} tom="info" titulo="O que mais importa para você?" dica="Pode marcar vários. O Teo prioriza isso ao resumir e ao avisar.">
+        <Pergunta n={6} icone={ShieldAlert} tom="info" titulo="O que mais importa para você?" dica={`Pode marcar vários. O ${MARCA.nome} prioriza isso ao resumir e ao avisar.`}>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {FOCOS.map((f) => {
               const ativo = v.foco.includes(f.id);

@@ -11,6 +11,7 @@ import { CreditCard } from "lucide-react";
 import { Alert, Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
 import { ContratarModal, type FormaAsaas, type TitularSalvo } from "@/componentes/cobranca/ContratarModal";
 import { CancelarModal } from "@/componentes/cobranca/CancelarModal";
+import { MARCA } from "@/lib/marca";
 
 interface Situacao {
   acesso: boolean;
@@ -61,7 +62,7 @@ export function Assinatura() {
   const consultarSituacao = useCallback(async () => Boolean((await carregar())?.acesso), [carregar]);
   const aoPagar = useCallback(() => {
     setPagando(false);
-    setAviso("Pagamento confirmado. O seu Teo já está ligado.");
+    setAviso(`Pagamento confirmado. O seu ${MARCA.nome} já está ligado.`);
     void carregar();
   }, [carregar]);
 
@@ -84,12 +85,12 @@ export function Assinatura() {
     s.status === "ativa"
       ? { t: "Próxima cobrança", d: `${dataCurta(s.pago_ate)}${forma ? ` · ${forma}` : ""}` }
       : s.status === "atrasada"
-        ? { t: "Cobrança pendente", d: "Regularize para o Teo seguir lendo e avisando." }
+        ? { t: "Cobrança pendente", d: `Regularize para o ${MARCA.nome} seguir lendo e avisando.` }
         : s.status === "cancelada"
           ? s.acesso
             ? { t: "Acesso até", d: `${dataCurta(s.pago_ate)} · sem novas cobranças depois disso` }
-            : { t: "Assinatura encerrada", d: "Assine de novo para o Teo voltar. A sua memória está guardada." }
-          : { t: "Primeiro pagamento", d: "O Teo começa a ler e avisar assim que o pagamento for confirmado." };
+            : { t: "Assinatura encerrada", d: `Assine de novo para o ${MARCA.nome} voltar. A sua memória está guardada.` }
+          : { t: "Primeiro pagamento", d: `O ${MARCA.nome} começa a ler e avisar assim que o pagamento for confirmado.` };
   const podePagar = s.status !== "ativa" || !s.acesso;
   const temCobrancaAberta = Boolean(s.fatura_url) && (s.status === "aguardando" || s.status === "atrasada");
 
@@ -103,7 +104,7 @@ export function Assinatura() {
             </span>
             <div className="min-w-0">
               <CardTitle>Sua assinatura</CardTitle>
-              <CardSubtitle>Cobrança pelo Asaas, gerenciada aqui no Teo.</CardSubtitle>
+              <CardSubtitle>Cobrança pelo Asaas, gerenciada aqui no {MARCA.nome}.</CardSubtitle>
             </div>
           </div>
           {selo}
@@ -112,12 +113,12 @@ export function Assinatura() {
           {aviso ? <Alert variant="success">{aviso}</Alert> : null}
           {s.status === "atrasada" ? (
             <Alert variant="error" title="Pagamento pendente">
-              A última cobrança não passou. Pague agora para o Teo seguir ligado.
+              A última cobrança não passou. Pague agora para o {MARCA.nome} seguir ligado.
             </Alert>
           ) : null}
 
           <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
-            <span className="text-[34px] font-light leading-none tracking-[-0.02em] text-[var(--color-text-primary)]">Teo</span>
+            <span className="text-[34px] font-light leading-none tracking-[-0.02em] text-[var(--color-text-primary)]">{MARCA.nome}</span>
             <span className="text-[15px] font-medium text-[var(--color-text-secondary)]">{reais(s.preco_centavos)}/mês</span>
           </div>
           <div className="rounded-xl border border-[var(--color-border)] px-3 py-2.5">
@@ -132,7 +133,7 @@ export function Assinatura() {
           <div className="flex flex-wrap items-center gap-2">
             {podePagar ? (
               <Button type="button" variant="primary" onClick={() => setPagando(true)}>
-                {temCobrancaAberta ? "Pagar agora" : s.status === "cancelada" ? "Assinar de novo" : "Assinar o Teo"}
+                {temCobrancaAberta ? "Pagar agora" : s.status === "cancelada" ? "Assinar de novo" : `Assinar o ${MARCA.nome}`}
               </Button>
             ) : null}
             {s.status === "ativa" || s.status === "atrasada" ? (
@@ -171,7 +172,7 @@ export function Assinatura() {
               ? r.manual.length
                 ? "Assinatura cancelada. O cartão e o Pix voltam pelo Asaas; o boleto, a equipe devolve por Pix e escreve para você."
                 : "Assinatura cancelada. O valor volta pelo Asaas em alguns dias."
-              : "Assinatura cancelada. O Teo segue até o fim do período pago.",
+              : `Assinatura cancelada. O ${MARCA.nome} segue até o fim do período pago.`,
           );
           void carregar();
         }}

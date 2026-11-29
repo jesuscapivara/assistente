@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Db } from "./db.js";
+import { MARCA } from "./marca.js";
 
 /**
  * Entrada de e-mail do KoreOS Teo (28/11/2026). O Teo não pede o Gmail ao Google (escopo
@@ -142,7 +143,7 @@ export async function tratarEmailRecebido(deps: DepsEntrada, evento: { type?: st
       // Não vai para a caixa: é o Gmail pedindo para confirmar o encaminhamento.
       await deps.avisar(
         d.id,
-        `📧 O Gmail pediu para confirmar o encaminhamento ao Teo.${conf.codigo ? ` Código de confirmação: ${conf.codigo}` : ""}${conf.link ? `\nOu abra: ${conf.link}` : ""}`,
+        `📧 O Gmail pediu para confirmar o encaminhamento ao ${MARCA.nome}.${conf.codigo ? ` Código de confirmação: ${conf.codigo}` : ""}${conf.link ? `\nOu abra: ${conf.link}` : ""}`,
       );
       continue;
     }

@@ -12,6 +12,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Db } from "./db.js";
+import { MARCA } from "./marca.js";
 
 export const ESCOPO = "mcp";
 const CODIGO_MS = 10 * 60 * 1000;
@@ -47,7 +48,7 @@ export function metadadosDoRecurso(origem: string) {
     bearer_methods_supported: ["header"],
     // offline_access: o ChatGPT pede para receber refresh token (o Teo sempre entrega).
     scopes_supported: [ESCOPO, "offline_access"],
-    resource_name: "KoreOS Teo",
+    resource_name: `${MARCA.nomeCompleto}`,
   };
 }
 

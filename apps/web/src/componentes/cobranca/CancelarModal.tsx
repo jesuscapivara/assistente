@@ -8,6 +8,7 @@
 import { useState, type FormEvent } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Alert, Button, Modal, ModalBody, ModalFooter, ModalHeader } from "ui";
+import { MARCA } from "@/lib/marca";
 
 type Props = {
   open: boolean;
@@ -29,13 +30,13 @@ export function CancelarModal({ open, onClose, naGarantia, garantiaDias, pagoAte
       Você está dentro dos {garantiaDias} dias de garantia. A assinatura será cancelada <strong>imediatamente</strong>.
     </>
   ) : (
-    <>A renovação mensal do Teo será cancelada.</>
+    <>A renovação mensal do {MARCA.nome} será cancelada.</>
   );
   const acesso = naGarantia
-    ? "O Teo para de ler e avisar na hora. A sua memória fica guardada se você voltar."
+    ? `O ${MARCA.nome} para de ler e avisar na hora. A sua memória fica guardada se você voltar.`
     : pagoAte
-      ? `Você mantém o Teo até ${pagoAte}. Não haverá novas cobranças depois dessa data.`
-      : "Você mantém o Teo até o fim do período já pago. Não haverá novas cobranças depois dele.";
+      ? `Você mantém o ${MARCA.nome} até ${pagoAte}. Não haverá novas cobranças depois dessa data.`
+      : `Você mantém o ${MARCA.nome} até o fim do período já pago. Não haverá novas cobranças depois dele.`;
   const reembolso = naGarantia
     ? "O valor volta inteiro: no cartão e no Pix, o estorno é automático pelo Asaas; no boleto, a equipe pede a sua chave Pix por e-mail e devolve em até 5 dias úteis."
     : "Sem reembolso do período já pago, conforme os termos de uso.";
@@ -63,7 +64,7 @@ export function CancelarModal({ open, onClose, naGarantia, garantiaDias, pagoAte
 
   return (
     <Modal open={open} onClose={onClose} size="md" closeOnOverlayClick={!enviando}>
-      <ModalHeader onClose={onClose} descricao="O motivo é opcional, mas ajuda a melhorar o Teo.">
+      <ModalHeader onClose={onClose} descricao={`O motivo é opcional, mas ajuda a melhorar o ${MARCA.nome}.`}>
         Cancelar assinatura
       </ModalHeader>
       <form onSubmit={confirmar}>
