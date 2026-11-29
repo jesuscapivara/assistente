@@ -369,17 +369,19 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect(ia.sistemasDoAgente[1]).not.toMatch(/AGENTE:/);
   });
 
-  it("Completo: o leve responde o rápido e passa o difícil ao modelo forte; franquia sem link", async () => {
-    const completo = { ...deps, franquia: { porDia: 2, desviar: false } };
-    ia.respostaDoAgente = "AGENTE: escrever a proposta da obra do Largo";
-    ia.respostaDoForte = "Proposta pronta: …";
+  it("Completo: tudo no leve, sem desvio; o forte só quando a pessoa pede; franquia sem link", async () => {
+    const completo = { ...deps, franquia: { porDia: 3, desviar: false } };
+    ia.respostaDoForte = "Proposta pronta, com calma: …";
     await tratarComando(completo, "escreve uma proposta completa para a obra do Largo");
+    expect(ia.pesos).toEqual(["leve"]);
+    expect(ia.sistemasDoAgente[0]).not.toMatch(/AGENTE:/);
+    expect(avisos[0]).toBe("resposta do agente");
+    await tratarComando(completo, "pensa com calma e revisa essa proposta");
     expect(ia.pesos).toEqual(["leve", "normal"]);
-    expect(ia.sistemasDoAgente[1]).not.toMatch(/AGENTE:/);
-    expect(avisos[0]).toBe("Proposta pronta: …");
+    expect(avisos[1]).toBe("Proposta pronta, com calma: …");
     await tratarComando(completo, "e a agenda?");
     await tratarComando(completo, "mais uma");
-    expect(avisos.at(-1)).toMatch(/acabaram as 2 perguntas do seu plano/);
+    expect(avisos.at(-1)).toMatch(/acabaram as 3 perguntas do seu plano/);
     expect(avisos.at(-1)).not.toContain("claude.ai");
   });
 

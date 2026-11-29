@@ -697,13 +697,24 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
       ferramentas,
       mcp: koreos ? { nome: "koreos", ...koreos } : undefined,
     });
+  // Completo: tudo no leve. No benchmark cego de 29/11/2026 (Lucas, 10 perguntas reais), o Haiku
+  // com este prompt teve 4,2 nas difíceis contra 4,0 do Sonnet, a 1/22 do custo. O forte só
+  // entra quando a pessoa pede que pense com calma.
+  if (deps.franquia && !deps.franquia.desviar) {
+    return (await perguntar(pedeCapricho(texto) ? "normal" : "leve", false)) || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
+  }
   const resposta = await perguntar("leve", Boolean(deps.franquia));
-  // O leve viu que o pedido é pesado. Solo e Duo: o link que abre o agente da pessoa já com a
-  // pergunta. Completo: o mesmo pedido vai ao modelo forte (modelo misto do roadmap, seção 4).
+  // Solo e Duo: o leve viu que o pedido é pesado e devolve o link que abre o agente da pessoa
+  // já com a pergunta.
   const desviado = deps.franquia && resposta ? pedidoDesviado(resposta) : null;
-  if (desviado && deps.franquia!.desviar) return mensagemDoAgente(desviado, "complexo", deps.franquia!.porDia);
-  if (desviado) return (await perguntar("normal", false)) || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
+  if (desviado) return mensagemDoAgente(desviado, "complexo", deps.franquia!.porDia);
   return resposta || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
+}
+
+/** "Pensa com calma", "capricha", "analisa a fundo": a pessoa pede o modelo forte. */
+export function pedeCapricho(texto: string): boolean {
+  const t = texto.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  return /\b(pensa com calma|pense com calma|capricha|caprichado|analisa a fundo|analise a fundo|detalhadamente|pensa bem nisso|pense bem nisso)\b/.test(t);
 }
 
 /**
