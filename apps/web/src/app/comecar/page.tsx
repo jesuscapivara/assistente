@@ -18,6 +18,7 @@ import { VozDoTeo } from "@/componentes/voz/VozDoTeo";
 export const dynamic = "force-dynamic";
 
 interface Avisos {
+  grupo?: { ligado: boolean };
   telegram: { ligado: boolean };
   push: { aparelhos: number };
   whatsapp: { ligado: boolean };
@@ -49,7 +50,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
 
   const whatsapp = c.whatsapp.estado === "conectado";
   const agente = Boolean(agentes?.conexoes.length);
-  const avisa = Boolean(avisos && (avisos.telegram.ligado || avisos.push.aparelhos > 0 || avisos.whatsapp.ligado));
+  const avisa = Boolean(avisos && (avisos.grupo?.ligado || avisos.telegram.ligado || avisos.push.aparelhos > 0 || avisos.whatsapp.ligado));
   const agenda = c.google.ligado || c.microsoft.ligado;
   const numeros = whatsapp ? await lerApi<Numeros>("/api/teo/app/numeros") : null;
   // A voz mora no espaço do assistente, que nasce com o WhatsApp.
@@ -60,7 +61,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
   const pronto = whatsapp && agente;
 
   const canais = avisos
-    ? [avisos.telegram.ligado && "Telegram", avisos.push.aparelhos > 0 && "notificação no celular", avisos.whatsapp.ligado && "WhatsApp do KoreOS"].filter(Boolean).join(", ")
+    ? [avisos.grupo?.ligado && "grupo 🤖 Teo no WhatsApp", avisos.telegram.ligado && "Telegram", avisos.push.aparelhos > 0 && "notificação no celular", avisos.whatsapp.ligado && "WhatsApp do KoreOS"].filter(Boolean).join(", ")
     : "";
   const passos = [
     { chave: "whatsapp", feito: whatsapp, resumo: whatsapp ? `Conectado, número terminado em ${c.whatsapp.numero?.slice(-4) ?? ""}` : "" },

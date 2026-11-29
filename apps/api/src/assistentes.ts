@@ -33,6 +33,10 @@ export interface Assistente {
   env_extra?: string | null;
   google_email?: string | null;
   atualizado_em?: Date | null;
+  /** Grupo "🤖 Teo" e o número da frota que está nele (frota.ts). */
+  frota_id?: string | null;
+  grupo_teo?: string | null;
+  grupo_erro?: string | null;
 }
 
 /** Só dígitos, com DDI. Número brasileiro sem o 55 ganha o 55. Inválido: null. */
@@ -329,6 +333,8 @@ export function ambienteDoAssistente(
     // Avisos vão para a central do produto (Telegram do Teo, notificação do site, WhatsApp do
     // KoreOS), no mesmo container; sem canal ligado, o assistente usa o chat consigo mesmo.
     TEO_AVISOS_URL: `http://127.0.0.1:${base.PORT || 3100}/interno/avisos/${a.id}`,
+    // O grupo "🤖 Teo": o que a pessoa escreve nele é comando, como no chat consigo mesmo.
+    ...(a.grupo_teo ? { TEO_GRUPO_JID: a.grupo_teo } : {}),
     // Links de arquivo que abrem no celular: o produto repassa /t/<id>/* a este processo.
     ...(base.URL_PUBLICA ? { TEO_LINK_BASE: `${base.URL_PUBLICA.replace(/\/+$/, "")}/t/${a.id}` } : {}),
     ...(o.apps?.google && google

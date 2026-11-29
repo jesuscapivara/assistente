@@ -24,6 +24,7 @@ const RESULTADO: Record<string, string> = {
 };
 
 interface Avisos {
+  grupo?: { ligado: boolean };
   telegram: { ligado: boolean };
   push: { aparelhos: number };
   whatsapp: { ligado: boolean };
@@ -61,7 +62,7 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
     {
       id: "avisos",
       nome: "Avisos no celular",
-      ligado: Boolean(avisos && (avisos.telegram.ligado || avisos.push.aparelhos > 0 || avisos.whatsapp.ligado)),
+      ligado: Boolean(avisos && (avisos.grupo?.ligado || avisos.telegram.ligado || avisos.push.aparelhos > 0 || avisos.whatsapp.ligado)),
       visual: <LadrilhoIcone icone={Bell} tom="alerta" />,
     },
     { id: "apps", nome: "Agenda e arquivos", ligado: conexoes.google.ligado || conexoes.microsoft.ligado, visual: <LadrilhoIcone icone={CalendarDays} tom="info" /> },

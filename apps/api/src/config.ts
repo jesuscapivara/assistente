@@ -62,6 +62,8 @@ const Esquema = z.object({
   MICROSOFT_REFRESH_TOKEN: z.string().optional(),
   MICROSOFT_ESCOPOS: z.string().default(""),
   MICROSOFT_CONTAS: z.string().optional(),
+  // O grupo "🤖 Teo" desta pessoa (o produto passa, `frota.ts`).
+  TEO_GRUPO_JID: z.string().optional(),
   // Horário em que dá para marcar coisas ("09-18"), para sugerir horários livres.
   EXPEDIENTE: z
     .string()
@@ -149,8 +151,11 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
 }
 
 /** JIDs que identificam o chat consigo mesmo (canal de controle). */
-export function jidsDoDono(cfg: Pick<Config, "DONO_NUMERO" | "DONO_LIDS">): Set<string> {
+export function jidsDoDono(cfg: Pick<Config, "DONO_NUMERO" | "DONO_LIDS"> & { TEO_GRUPO_JID?: string }): Set<string> {
   const jids = new Set<string>([`${cfg.DONO_NUMERO}@s.whatsapp.net`]);
+  // O grupo "🤖 Teo" (frota.ts, no produto): o que o dono escreve lá é comando; o resto (o número
+  // do Teo respondendo, outro membro) é ignorado e não vira conversa.
+  if (cfg.TEO_GRUPO_JID) jids.add(cfg.TEO_GRUPO_JID);
   for (const lid of cfg.DONO_LIDS.split(",")) {
     const v = lid.trim();
     if (v) jids.add(v.includes("@") ? v : `${v}@lid`);

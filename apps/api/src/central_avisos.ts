@@ -19,7 +19,7 @@ import { criarEvolution } from "./whatsapp/evolution.js";
  * Telegram (ou pelo WhatsApp do KoreOS) voltam ao assistente dela.
  */
 
-export type Canal = "telegram" | "push" | "whatsapp";
+export type Canal = "grupo" | "telegram" | "push" | "whatsapp";
 
 export interface OpcoesCentral {
   db: Db;
@@ -32,6 +32,13 @@ export interface OpcoesCentral {
   encaminhar(assistenteId: string, m: { texto: string } | { audio: Buffer; mimetype: string }): Promise<void>;
   log: { info(o: object, m: string): void; warn(o: object, m: string): void };
   fetcher?: typeof fetch;
+  /**
+   * O grupo "🤖 Teo" da pessoa, pelo número da frota (frota.ts). Vem antes dos outros canais:
+   * toca no WhatsApp, onde a pessoa já está. False: sem grupo, número fora ou teto.
+   */
+  porGrupo?(assistenteId: string, texto: string): Promise<boolean>;
+  /** O grupo e o número do Teo da pessoa, para a tela de avisos. */
+  grupoDe?(assistenteId: string): Promise<{ ligado: boolean; numero: string | null; erro: string | null }>;
 }
 
 /** Teto do WhatsApp do KoreOS: por pessoa por hora e total por hora. */
@@ -132,6 +139,8 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
       );
       const d = r.rows[0];
       if (!d) return [];
+      if (o.porGrupo && (await o.porGrupo(assistenteId, a.texto).catch((err) => (o.log.warn({ err: String(err).slice(0, 200) }, "aviso pelo grupo falhou"), false))))
+        return ["grupo"];
       if (d.telegram_chat_id && (await porTelegram(d.telegram_chat_id, a.texto, a.png).catch((err) => (o.log.warn({ err: String(err).slice(0, 200) }, "aviso pelo Telegram falhou"), false))))
         return ["telegram"];
       const canais: Canal[] = [];
@@ -148,7 +157,9 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
         [assistenteId],
       );
       const inst = await instancia().catch(() => null);
+      const grupo = o.grupoDe ? await o.grupoDe(assistenteId).catch(() => null) : null;
       return {
+        grupo: { disponivel: Boolean(o.grupoDe), ligado: Boolean(grupo?.ligado), numero: grupo?.numero ?? null, erro: grupo?.erro ?? null },
         telegram: { disponivel: Boolean(o.telegram), ligado: Boolean(r.rows[0]?.telegram_chat_id), bot: o.telegram?.bot ?? null },
         push: { disponivel: Boolean(o.vapid), chave: o.vapid?.publica ?? null, aparelhos: r.rows[0]?.aparelhos ?? 0 },
         whatsapp: { disponivel: Boolean(inst), ligado: Boolean(r.rows[0]?.aviso_whatsapp), numero: inst?.numero ?? null },

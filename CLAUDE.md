@@ -46,6 +46,11 @@ branch nela.
 - **Sem Gmail e sem o Drive inteiro no Google do Teo** (Lucas, 28/11/2026): escopos restritos pedem avaliação CASA paga.
   E-mail é com o conector do Gmail do agente; o Teo recebe cópia por encaminhamento (`apps/api/src/entrada_email.ts` no
   produto, `apps/api/src/caixa_email.ts` no assistente) e o Drive é `drive.file`. Não volte a pedir `gmail.*` nem `drive`.
+- **Grupo "🤖 Teo" e frota de números** (Lucas, 29/11/2026; `apps/api/src/frota.ts`, roadmap em `docs/planos/ROADMAP-PLANOS-E-CANAL.md`):
+  o número da própria pessoa cria o grupo com um número da frota, promove e manda o primeiro "oi"; a central de avisos manda pelo
+  grupo antes dos outros canais. O grupo é chat do dono no processo da pessoa (`TEO_GRUPO_JID` em `jidsDoDono`): o que ela escreve é
+  comando, o resto é ignorado. Não afrouxe o aquecimento, a capacidade por número, os tetos por hora nem a fila com intervalo, e o
+  número da frota nunca escreve fora dos grupos 🤖 Teo: um bloqueio derrubaria o canal de muitos clientes.
 - No KoreOS Teo (`TEO_AVISOS_URL`), o `avisar` entrega primeiro à central de avisos do produto
   (`apps/api/src/central_avisos.ts`: Telegram do Teo, notificação do site, WhatsApp do KoreOS); só sem canal ligado
   cai no chat consigo mesmo. Os comandos que chegam por esses canais voltam ao assistente por `/interno/comando`.

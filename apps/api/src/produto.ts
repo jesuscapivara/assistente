@@ -30,6 +30,7 @@ import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
 import { criarCobranca, type PedidoDeAssinatura } from "./cobranca.js";
 import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
+import { criarFrota } from "./frota.js";
 import { MODELO_TRANSCRICAO_NUVEM, transcrever } from "./transcricao.js";
 import { criarTelegram } from "./telegram.js";
 import { enderecoDeEntrada, tratarEmailRecebido, type EmailParaAssistente } from "./entrada_email.js";
@@ -1042,14 +1043,78 @@ app.post<{ Body: { motivo?: unknown } }>("/api/teo/assinatura/cancelar", async (
   return r;
 });
 
-// Admin do KoreOS (aba Teo): quem assina, servidor a servidor com TEO_ADMIN_TOKEN. Só lê; a
-// chave fica no servidor do admin (Vercel), nunca no navegador.
-app.get("/api/teo/admin/assinantes", async (req, reply) => {
+// Admin do KoreOS (aba Teo), servidor a servidor com TEO_ADMIN_TOKEN: a chave fica no servidor
+// do admin (Vercel), nunca no navegador. Chave errada responde 404 (não anuncia a rota).
+function adminConfere(req: { headers: Record<string, unknown> }): boolean {
   const esperado = Buffer.from(cfg.TEO_ADMIN_TOKEN ?? "");
   const recebido = Buffer.from(String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
-  if (!esperado.length || recebido.length !== esperado.length || !timingSafeEqual(recebido, esperado)) return reply.code(404).send();
+  return Boolean(esperado.length) && recebido.length === esperado.length && timingSafeEqual(recebido, esperado);
+}
+
+app.get("/api/teo/admin/assinantes", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
   reply.header("Cache-Control", "no-store");
   return cobranca.painel();
+});
+
+// Frota de números (aba Teo → Números do Teo): listar, cadastrar, parear, capacidade, aposentar
+// e passar um cliente para outro número.
+app.get("/api/teo/admin/frota", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  reply.header("Cache-Control", "no-store");
+  const [numeros, pendentes] = await Promise.all([
+    frota.lista(),
+    db.query<{ id: string; nome: string; grupo_erro: string | null; grupo_tentado_em: Date | null }>(
+      "SELECT id, nome, grupo_erro, grupo_tentado_em FROM assistentes WHERE estado = 'conectado' AND grupo_teo IS NULL ORDER BY criado_em",
+    ),
+  ]);
+  return { numeros, sem_grupo: pendentes.rows, evolution: Boolean(evolution) };
+});
+
+app.post<{ Body: { apelido?: string } }>("/api/teo/admin/frota", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  try {
+    return { id: await frota.novo(String(req.body?.apelido ?? "")) };
+  } catch (err) {
+    return reply.code(502).send({ erro: String((err as Error).message ?? err).slice(0, 200) });
+  }
+});
+
+app.post<{ Params: { id: string }; Body: { numero?: string; modo?: string } }>("/api/teo/admin/frota/:id/parear", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  try {
+    return req.body?.modo === "qr"
+      ? { qr: await frota.qr(req.params.id, String(req.body?.numero ?? "")) }
+      : { codigo: await frota.parear(req.params.id, String(req.body?.numero ?? "")) };
+  } catch (err) {
+    return reply.code(400).send({ erro: String((err as Error).message ?? err).slice(0, 200) });
+  }
+});
+
+app.post<{ Params: { id: string }; Body: { capacidade?: number } }>("/api/teo/admin/frota/:id/capacidade", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  await frota.mudarCapacidade(req.params.id, Number(req.body?.capacidade ?? 35));
+  return { ok: true };
+});
+
+app.post<{ Params: { id: string } }>("/api/teo/admin/frota/:id/aposentar", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  try {
+    return await frota.aposentar(req.params.id);
+  } catch (err) {
+    return reply.code(400).send({ erro: String((err as Error).message ?? err).slice(0, 200) });
+  }
+});
+
+app.post<{ Body: { assistente?: string; para?: string } }>("/api/teo/admin/frota/remanejar", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [String(req.body?.assistente ?? "")])).rows[0];
+  if (!a) return reply.code(404).send({ erro: "Cliente não encontrado." });
+  try {
+    return { numero: await frota.remanejar(a, req.body?.para || undefined) };
+  } catch (err) {
+    return reply.code(400).send({ erro: String((err as Error).message ?? err).slice(0, 200) });
+  }
 });
 
 // Webhook do Asaas (configurado na conta do KoreOS com o token ASAAS_WEBHOOK_TOKEN). Responde
@@ -1179,7 +1244,40 @@ async function encaminharAoAssistente(id: string, m: { texto: string } | { audio
   });
 }
 
+// Frota de números do Teo e o grupo "🤖 Teo" de cada pessoa (frota.ts).
+const frota = criarFrota({
+  db,
+  cofre,
+  evolutionUrl: cfg.EVOLUTION_API_URL,
+  admin: evolution,
+  webhookDe: (id) => `http://${cfg.HOST_INTERNO}:${cfg.PORT}/interno/frota/${id}/${tokenMcpDe(cofre, `frota-${id}`)}`,
+  excluirDaLeitura: (a, grupo) =>
+    noEsquema(a, async (d) => {
+      await d.query(
+        `INSERT INTO contatos (jid, nome, grupo, excluido) VALUES ($1, '🤖 Teo', TRUE, TRUE)
+         ON CONFLICT (jid) DO UPDATE SET excluido = TRUE, atualizado_em = now()`,
+        [grupo],
+      );
+    }),
+  reiniciar: async (id) => {
+    const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+    if (!a) return;
+    supervisor.parar(a.id);
+    if (a.estado === "conectado" || a.estado === "pareando") await supervisor.iniciar(a);
+  },
+  log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m) },
+});
+
 const central = criarCentralDeAvisos({
+  porGrupo: (id, texto) => frota.enviar(id, texto),
+  grupoDe: async (id) => {
+    const r = await db.query<{ grupo_teo: string | null; grupo_erro: string | null; numero: string | null }>(
+      "SELECT a.grupo_teo, a.grupo_erro, f.numero FROM assistentes a LEFT JOIN frota f ON f.id = a.frota_id WHERE a.id = $1",
+      [id],
+    );
+    const x = r.rows[0];
+    return { ligado: Boolean(x?.grupo_teo), numero: x?.grupo_teo ? (x.numero ?? null) : null, erro: x?.grupo_erro ?? null };
+  },
   db,
   cofre,
   urlPublica: cfg.URL_PUBLICA,
@@ -1198,6 +1296,13 @@ app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/i
   if (!texto) return reply.code(400).send();
   const canais = await central.entregar(req.params.id, { texto, png: req.body?.png ? Buffer.from(req.body.png, "base64") : undefined });
   return { canais };
+});
+
+// Eventos dos números da frota (rede interna). Nada a fazer com eles por enquanto: os comandos
+// da pessoa chegam pelo processo dela (o grupo é chat do dono), e a saúde é conferida por status.
+app.post<{ Params: { id: string; token: string } }>("/interno/frota/:id/:token", async (req, reply) => {
+  if (req.params.token !== tokenMcpDe(cofre, `frota-${req.params.id}`)) return reply.code(404).send();
+  return { ok: true };
 });
 
 // Webhook da instância do WhatsApp de avisos (vem da Evolution, pela rede interna).
@@ -1299,6 +1404,37 @@ async function vigiarConexoes() {
   }
 }
 setInterval(() => void vigiarConexoes(), 3 * 60_000).unref();
+
+// Frota: a cada minuto confere os números e monta o grupo "🤖 Teo" de quem ainda não tem (um
+// por vez, e quem falhou espera 30 min para tentar de novo). Sem número livre, nada acontece.
+let frotaOcupada = false;
+async function cuidarDaFrota() {
+  if (frotaOcupada || !evolution) return;
+  frotaOcupada = true;
+  try {
+    await frota.verificar();
+    const r = await db.query<Assistente>(
+      `SELECT * FROM assistentes WHERE estado = 'conectado' AND grupo_teo IS NULL
+         AND (grupo_tentado_em IS NULL OR grupo_tentado_em < now() - interval '30 minutes')
+       ORDER BY criado_em LIMIT 2`,
+    );
+    for (const a of r.rows) {
+      if (!(await frota.escolher())) break;
+      try {
+        await frota.montarGrupo(a);
+      } catch (err) {
+        const erro = String((err as Error).message ?? err).slice(0, 300);
+        await db.query("UPDATE assistentes SET grupo_erro = $2, grupo_tentado_em = now() WHERE id = $1", [a.id, erro]);
+        app.log.warn({ assistente: a.id, err: erro }, "frota: montar o grupo falhou");
+      }
+    }
+  } catch (err) {
+    app.log.warn({ err: String(err).slice(0, 200) }, "frota: rodada falhou");
+  } finally {
+    frotaOcupada = false;
+  }
+}
+setInterval(() => void cuidarDaFrota(), 60_000).unref();
 
 for (const sinal of ["SIGTERM", "SIGINT"] as const) {
   process.on(sinal, async () => {

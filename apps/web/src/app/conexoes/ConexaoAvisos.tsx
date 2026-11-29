@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
-import { BellRing } from "lucide-react";
+import { BellRing, Pin, UserPlus } from "lucide-react";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 
 interface Situacao {
+  /** O grupo "🤖 Teo" no WhatsApp, com um número da frota do Teo (o canal principal). */
+  grupo?: { disponivel: boolean; ligado: boolean; numero: string | null; erro: string | null };
   telegram: { disponivel: boolean; ligado: boolean; bot?: string | null };
   push: { disponivel: boolean; chave?: string | null; aparelhos: number };
   whatsapp: { disponivel: boolean; ligado: boolean; numero?: string | null };
@@ -113,7 +115,8 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
     setMsg(canais.length ? { tipo: "ok", texto: `Teste enviado por: ${canais.join(", ")}.` } : { tipo: "erro", texto: "Nenhum canal ligado ainda." });
   }
 
-  const algum = s && (s.telegram.ligado || s.push.aparelhos > 0 || s.whatsapp.ligado);
+  const algum = s && (s.grupo?.ligado || s.telegram.ligado || s.push.aparelhos > 0 || s.whatsapp.ligado);
+  const fone = (n: string | null | undefined) => (n ? `+${n.slice(0, 2)} (${n.slice(2, 4)}) ${n.slice(4, -4)}-${n.slice(-4)}` : "");
 
   return (
     <Card>
@@ -135,6 +138,42 @@ export function ConexaoAvisos({ habilitado }: { habilitado: boolean }) {
         ) : (
           <div className="flex flex-col gap-3">
             {msg ? <Aviso tipo={msg.tipo}>{msg.texto}</Aviso> : null}
+
+            {s.grupo?.disponivel ? (
+              s.grupo.ligado ? (
+                <div className="rounded-xl border border-[var(--state-ok)] bg-[var(--state-ok-soft)] p-3">
+                  <div className="flex items-center gap-3">
+                    <LogoMarca marca="whatsapp" />
+                    <div className="min-w-0">
+                      <p className="m-0 text-sm font-medium text-[var(--color-text-primary)]">
+                        Grupo 🤖 Teo no seu WhatsApp <span className="text-[var(--state-ok-text)]">· ligado</span>
+                      </p>
+                      <p className="m-0 text-caption text-[var(--color-text-secondary)]">
+                        Os avisos chegam lá, com notificação, pelo número do Teo {fone(s.grupo.numero)}.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <span className="flex items-start gap-2 rounded-lg bg-[var(--color-surface)] px-3 py-2 text-caption text-[var(--color-text-secondary)]">
+                      <UserPlus size={16} aria-hidden className="mt-px shrink-0 text-[var(--accent-text)]" />
+                      Salve o número do Teo nos contatos: toque no nome dele no grupo e em “Adicionar contato”.
+                    </span>
+                    <span className="flex items-start gap-2 rounded-lg bg-[var(--color-surface)] px-3 py-2 text-caption text-[var(--color-text-secondary)]">
+                      <Pin size={16} aria-hidden className="mt-px shrink-0 text-[var(--accent-text)]" />
+                      Fixe o grupo no topo: segure o grupo na lista de conversas e toque no alfinete.
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 rounded-xl border border-dashed border-[var(--color-border)] px-3 py-2.5">
+                  <LogoMarca marca="whatsapp" />
+                  <p className="m-0 text-caption text-[var(--color-text-secondary)]">
+                    <strong className="text-[var(--color-text-primary)]">Grupo 🤖 Teo:</strong> estamos preparando o seu. Ele aparece no seu WhatsApp
+                    sozinho, com o número do Teo dentro, e os avisos passam a chegar lá com notificação.
+                  </p>
+                </div>
+              )
+            ) : null}
 
             <Linha
               visual={<LogoMarca marca="telegram" />}
