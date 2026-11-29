@@ -60,6 +60,8 @@ export interface Google {
   apiTexto(url: string): Promise<string>;
   /** A resposta crua, para subir e baixar arquivos (sem Content-Type nem limite de 20 s). */
   bruto?(url: string, init?: RequestInit): Promise<Response>;
+  /** Sem o Gmail autorizado: o e-mail vem da caixa encaminhada ao Teo (`caixa_email.ts`). */
+  porEncaminhamento?: boolean;
 }
 
 export interface NovoEmail {

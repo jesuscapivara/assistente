@@ -178,7 +178,7 @@ export default async function Landing() {
                 <h3>Onde a conversa acontece</h3>
                 <ul role="list">
                   <li>WhatsApp</li>
-                  <li>Gmail</li>
+                  <li>E-mail</li>
                   <li>Agenda e Meet</li>
                   <li>Drive</li>
                   <li>Outlook</li>
@@ -227,7 +227,7 @@ export default async function Landing() {
               </li>
               <li>
                 <h3>Ligue o Google ou a Microsoft</h3>
-                <p>Gmail, Agenda com Meet e Drive, ou Outlook e OneDrive. O e-mail e a agenda entram na mesma memória.</p>
+                <p>Agenda com Meet e Drive, ou Outlook e OneDrive. A agenda entra na mesma memória, e o e-mail chega por encaminhamento para o Teo avisar o que importa.</p>
               </li>
               <li>
                 <h3>Ligue o seu agente</h3>

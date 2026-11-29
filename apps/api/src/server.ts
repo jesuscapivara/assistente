@@ -1,3 +1,4 @@
+import type { EmailRecebido } from "./caixa_email.js";
 import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
 import { lerPermissao, tratarMcp, type DepsMcp } from "./mcp.js";
@@ -54,7 +55,13 @@ export function criarServidor(opts: {
     receber?(a: { dados: Buffer; nome: string }): Promise<{ id: number; nome: string; mimetype: string }>;
   };
   /** Comandos vindos de fora (Telegram do Teo, WhatsApp de avisos), repassados pelo produto. */
-  controle?: { token: string; aoTexto(texto: string): Promise<void>; aoAudio(a: { buffer: Buffer; mimetype: string }): Promise<void> };
+  controle?: {
+    token: string;
+    aoTexto(texto: string): Promise<void>;
+    aoAudio(a: { buffer: Buffer; mimetype: string }): Promise<void>;
+    /** E-mail encaminhado ao Teo, que o produto recebeu pelo Resend (`caixa_email.ts`). */
+    aoEmail?(e: EmailRecebido): Promise<void>;
+  };
   /** Login do KoreOS Teo (Better Auth). Sem ele, /api/auth não existe. */
   auth?: { handler(req: Request): Promise<Response>; urlPublica: string };
 }): FastifyInstance {
@@ -218,6 +225,27 @@ export function criarServidor(opts: {
       if (typeof b.texto === "string" && b.texto.trim()) void controle.aoTexto(b.texto.slice(0, 8000)).catch((err) => req.log.error({ err: String(err) }, "comando falhou"));
       else if (typeof b.audio === "string") void controle.aoAudio({ buffer: Buffer.from(b.audio, "base64"), mimetype: b.mimetype || "audio/ogg" }).catch(() => undefined);
       else return reply.code(400).send();
+      return { ok: true };
+    });
+    app.post<{ Body: Record<string, unknown> }>("/interno/email", async (req, reply) => {
+      const auth = String(req.headers.authorization ?? "");
+      if (!auth.startsWith("Bearer ") || !tokenConfere(auth.slice(7).trim(), controle.token)) return reply.code(401).send();
+      if (!controle.aoEmail) return reply.code(404).send();
+      const b = req.body ?? {};
+      const txt = (k: string) => (typeof b[k] === "string" ? (b[k] as string) : "");
+      if (!txt("id")) return reply.code(400).send();
+      const data = new Date(txt("data"));
+      await controle.aoEmail({
+        id: txt("id"),
+        de: txt("de"),
+        para: txt("para"),
+        assunto: txt("assunto"),
+        texto: txt("texto"),
+        messageId: txt("messageId"),
+        emResposta: txt("emResposta"),
+        referencias: txt("referencias"),
+        data: Number.isNaN(data.getTime()) ? new Date() : data,
+      });
       return { ok: true };
     });
   }

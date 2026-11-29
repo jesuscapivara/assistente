@@ -43,6 +43,9 @@ branch nela.
   conferido em `executarEnvio` e no `preparar_mensagem` do MCP. Texto parecido para mais de 3 conversas em 24 h,
   mais de 5 pessoas por dia que nunca escreveram e e-mail com mais de 10 destinatários são recusados. Não
   afrouxe nem crie caminho de envio que passe por fora.
+- **Sem Gmail e sem o Drive inteiro no Google do Teo** (Lucas, 28/11/2026): escopos restritos pedem avaliação CASA paga.
+  E-mail é com o conector do Gmail do agente; o Teo recebe cópia por encaminhamento (`apps/api/src/entrada_email.ts` no
+  produto, `apps/api/src/caixa_email.ts` no assistente) e o Drive é `drive.file`. Não volte a pedir `gmail.*` nem `drive`.
 - No KoreOS Teo (`TEO_AVISOS_URL`), o `avisar` entrega primeiro à central de avisos do produto
   (`apps/api/src/central_avisos.ts`: Telegram do Teo, notificação do site, WhatsApp do KoreOS); só sem canal ligado
   cai no chat consigo mesmo. Os comandos que chegam por esses canais voltam ao assistente por `/interno/comando`.

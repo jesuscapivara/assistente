@@ -7,6 +7,7 @@ import { Assinatura } from "../inicio/Assinatura";
 import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Conexoes } from "@/lib/tipos";
 import { Ajustes, type DadosAjustes } from "./Ajustes";
+import { EmailEncaminhado } from "./EmailEncaminhado";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export default async function PaginaAjustes() {
       <div className="mx-auto max-w-6xl">
         <PageHeader
           titulo="Ajustes"
-          descricao="Conexões, quem fura o silêncio, o que o Teo vigia, arquivos, assinatura e os seus dados."
+          descricao="Conexões, quem fura o silêncio, o que o Teo vigia, arquivos, e-mail, assinatura e os seus dados."
           acoes={
             <Link href="/conexoes" className={buttonVariants({ variant: "secondary", size: "sm" })}>
               Conexões
@@ -32,6 +33,7 @@ export default async function PaginaAjustes() {
         />
         {dados ? <Ajustes inicial={dados} /> : <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>}
         <div className="mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-2 [&>*]:min-w-0">
+          <EmailEncaminhado />
           <Assinatura />
           <Panel>
             <PanelHeader>

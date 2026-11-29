@@ -30,6 +30,7 @@ import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
 import { criarCobranca } from "./cobranca.js";
 import { criarTelegram } from "./telegram.js";
+import { enderecoDeEntrada, tratarEmailRecebido, type EmailParaAssistente } from "./entrada_email.js";
 import { timingSafeEqual } from "node:crypto";
 import { gravarPastas, lerPastas, type Pastas } from "./arquivos_nuvem.js";
 import { pararVigia, vigiasAbertos } from "./vigia.js";
@@ -75,6 +76,10 @@ const cfg = z
     // Chat da equipe no Telegram (o mesmo dos avisos de deploy do KoreOS): estorno manual.
     TEO_EQUIPE_CHAT_ID: z.string().optional(),
     TEO_COBRANCA: z.enum(["0", "1"]).default("0"),
+    // E-mail por encaminhamento: o webhook "email.received" do Resend chama
+    // /api/teo/resend/entrada/<TEO_EMAIL_ENTRADA_TOKEN>. Sem o token, a entrada fica desligada.
+    TEO_EMAIL_ENTRADA_TOKEN: z.string().min(24).optional(),
+    TEO_EMAIL_ENTRADA_DOMINIO: z.string().default("mail.koreos.pro"),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== "")));
 
@@ -298,12 +303,14 @@ const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
           escopos: [
             "openid",
             "email",
-            "https://www.googleapis.com/auth/gmail.modify",
-            "https://www.googleapis.com/auth/gmail.compose",
+            // Sem Gmail e sem o Drive inteiro (28/11/2026): são escopos restritos, e a verificação
+            // exige avaliação de segurança paga todo ano. E-mail é com o conector do Gmail do
+            // agente da pessoa, mais o encaminhamento ao Teo (caixa_email.ts); no Drive, o Teo
+            // trabalha na pasta que ele mesmo cria (drive.file).
             "https://www.googleapis.com/auth/calendar",
             // Meet avulso (sala sem evento); o Meet dentro de evento já vem com a agenda.
             "https://www.googleapis.com/auth/meetings.space.created",
-            "https://www.googleapis.com/auth/drive",
+            "https://www.googleapis.com/auth/drive.file",
             "https://www.googleapis.com/auth/documents",
             "https://www.googleapis.com/auth/spreadsheets",
             "https://www.googleapis.com/auth/presentations",
@@ -924,6 +931,60 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/asaas/webhook", async (req
     req.log.warn({ err: String(err).slice(0, 200) }, "evento do Asaas falhou");
   }
   return { ok: true };
+});
+
+// ─── E-mail por encaminhamento (entrada_email.ts) ─────────────────────────────────────
+
+/** O e-mail encaminhado vai para o processo da pessoa, com o token dela. */
+async function entregarEmail(id: string, e: EmailParaAssistente) {
+  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+  if (!a || !supervisor.rodando(a.id)) return;
+  const r = await fetch(`http://127.0.0.1:${a.porta}/interno/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenMcpDe(cofre, a.id)}` },
+    body: JSON.stringify(e),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!r.ok) throw new Error(`assistente ${r.status}`);
+}
+
+app.post<{ Params: { token: string }; Body: { type?: string; data?: Record<string, unknown> } }>("/api/teo/resend/entrada/:token", async (req, reply) => {
+  const recebido = Buffer.from(req.params.token);
+  const esperado = Buffer.from(cfg.TEO_EMAIL_ENTRADA_TOKEN ?? "");
+  if (!esperado.length || recebido.length !== esperado.length || !timingSafeEqual(recebido, esperado)) return reply.code(404).send();
+  if (!cfg.RESEND_API_KEY) return { ok: true };
+  try {
+    const n = await tratarEmailRecebido(
+      {
+        db,
+        dominio: cfg.TEO_EMAIL_ENTRADA_DOMINIO,
+        resendKey: cfg.RESEND_API_KEY,
+        entregar: entregarEmail,
+        avisar: async (id, texto) => {
+          await central.entregar(id, { texto });
+        },
+      },
+      req.body ?? {},
+    );
+    if (n) req.log.info({ entregas: n }, "e-mail encaminhado entregue");
+  } catch (err) {
+    // 500 faz o Resend tentar de novo mais tarde.
+    req.log.warn({ err: String(err).slice(0, 200) }, "e-mail encaminhado falhou");
+    return reply.code(500).send();
+  }
+  return { ok: true };
+});
+
+app.get("/api/teo/email-entrada", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  const a = await assistenteDoUsuario(db, user.id);
+  reply.header("Cache-Control", "no-store");
+  if (!a || !cfg.TEO_EMAIL_ENTRADA_TOKEN) return { disponivel: false, endereco: null };
+  const r = await db.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM "${a.esquema}".emails_recebidos WHERE data > now() - interval '7 days'`,
+  ).catch(() => ({ rows: [{ n: "0" }] }));
+  return { disponivel: true, endereco: await enderecoDeEntrada(db, a.id, cfg.TEO_EMAIL_ENTRADA_DOMINIO), recebidos7dias: Number(r.rows[0]?.n ?? 0) };
 });
 
 // ─── Telas novas (/api/teo/app/*): repassa ao processo da pessoa, com o token do painel ───

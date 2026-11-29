@@ -90,9 +90,9 @@ export default async function Comecar() {
           <Passo n={3} titulo="Receber os avisos" feito={avisa} aberto={aberto === "avisos"} dica="O WhatsApp não notifica mensagem sua para você mesmo.">
             <ConexaoAvisos habilitado={whatsapp} />
           </Passo>
-          <Passo n={4} titulo="Agenda e e-mail" feito={agenda} aberto={aberto === "agenda"} dica="Resumo antes das reuniões, e-mails na fila, horários livres.">
+          <Passo n={4} titulo="Agenda e e-mail" feito={agenda} aberto={aberto === "agenda"} dica="Resumo antes das reuniões, horários livres e arquivos no Drive.">
             <div className="flex flex-col gap-3">
-              <ConexaoProvedor provedor="google" nome="Google" descricao="Gmail, Agenda com Meet, Drive, Docs, Planilhas e Contatos." situacao={c.google} habilitado={whatsapp} />
+              <ConexaoProvedor provedor="google" nome="Google" descricao="Agenda com Meet, Docs, Planilhas, Contatos, Tarefas e uma pasta do Teo no Drive. O Gmail fica com o conector do seu agente." situacao={c.google} habilitado={whatsapp} />
               <ConexaoProvedor provedor="microsoft" nome="Microsoft" descricao="Outlook (e-mail e agenda), OneDrive, Contatos e To Do." situacao={c.microsoft} habilitado={whatsapp} />
             </div>
           </Passo>

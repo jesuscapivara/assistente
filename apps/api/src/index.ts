@@ -31,6 +31,7 @@ import { cabeAnexo, lerPastas, limparAnexos } from "./arquivos_nuvem.js";
 import { salvarArquivoDaConversa } from "./mcp.js";
 import * as repo from "./repo.js";
 import { assuntoDe, coletarDia, diasEsperando, ficouParaTras, montarResumo, resumoEmTexto } from "./resumo.js";
+import { comCaixaEncaminhada, receberEmail, temGmail } from "./caixa_email.js";
 import { criarServidor } from "./server.js";
 import { criarTelegram } from "./telegram.js";
 import { ligarContaTelegram } from "./telegram_conta.js";
@@ -55,7 +56,7 @@ const iaBase = criarIa({
   },
 });
 const ia = tetoIa ? comTeto(iaBase, tetoIa) : iaBase;
-const google = googleLigado(cfg)
+const googleBruto = googleLigado(cfg)
   ? criarGoogle({
       clientId: cfg.GOOGLE_CLIENT_ID!,
       clientSecret: cfg.GOOGLE_CLIENT_SECRET!,
@@ -63,6 +64,13 @@ const google = googleLigado(cfg)
       fuso: cfg.FUSO,
     })
   : undefined;
+/**
+ * Sem o Gmail entre os escopos (conexões novas do Teo, desde 28/11/2026), o e-mail vem da caixa
+ * encaminhada. Sem escopos na configuração (o assistente pessoal antigo), fica como sempre foi.
+ */
+const googleEscopos = cfg.GOOGLE_ESCOPOS.split(" ").filter(Boolean);
+const gmail = Boolean(googleBruto) && (!googleEscopos.length || temGmail(googleEscopos));
+const google = googleBruto && !gmail ? comCaixaEncaminhada(googleBruto, db) : googleBruto;
 const koreos = cfg.KOREOS_MCP_URL && cfg.KOREOS_MCP_TOKEN ? { url: cfg.KOREOS_MCP_URL, token: cfg.KOREOS_MCP_TOKEN } : undefined;
 const donoJid = `${cfg.DONO_NUMERO}@s.whatsapp.net`;
 
@@ -207,7 +215,7 @@ const depsControle: DepsControle = {
   sincronizarAgenda: cfg.AGENDA_SINCRONIZAR,
   koreos,
   autonomiaPadrao: cfg.AUTONOMIA_PADRAO,
-  googleEscopos: cfg.GOOGLE_ESCOPOS.split(/\s+/).filter(Boolean),
+  googleEscopos,
   microsoft,
   microsoftEscopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean),
 };
@@ -357,6 +365,9 @@ const app = criarServidor({
     ? {
         token: cfg.MCP_TOKEN,
         aoTexto: (texto) => comando(texto),
+        aoEmail: async (e) => {
+          await receberEmail({ db, avisar, log }, e);
+        },
         aoAudio: async (audio) => {
           if (!cfg.OPENAI_API_KEY && !cfg.TRANSCRICAO_URL) return avisar("Para comandos por áudio, a transcrição precisa estar ligada.");
           const texto = await transcrever(audio, opcoesTranscricao).catch(() => "");
@@ -450,10 +461,11 @@ const pararAgenda = iniciarAgenda({
     () => briefings(base, cfg.BRIEFING_MIN),
     () => lembretesNaHora(base, cfg.LEMBRETE_MIN),
     () => vigiasVencidos(base),
-    () => emailsVigiados(base),
+    // Com o Gmail autorizado, o Teo olha a caixa; sem ele, reage ao e-mail encaminhado (receberEmail).
+    async () => (gmail ? emailsVigiados(base) : 0),
     () => importantesEsperando(base),
-    () => emailsEnviadosSemResposta(base),
-    () => importantesPorEmail(base),
+    async () => (gmail ? emailsEnviadosSemResposta(base) : 0),
+    async () => (gmail ? importantesPorEmail(base) : 0),
     () => limparAnexos(db),
     // Depois da reunião: a cada 5 min basta (a janela é de 10 a 40 min depois do fim).
     async () => (new Date().getMinutes() % 5 === 0 ? posReuniao(base) : 0),

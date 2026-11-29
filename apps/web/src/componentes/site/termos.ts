@@ -42,7 +42,7 @@ O Teo está em beta fechado: por enquanto, só cria conta quem recebeu convite.`
 • Fichas das pessoas, compromissos, pendências, datas e quem está esperando resposta sua
 • Avisos e resumos pelo canal que você escolher (notificação do site, Telegram ou WhatsApp)
 • Rascunhos de resposta, que só saem com o seu sim ou pela Autonomia que você der
-• Integração opcional com Google (Gmail, Agenda, Meet, Drive, Documentos, Planilhas, Apresentações, Contatos e Tarefas) e Microsoft (Outlook, Calendário, OneDrive, Contatos e To Do)
+• Integração opcional com Google (Agenda, Meet, uma pasta do Teo no Drive, Documentos, Planilhas, Apresentações, Contatos e Tarefas; o Gmail entra por encaminhamento feito por você) e Microsoft (Outlook, Calendário, OneDrive, Contatos e To Do)
 • Conector MCP para o seu Agente de IA consultar e operar o Teo
 • Exportação de todos os seus dados em JSON e exclusão da conta
 

@@ -170,16 +170,13 @@ const SECOES: SecaoLegal[] = [
         </p>
         <ul>
           <li>
-            <strong>Gmail:</strong> ler e pesquisar e-mails, para avisar o que é importante, lembrar o que foi combinado e responder às
-            suas perguntas; marcar como lido ou arquivar quando você pede; criar rascunhos; e enviar e-mail só com o seu sim, para endereços que você mesmo indicou.
-          </li>
-          <li>
             <strong>Google Agenda e Meet:</strong> ler os seus compromissos, para avisos e resumos do dia, e criar eventos, com sala do
             Meet, quando você pede.
           </li>
           <li>
-            <strong>Drive, Documentos, Planilhas e Apresentações:</strong> procurar e ler os arquivos que você pede, e salvar no seu
-            Drive os arquivos que você manda guardar (como anexos recebidos no WhatsApp).
+            <strong>Drive (só a pasta do Teo), Documentos, Planilhas e Apresentações:</strong> salvar no seu Drive, numa pasta que o
+            próprio Teo cria, os arquivos que você manda guardar (como anexos recebidos no WhatsApp); ler os arquivos que o Teo criou ou
+            salvou; e ler ou criar o documento, a planilha ou a apresentação que você pede. O Teo não enxerga o resto do seu Drive.
           </li>
           <li>
             <strong>Contatos:</strong> nomes, telefones, e-mails e aniversários, para montar as fichas das pessoas e reconhecer quem
@@ -189,6 +186,12 @@ const SECOES: SecaoLegal[] = [
             <strong>Tarefas:</strong> ler e criar tarefas quando você pede.
           </li>
         </ul>
+        <p>
+          <strong>O Teo não acessa o seu Gmail pelo Google.</strong> Para ler, procurar e responder e-mail, você usa o conector do Gmail
+          do seu próprio agente de IA. Se quiser que o Teo avise quando chega e-mail de quem importa, você mesmo encaminha uma cópia da
+          sua caixa para o endereço do Teo (em Ajustes); esses e-mails ficam guardados por até um ano, só para os seus avisos e para o
+          seu agente, e param de chegar quando você desliga o encaminhamento no Gmail.
+        </p>
         <p>
           O uso e a transferência, para qualquer outro aplicativo, de informações recebidas das APIs do Google seguem a{" "}
           <Externo href={POLITICA_GOOGLE}>Política de Dados do Usuário dos Serviços de API do Google</Externo> (Google API Services User
