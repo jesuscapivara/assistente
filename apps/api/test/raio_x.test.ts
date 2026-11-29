@@ -24,6 +24,17 @@ describe("comando", () => {
     expect(lerComando("Ajuda tudo")).toEqual({ tipo: "ajuda", tudo: true });
     expect(lerComando("help comandos")).toEqual({ tipo: "ajuda", tudo: true });
   });
+
+  it("ajuda por assunto, com apelidos e acento; frase longa é pedido livre", async () => {
+    const { ajudaDoTopico } = await import("../src/controle.js");
+    expect(lerComando("ajuda ofertas")).toEqual({ tipo: "ajuda", tudo: false, topico: "ofertas" });
+    expect(ajudaDoTopico("ofertas")).toMatch(/^🛒 \*Ofertas\*\n[\s\S]*`interesse monitor 27 até 900`/);
+    expect(ajudaDoTopico("Promoção")).toMatch(/^🛒 \*Ofertas\*/);
+    expect(ajudaDoTopico("memória")).toMatch(/^🧠/);
+    expect(ajudaDoTopico("autonomia")).toMatch(/^🚦 \*Envio automático\*/);
+    expect(ajudaDoTopico("xyz")).toMatch(/^🔍 Não tenho ajuda sobre "xyz"[\s\S]*`ajuda ofertas`/);
+    expect(lerComando("ajuda a fazer uma proposta para a Ana")).toEqual({ tipo: "pedido", texto: "ajuda a fazer uma proposta para a Ana" });
+  });
 });
 
 describe.skipIf(!URL_TESTE)("raio-x", () => {

@@ -95,7 +95,7 @@ export type Comando =
   | { tipo: "errado"; id: number; texto: string }
   | { tipo: "item"; acao: "resolvi" | "adia" | "ignora" | "responde" | "cobra"; letra: string; resto: string; texto: string }
   | { tipo: "caderno"; limpar: boolean }
-  | { tipo: "ajuda"; tudo: boolean }
+  | { tipo: "ajuda"; tudo: boolean; topico?: string }
   | { tipo: "pedido"; texto: string };
 
 export function lerComando(texto: string): Comando {
@@ -148,6 +148,10 @@ export function lerComando(texto: string): Comando {
   if (/^(esquece|limpa)\s+(o\s+)?caderno[.!]?$/i.test(t)) return { tipo: "caderno", limpar: true };
   if (/^(ajuda|help|\?)$/i.test(t)) return { tipo: "ajuda", tudo: false };
   if (/^(ajuda|help)\s+(tudo|completa|todos|comandos)[.!?]?$/i.test(t)) return { tipo: "ajuda", tudo: true };
+  // "ajuda ofertas": assunto conhecido, ou até duas palavras (mostra a lista). Frase maior é pedido
+  // livre ("ajuda a fazer uma proposta para a Ana").
+  if ((m = t.match(/^(?:ajuda|help)\s+(?:de\s+|sobre\s+)?(.+?)[.!?]?$/i)) && (ehTopicoDeAjuda(m[1]) || m[1].trim().split(/\s+/).length <= 2))
+    return { tipo: "ajuda", tudo: false, topico: m[1] };
   return { tipo: "pedido", texto: t };
 }
 
@@ -207,7 +211,148 @@ function ajudaCurta(soAgente: boolean): string {
       : "💬 Ou pergunte do seu jeito: _o que combinei com a Ana?_",
     "🎙️ Áudio também vale.",
     "",
-    "📖 Lista completa: `ajuda tudo`",
+    "📖 *Por assunto:* `ajuda ofertas` · `ajuda grupos` · `ajuda pessoas` · `ajuda envio` · `ajuda memória`",
+    "Tudo de uma vez: `ajuda tudo`",
+  ].join("\n");
+}
+
+/**
+ * Ajuda por assunto ("ajuda ofertas"; Lucas, 29/11/2026): o que o assunto faz, em uma linha, e os
+ * comandos com exemplo. A chave é o nome sem acento; `APELIDOS` leva as variações para ela.
+ */
+const AJUDA_TOPICOS: Record<string, { titulo: string; linhas: string[] }> = {
+  dia: {
+    titulo: "📋 *Seu dia*",
+    linhas: [
+      "Todo dia de manhã eu mando o resumo; o raio-x você pede quando quiser.",
+      "",
+      "`resumo` o que precisa de você hoje",
+      "`raio-x` quem está sem resposta, o que você prometeu e quem esfriou",
+      "`caderno` o que estou acompanhando entre nós · `esquece caderno` zera",
+    ],
+  },
+  letras: {
+    titulo: "🔤 *Pelas letras*",
+    linhas: [
+      "O resumo, o raio-x e os avisos dão uma letra a cada pessoa ou pendência. Use a letra:",
+      "",
+      "`responde A` preparo a resposta no seu tom",
+      "`responde A diz que sábado não dá` já com o que dizer",
+      "`resolvi A` você resolveu por fora (ligou, falou pessoalmente)",
+      "`adia A sábado` volta depois (amanhã, 3 dias, 25/10)",
+      "`ignora A` não precisava, e eu aprendo",
+      "`cobra A` peço o que a pessoa ficou de mandar",
+    ],
+  },
+  rascunhos: {
+    titulo: "✉️ *Rascunhos*",
+    linhas: [
+      "Nada sai sem o seu ok. Cada rascunho tem um número:",
+      "",
+      "`ok 12` envia",
+      "`ajusta 12 mais curto e sem emoji` refaço",
+      "`descarta 12` jogo fora",
+      "`veta 12` cancela um envio automático agendado",
+    ],
+  },
+  compromissos: {
+    titulo: "📌 *Compromissos*",
+    linhas: [
+      "Eu anoto o que é combinado nas conversas, com número:",
+      "",
+      "`confirma 3` vale mesmo",
+      "`feito 3` já fez",
+      "`ignora 3` não era compromisso",
+      "`errado 3 quem vai mandar é ele` corrijo, e eu aprendo",
+    ],
+  },
+  pessoas: {
+    titulo: "🙋 *Pessoas*",
+    linhas: [
+      "`cobra Ana` rascunho pedindo o que ela ficou de mandar",
+      "`fora Ana` tiro a conversa do Teo e apago o que tinha",
+      "`volta Ana` põe de volta (a partir de agora)",
+      "",
+      "Para corrigir o que eu entendi, diga do seu jeito: _o João não espera resposta_, _a Thaís é notificação_.",
+    ],
+  },
+  grupos: {
+    titulo: "👥 *Grupos*",
+    linhas: [
+      "Nos grupos eu só leio quando citam você. Para mudar:",
+      "",
+      "`acompanha Obra do Largo` leio tudo e descrevo as fotos",
+      "`solta Obra do Largo` volta ao normal",
+      "`promo Ofertas Tech` vira grupo de promoção (ver `ajuda ofertas`)",
+      "`fora Grupo da Família` tiro o grupo do Teo",
+    ],
+  },
+  ofertas: {
+    titulo: "🛒 *Ofertas*",
+    linhas: [
+      "Marque grupos de promoção e diga o que você quer comprar: eu aviso quando sair.",
+      "",
+      "`promo Ofertas Tech` o grupo vira de promoção (não guardo as mensagens)",
+      "`promo telegram Pechinchas` o mesmo para grupo ou canal do Telegram",
+      "`interesse monitor 27 até 900` aviso quando sair assim",
+      "`interesse tênis nike -infantil` o \"-\" tira o que não quer",
+      "`interesses` a lista, os grupos e as últimas ofertas",
+      "`esquece interesse 2` apaga",
+    ],
+  },
+  memoria: {
+    titulo: "🧠 *O que eu sei de você*",
+    linhas: [
+      "`perfil` o que eu sei do seu jeito",
+      "`regra nunca marco nada antes das 9` uma regra sua, para tudo que eu escrever",
+      "`esquece 4` apaga a regra ou lição 4",
+      "`estuda` atualiza as fichas das pessoas",
+    ],
+  },
+  envio: {
+    titulo: "🚦 *Envio automático*",
+    linhas: [
+      "Você escolhe, por pessoa, quanto eu posso enviar sozinho:",
+      "",
+      "`autonomia` quem tem qual nível",
+      "`autonomia Ana 1` 0 só quando você pede · 1 proponho · 2 envio se você não vetar · 3 envio o simples direto",
+      "`pausa` nada sai sem o seu ok · `retoma` religa",
+      "",
+      "Nunca envio em grupo, à noite, com risco ou para várias pessoas iguais.",
+    ],
+  },
+};
+
+const APELIDOS: Record<string, string> = {
+  resumo: "dia", "raio-x": "dia", raiox: "dia", caderno: "dia", dia: "dia",
+  letra: "letras", letras: "letras", pauta: "letras",
+  rascunho: "rascunhos", rascunhos: "rascunhos", mensagem: "rascunhos", mensagens: "rascunhos", enviar: "rascunhos",
+  compromisso: "compromissos", compromissos: "compromissos", promessa: "compromissos", promessas: "compromissos",
+  pessoa: "pessoas", pessoas: "pessoas", contato: "pessoas", contatos: "pessoas", cobrar: "pessoas", cobranca: "pessoas",
+  grupo: "grupos", grupos: "grupos",
+  oferta: "ofertas", ofertas: "ofertas", promo: "ofertas", promocao: "ofertas", promocoes: "ofertas", interesse: "ofertas", interesses: "ofertas", compras: "ofertas",
+  memoria: "memoria", perfil: "memoria", regra: "memoria", regras: "memoria", estudo: "memoria",
+  envio: "envio", autonomia: "envio", automatico: "envio", pausa: "envio",
+};
+
+const semAcento = (t: string) => t.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+export function ehTopicoDeAjuda(t: string): boolean {
+  const k = semAcento(t);
+  return k in APELIDOS || k in AJUDA_TOPICOS;
+}
+
+/** A ajuda de um assunto; assunto desconhecido mostra a lista. */
+export function ajudaDoTopico(topico: string): string {
+  const chave = topico.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const t = AJUDA_TOPICOS[APELIDOS[chave] ?? chave];
+  if (t) return [t.titulo, "", ...t.linhas].join("\n");
+  return [
+    `🔍 Não tenho ajuda sobre "${topico.trim()}". Os assuntos:`,
+    "",
+    "`ajuda dia` · `ajuda letras` · `ajuda rascunhos`",
+    "`ajuda compromissos` · `ajuda pessoas` · `ajuda grupos`",
+    "`ajuda ofertas` · `ajuda memória` · `ajuda envio`",
   ].join("\n");
 }
 
@@ -355,7 +500,7 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       return deps.avisar(`✅ Pronto: ${await estudar(deps, { fichas: 40, forcarPerfil: true })}.`);
     }
     case "ajuda":
-      return deps.avisar(c.tudo ? AJUDA_TUDO : ajudaCurta(Boolean(deps.franquia?.desviar)));
+      return deps.avisar(c.tudo ? AJUDA_TUDO : c.topico ? ajudaDoTopico(c.topico) : ajudaCurta(Boolean(deps.franquia?.desviar)));
     case "pedido":
       return atenderPedido(deps, c.texto);
   }
@@ -777,7 +922,7 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
 
 /** "Pensa com calma", "capricha", "analisa a fundo": a pessoa pede o modelo forte. */
 export function pedeCapricho(texto: string): boolean {
-  const t = texto.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const t = texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return /\b(pensa com calma|pense com calma|capricha|caprichado|analisa a fundo|analise a fundo|detalhadamente|pensa bem nisso|pense bem nisso)\b/.test(t);
 }
 
