@@ -83,8 +83,10 @@ export async function situacaoDoUso(db: Db, fuso: string, limites: Limites, agor
   const hoje = inicioDoDia(fuso, agora);
   const semanaDesde = new Date(agora.getTime() - 7 * 86400_000);
   const [dia, semana] = await Promise.all([gastoDesde(db, hoje), gastoDesde(db, semanaDesde)]);
-  const pct_dia = Math.round((dia.usd / limites.diaUsd) * 100);
-  const pct_semana = Math.round((semana.usd / limites.semanaUsd) * 100);
+  // Limite 0 (o admin desligou o uso): 100% desde a primeira pergunta (0/0 dava NaN e deixava passar).
+  const pct = (usd: number, teto: number) => (teto > 0 ? Math.round((usd / teto) * 100) : 100);
+  const pct_dia = pct(dia.usd, limites.diaUsd);
+  const pct_semana = pct(semana.usd, limites.semanaUsd);
   return {
     pct_dia,
     pct_semana,

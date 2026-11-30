@@ -396,7 +396,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await c.assinar(ana, pix);
     await pagar(c, "evt_e");
     const antes = new Date((await c.situacao("u1")).pago_ate!).getTime();
-    await c.webhook({ id: "evt_estorno", event: "PAYMENT_REFUNDED", payment: { id: "pay_1", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
+    await c.webhook({ id: "evt_estorno", event: "PAYMENT_REFUNDED", payment: { id: "pay_evt_e", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
     const depois = new Date((await c.situacao("u1")).pago_ate!).getTime();
     expect(Math.round((antes - depois) / 86400_000)).toBeGreaterThanOrEqual(28);
     expect(await c.webhook({ id: "evt_cb", event: "PAYMENT_CHARGEBACK_REQUESTED", payment: { id: "pay_2", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } })).toMatchObject({ acesso: false });
@@ -557,12 +557,12 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect((await c.situacao("u1")).pode_reembolsar).toBe(false);
   });
 
-  it("diferença pequena: cobra o mínimo de R$ 5 (não sai de graça)", async () => {
+  it("diferença pequena: cobra o mínimo do Asaas para a forma (R$ 10 no Pix; não sai de graça)", async () => {
     const c = cobranca();
     await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
     await pagar(c, "evt_min");
     await db.query("UPDATE assinaturas SET pago_ate = now() + interval '1 day' WHERE usuario_id = 'u1'");
-    expect(await c.previaDaTroca("u1", "solo", "mensal", true)).toMatchObject({ diferenca_centavos: 500 });
+    expect(await c.previaDaTroca("u1", "solo", "mensal", true)).toMatchObject({ diferenca_centavos: 1000 });
   });
   it("período: vai até a cobrança pendente seguinte, nunca até o nextDueDate (dois meses à frente)", async () => {
     const orig = fetcher;
@@ -730,5 +730,29 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(d.recursos).toContain("teo_responde");
     expect(d.limites).toMatchObject({ iaDiaUsd: 1, iaSemanaUsd: 0.2 });
     expect((await c.situacao("u1")).recursos).toContain("teo_responde");
+  });
+  it("oitava auditoria: o admin muda o ciclo, a referência vai junto e pagar o anual dá o ano", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    await c.webhook({ id: "evt_a1", event: "PAYMENT_CONFIRMED", payment: { id: "pay_a1", subscription: "sub_1", externalReference: "teo|u1|solo|mensal", dueDate: hoje, value: 39 } });
+    expect(await c.trocarPlano("u1", "solo", "anual", { cobrar: false })).toMatchObject({ ok: true, pendente: true });
+    expect(pedidos.some((p) => p.metodo === "POST" && p.url.endsWith("/subscriptions/sub_1") && p.corpo?.externalReference === "teo|u1|solo|anual" && p.corpo?.value === 390)).toBe(true);
+    // A renovação anual paga adiantada: um ano de acesso, não um mês.
+    const venc = new Date(Date.now() + 20 * 86400_000).toISOString().slice(0, 10);
+    await c.webhook({ id: "evt_a2", event: "PAYMENT_CONFIRMED", payment: { id: "pay_a2", subscription: "sub_1", externalReference: "teo|u1|solo|anual", dueDate: venc, value: 390 } });
+    const s = await c.situacao("u1");
+    expect(new Date(s.pago_ate!).getTime()).toBeGreaterThan(Date.now() + 300 * 86400_000);
+  });
+
+  it("oitava auditoria: o desconto do cupom não vira crédito numa troca", async () => {
+    const c = cobranca();
+    await db.query("INSERT INTO cupons (codigo, tipo, valor, duracao) VALUES ('NOVENTA', 'percentual', 90, 'primeira')");
+    await c.assinar(ana, { ...pix, plano: "completo", ciclo: "anual", cupom: "NOVENTA" });
+    const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    await c.webhook({ id: "evt_n1", event: "PAYMENT_CONFIRMED", payment: { id: "pay_n1", subscription: "sub_1", externalReference: "teo|u1|completo|anual", dueDate: hoje, value: 139 } });
+    const p = await c.previaDaTroca("u1", "solo", "mensal");
+    // R$ 139 pagos viram ~3,5 meses de Solo, não ~3 anos.
+    expect(new Date(p!.vale_ate!).getTime()).toBeLessThan(Date.now() + 130 * 86400_000);
   });
 });

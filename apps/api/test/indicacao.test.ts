@@ -116,11 +116,17 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     expect(await recompensarVencidas(db, 7, adiar)).toEqual([]);
     expect(pedidos.some((p) => p.url.endsWith("/subscriptions/sub_a"))).toBe(false);
 
-    // Quem indicou sem assinatura ativa ganha 30 dias de acesso.
+    // Quem indicou, cancelou e ainda tem período pago ganha 30 dias de acesso a mais.
     await db.query("UPDATE indicacoes SET recompensado_em = NULL");
-    await db.query("DELETE FROM assinaturas WHERE usuario_id = 'a'");
+    await db.query("UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, pago_ate = now() + interval '2 days' WHERE usuario_id = 'a'");
     await recompensar(db, "b", (id) => c.adiarProximaCobranca(id));
-    expect(await c.situacao("a")).toMatchObject({ acesso: true });
+    const ta = (await db.query("SELECT teste_ate FROM assinaturas WHERE usuario_id = 'a'")).rows[0].teste_ate;
+    expect(new Date(ta).getTime()).toBeGreaterThan(Date.now() + 25 * 86400_000);
+    // Quem indicou e recebeu tudo de volta (sem período pago) não ganha o mês.
+    await db.query("UPDATE indicacoes SET recompensado_em = NULL");
+    await db.query("UPDATE assinaturas SET pago_ate = now() - interval '4 days', teste_ate = NULL WHERE usuario_id = 'a'");
+    await recompensar(db, "b", (id) => c.adiarProximaCobranca(id));
+    expect(await c.situacao("a")).toMatchObject({ acesso: false });
   });
   it("um WhatsApp, uma conta: número de outra conta não conecta; número que já passou pelo Teo não ganha a indicação", async () => {
     await db.query(

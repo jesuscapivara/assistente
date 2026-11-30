@@ -202,6 +202,13 @@ export async function recompensar(
     await db.query("UPDATE indicacoes SET recompensado_em = NULL WHERE indicado_id = $1", [indicadoId]);
     return null;
   }
+  // Quem indicou precisa continuar cliente na hora do prêmio: cortesia, ou período pago valendo (quem
+  // pediu o reembolso ou sofreu chargeback perdeu o período). Senão a vez é gasta sem prêmio.
+  const cliente = (await db.query<{ ok: boolean }>("SELECT (isento OR pago_ate > now()) AS ok FROM assinaturas WHERE usuario_id = $1", [indicador])).rows[0]?.ok;
+  if (!cliente) {
+    console.warn(JSON.stringify({ indicador, indicado: indicadoId, msg: "mês da indicação não dado: quem indicou não é mais cliente" }));
+    return null;
+  }
   let adiou: boolean;
   try {
     adiou = await adiarCobranca(indicador);

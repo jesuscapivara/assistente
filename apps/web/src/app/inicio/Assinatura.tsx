@@ -35,6 +35,9 @@ interface Situacao {
   pago_ate: string | null;
   fatura_url: string | null;
   preco_centavos: number;
+  /** O que a assinatura cobra hoje (com a promoção de quando assinou e o cupom); null antes do checkout. */
+  valor_atual_centavos?: number | null;
+  cupom?: { codigo: string; texto: string } | null;
   /** O pacote como está guardado (o checkout cobra quando o plano escolhido aceita). */
   pacote_guardado?: boolean;
   cobranca_ligada: boolean;
@@ -243,11 +246,13 @@ export function Assinatura() {
   const podePagar = !s.isento && (s.status !== "ativa" || !s.acesso);
   const podeTrocar = s.isento || (s.status === "ativa" && s.acesso);
   const temCobrancaAberta = Boolean(s.fatura_url) && (s.status === "aguardando" || s.status === "atrasada");
-  // O valor de verdade da assinatura (com o pacote, se ligado) vem da API.
+  // O valor de verdade da assinatura: o que o Asaas cobra dela (promoção de quando assinou, cupom,
+  // pacote); sem assinatura ainda, o preço do dia (os Termos: o valor cobrado é o exibido).
+  const valorDela = s.valor_atual_centavos ?? s.preco_centavos;
   const precoAtual =
     atual.ciclo === "mensal"
-      ? { grande: reais(s.preco_centavos), pequeno: "/mês" }
-      : { grande: reais(Math.round(s.preco_centavos / 12)), pequeno: `/mês · ${reais(s.preco_centavos)} por ano` };
+      ? { grande: reais(valorDela), pequeno: s.cupom ? `/mês · cupom ${s.cupom.codigo} ${s.cupom.texto}` : "/mês" }
+      : { grande: reais(Math.round(valorDela / 12)), pequeno: `/mês · ${reais(valorDela)} por ano${s.cupom ? ` · cupom ${s.cupom.codigo} ${s.cupom.texto}` : ""}` };
 
   return (
     <>
@@ -339,8 +344,8 @@ export function Assinatura() {
                   {diferenca === null
                     ? "⏳ Calculando quanto fica…"
                     : diferenca > 0
-                      ? `⚡ Hoje você paga só a diferença do que falta do período: ${reais(diferenca)}. No cartão, muda na hora; no Pix ou boleto, quando o pagamento cair.${valeAte ? ` O período pago passa a ir até ${dataCurta(valeAte)}.` : ""}`
-                      : `⚡ Muda na hora, sem cobrança hoje.${RANK[escolha.plano] < RANK[atual.plano] ? ` O que o ${PLANO_NOME[atual.plano] ?? "plano atual"} tem a mais deixa de valer agora, sem devolução da diferença.` : ""}${valeAte ? ` O período pago passa a ir até ${dataCurta(valeAte)}.` : ""} O valor novo vale a partir da próxima cobrança.`}
+                      ? `⚡ Hoje você paga só a diferença do que falta do período: ${reais(diferenca)}. No cartão, muda na hora; no Pix ou boleto, quando o pagamento cair.${valeAte ? ` O período pago passa a ir até ${dataCurta(valeAte)}.` : ""}${s.cupom ? ` O cupom ${s.cupom.codigo} deixa de valer.` : ""}`
+                      : `⚡ Muda na hora, sem cobrança hoje.${RANK[escolha.plano] < RANK[atual.plano] ? ` O que o ${PLANO_NOME[atual.plano] ?? "plano atual"} tem a mais deixa de valer agora, sem devolução da diferença.` : ""}${valeAte ? ` O período pago passa a ir até ${dataCurta(valeAte)}.` : ""} O valor novo vale a partir da próxima cobrança.${s.cupom ? ` O cupom ${s.cupom.codigo} deixa de valer.` : ""}`}
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
