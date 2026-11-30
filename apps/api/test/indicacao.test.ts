@@ -4,7 +4,7 @@
  * Asaas falso. Com DATABASE_URL_TESTE.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarCobranca } from "../src/cobranca.js";
+import { criarCobranca, TrocaEmAndamento } from "../src/cobranca.js";
 import { abrirDb, migrar, pastaMigracoesProduto, type Db } from "../src/db.js";
 import { codigoDe, recompensar, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "../src/indicacao.js";
 
@@ -137,5 +137,12 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     expect(await registrarNumero(db, "b", "5565999990002")).toEqual({ ok: true, semIndicacao: true });
     expect((await db.query("SELECT 1 FROM indicacoes WHERE indicado_id = 'b'")).rowCount).toBe(0);
     expect((await db.query<{ teste_ate: Date | null }>("SELECT teste_ate FROM assinaturas WHERE usuario_id = 'b'")).rows[0]?.teste_ate).toBeNull();
+  });
+  it("trava ocupada na hora do mês da indicação: a vez volta e a próxima rodada tenta", async () => {
+    await registrarIndicado(db, "b", await codigoDe(db, "a", "Ana"));
+    await db.query("UPDATE assinaturas SET status = 'ativa', primeiro_pagamento_em = now() - interval '8 days', pago_ate = now() + interval '20 days' WHERE usuario_id = 'b'");
+    await db.query("INSERT INTO numeros_whatsapp (numero, usuario_id) VALUES ('556588880000', 'b') ON CONFLICT DO NOTHING");
+    expect(await recompensarVencidas(db, 7, async () => { throw new TrocaEmAndamento(); })).toEqual([]);
+    expect((await db.query("SELECT recompensado_em FROM indicacoes WHERE indicado_id = 'b'")).rows[0].recompensado_em).toBeNull();
   });
 });

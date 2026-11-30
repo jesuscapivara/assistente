@@ -25,6 +25,8 @@ interface Situacao {
   pode_cancelar?: boolean;
   /** Ainda na garantia: pode pedir o reembolso (também depois de "só cancelar"). */
   pode_reembolsar?: boolean;
+  /** Uma assinatura nova agora teria a garantia de 7 dias (o selo só aparece então). */
+  tera_garantia?: boolean;
   /** Troca esperando a diferença ser paga. */
   troca_pendente?: { plano: string; ciclo: string; pacote: boolean; centavos: number; fatura_url: string | null } | null;
   isento: boolean;
@@ -397,7 +399,12 @@ export function Assinatura() {
         valor={precoEscolhido / 100}
         plano={{ id: doEscolhido.id, nome: doEscolhido.nome }}
         ciclo={escolha.ciclo}
-        garantiaDias={s.garantia_dias}
+        garantiaDias={s.tera_garantia === false ? 0 : s.garantia_dias}
+        cobraEm={(() => {
+          // A primeira cobrança vence no fim dos dias grátis ou do período que sobrou (não hoje).
+          const futuro = [s.teste_ate, s.pago_ate].filter((x): x is string => Boolean(x && new Date(x) > new Date())).sort().pop();
+          return futuro ? new Date(new Date(futuro).getTime() - 3 * 3600_000).toISOString().slice(0, 10) : null;
+        })()}
         temDocumento={Boolean(s.tem_documento)}
         titularSalvo={s.titular_salvo ?? null}
         formaInicial={temCobrancaAberta ? (s.forma ?? null) : null}

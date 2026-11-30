@@ -30,7 +30,7 @@ import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
-import { AsaasErro, criarCobranca, TOLERANCIA_DIAS, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
+import { AsaasErro, criarCobranca, definirSegredoDoHash, TOLERANCIA_DIAS, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
 import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
 import { criarFrota } from "./frota.js";
 import { MODELO_TRANSCRICAO_NUVEM, transcrever } from "./transcricao.js";
@@ -1046,6 +1046,9 @@ function ipDoCliente(req: { headers: Record<string, unknown>; ip: string }): str
   return bruto.split(",")[0].trim() || undefined;
 }
 
+// CPF e número guardados como hash (garantias usadas), com um segredo do cofre.
+definirSegredoDoHash(cofre.derivar("garantias-usadas"));
+
 const cobranca = criarCobranca({
   db,
   alertar: avisarEquipe,
@@ -1061,7 +1064,7 @@ const cobranca = criarCobranca({
 // Indique e ganhe (indicacao.ts): o mês de quem indicou sai quando o indicado pagou e passou a
 // garantia sem cancelar. Confere a cada hora.
 async function recompensarIndicacoes() {
-  const feitas = await recompensarVencidas(db, cfg.TEO_GARANTIA_DIAS, (id) => cobranca.adiarProximaCobranca(id)).catch((err) => {
+  const feitas = await recompensarVencidas(db, cfg.TEO_GARANTIA_DIAS, (id) => cobranca.adiarProximaCobranca(id), new Date(), avisarEquipe).catch((err) => {
     app.log.warn({ err: String(err).slice(0, 200) }, "recompensa de indicação falhou");
     return [];
   });
@@ -1069,7 +1072,7 @@ async function recompensarIndicacoes() {
 }
 setInterval(() => void recompensarIndicacoes(), 60 * 60_000).unref();
 
-// Conciliação com o Asaas (cobranca.conciliar): pagamento que o webhook perdeu, inadimplência de 15
+// Conciliação com o Asaas (cobranca.conciliar): pagamento que o webhook perdeu, inadimplência de 2
 // dias úteis, plano pedido que começa, diferença de troca pendente e devoluções da garantia. A cada 15 min.
 async function conciliarCobranca() {
   const mudaram = await cobranca.conciliar().catch((err) => {
@@ -1164,13 +1167,10 @@ app.get<{ Querystring: { plano?: string; ciclo?: string; pacote?: string } }>("/
  * Recusas de cartão por conta e por IP (em memória: reiniciar zera). Sem limite, o checkout servia para
  * testar cartão roubado na conta do Asaas, que é a mesma do KoreOS (risco de bloqueio e de chargeback).
  */
-const recusasDeCartao = new Map<string, number[]>();
 const LIMITE_RECUSAS_HORA = 5;
-function recusasRecentes(chave: string): number {
-  const agora = Date.now();
-  const lista = (recusasDeCartao.get(chave) ?? []).filter((t) => agora - t < 3600_000);
-  recusasDeCartao.set(chave, lista);
-  return lista.length;
+async function recusasRecentes(chave: string): Promise<number> {
+  const r = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM recusas_cartao WHERE chave = $1 AND em > now() - interval '1 hour'", [chave]);
+  return r.rows[0]?.n ?? 0;
 }
 
 app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async (req, reply) => {
@@ -1184,7 +1184,7 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
     // Cartão só com o e-mail confirmado (Pix e boleto não, que não servem para testar cartão).
     if (!user.emailVerified)
       return reply.code(403).send({ code: "EMAIL_NAO_CONFIRMADO", message: "Confirme o seu e-mail para pagar com cartão (mandamos um link). Pix e boleto já funcionam." });
-    if (recusasRecentes(`u:${user.id}`) >= LIMITE_RECUSAS_HORA || (ip && recusasRecentes(`ip:${ip}`) >= LIMITE_RECUSAS_HORA))
+    if ((await recusasRecentes(`u:${user.id}`)) >= LIMITE_RECUSAS_HORA || (ip && (await recusasRecentes(`ip:${ip}`)) >= LIMITE_RECUSAS_HORA))
       return reply.code(429).send({ code: "MUITAS_RECUSAS", message: "Muitas tentativas com cartão recusado. Tente de novo em uma hora, ou pague por Pix." });
   }
   const r = await cobranca.assinar(
@@ -1201,7 +1201,8 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   );
   reply.header("Cache-Control", "no-store");
   if (!r.ok) {
-    if (r.code === "CARTAO_RECUSADO") for (const chave of [`u:${user.id}`, ip ? `ip:${ip}` : ""]) if (chave) recusasDeCartao.set(chave, [...(recusasDeCartao.get(chave) ?? []), Date.now()]);
+    if (r.code === "CARTAO_RECUSADO")
+      for (const chave of [`u:${user.id}`, ip ? `ip:${ip}` : ""]) if (chave) await db.query("INSERT INTO recusas_cartao (chave) VALUES ($1)", [chave]).catch(() => undefined);
     req.log.warn({ usuario: user.id, code: r.code }, "checkout do Teo recusado");
     return reply.code(r.status).send({ code: r.code, message: r.message });
   }
@@ -1287,6 +1288,17 @@ function adminConfere(req: { headers: Record<string, unknown> }): boolean {
   const recebido = Buffer.from(String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
   return Boolean(esperado.length) && recebido.length === esperado.length && timingSafeEqual(recebido, esperado);
 }
+
+// Devoluções que a equipe faz à mão (boleto, estorno negado) e as que esperam autorização no Asaas.
+app.get("/api/teo/admin/devolucoes", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  return { devolucoes: await cobranca.devolucoesPendentes() };
+});
+app.post<{ Params: { pagamento: string } }>("/api/teo/admin/devolucoes/:pagamento/devolvido", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const ok = await cobranca.marcarDevolvido(req.params.pagamento);
+  return ok ? { ok: true } : reply.code(404).send({ code: "NAO_ACHEI", message: "Não há devolução manual pendente com esse id." });
+});
 
 app.get("/api/teo/admin/assinantes", async (req, reply) => {
   if (!adminConfere(req)) return reply.code(404).send();
@@ -1565,6 +1577,8 @@ app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero
   const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [req.params.id])).rows[0];
   if (!a || !numero) return { ok: true };
   const r = await registrarNumero(db, a.user_id, numero);
+  // Comprovado: se este WhatsApp já usou a garantia nos últimos 12 meses, a garantia desta conta acaba.
+  if (r.ok && (await cobranca.reconferirGarantia(a.user_id).catch(() => false))) req.log.warn({ assistente: a.id }, "garantia anulada: WhatsApp já usou uma");
   // O mesmo número digitado: só fica comprovado (e passa a valer para a indicação).
   if (r.ok && numero === a.numero) return { ok: true };
   if (!r.ok) {
@@ -1656,7 +1670,8 @@ app.post("/api/teo/avisos/testar", async (req, reply) => {
 await app.listen({ port: cfg.PORT, host: "0.0.0.0" });
 const pararTelegramDoTeo = central.ouvirTelegram();
 process.on("SIGTERM", () => pararTelegramDoTeo());
-const n = await supervisor.iniciarTodos();
+// Só quem tem acesso: sem isto, a cada deploy quem não paga rodava (e lia com IA) até o vigia parar.
+const n = await supervisor.iniciarTodos((a) => cobranca.temAcesso(a.user_id).catch(() => false));
 app.log.info({ assistentes: n }, "assistentes iniciados");
 
 // Vigia do WhatsApp: a cada 3 min confere a sessão de cada número conectado na Evolution

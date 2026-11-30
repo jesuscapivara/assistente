@@ -28,6 +28,9 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
   // Status da cobrança avulsa da diferença de uma troca (cartão aprovado = CONFIRMED; Pix = PENDING).
   let ajuste = "CONFIRMED";
   let ajustesPagos: { id: string; status: string; billingType: string; value: number }[] = [];
+  // Id da próxima assinatura criada (o checkout cria a nova antes de apagar a antiga).
+  let novaAssinatura = "sub_1";
+  const refundados = new Set<string>();
   let naReferencia: { id: string; status: string; externalReference: string; value?: number; cycle?: string; billingType?: string }[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     const corpo = init?.body ? JSON.parse(String(init.body)) : null;
@@ -37,7 +40,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     if (u.endsWith("/subscriptions") && init?.method === "POST") {
       if (criar === "recusa") return Response.json({ errors: [{ description: "Transação não autorizada" }] }, { status: 400 });
       if (criar === "sem_resposta") throw new TypeError("fetch failed");
-      return Response.json({ id: "sub_1" });
+      return Response.json({ id: novaAssinatura });
     }
     if (u.includes("/subscriptions?customer=")) return Response.json({ data: naReferencia });
     if (u.includes("/payments?limit=100")) return Response.json({ data: pagas });
@@ -49,6 +52,17 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     if (u.endsWith("/identificationField")) return Response.json({ identificationField: "23790.00000" });
     if (u.endsWith("/payments") && init?.method === "POST") return Response.json({ id: "pay_aj", status: ajuste, invoiceUrl: "https://asaas.exemplo/i/aj" });
     if (u.includes("externalReference=teo-ajuste")) return Response.json({ data: ajustesPagos });
+    // Estorno: no cartão sai na hora (REFUNDED); no Pix fica esperando (como no sandbox).
+    const estorno = /\/payments\/([^/?]+)\/refund$/.exec(u);
+    if (estorno && init?.method === "POST") {
+      refundados.add(estorno[1]);
+      return Response.json({});
+    }
+    const umaCobranca = /\/payments\/([^/?]+)$/.exec(u);
+    if (umaCobranca && (!init?.method || init.method === "GET")) {
+      const c = [...pagas, ...ajustesPagos].find((x) => x.id === umaCobranca[1]);
+      if (c) return Response.json({ ...c, status: refundados.has(c.id) && c.billingType === "CREDIT_CARD" ? "REFUNDED" : c.status });
+    }
     return Response.json({});
   }) as unknown as typeof fetch;
   const pix = { forma: "PIX" as const, documento: "123.456.789-09" };
@@ -62,7 +76,11 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
   const cobranca = (ligada = true) =>
     criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", precoCentavos: 3900, testeDias: 0, garantiaDias: 7, ligada, fetcher });
   const pagar = (c: ReturnType<typeof cobranca>, id: string) =>
-    c.webhook({ id, event: "PAYMENT_CONFIRMED", payment: { id: "pay_1", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
+    c.webhook({ id, event: "PAYMENT_CONFIRMED", payment: { id: `pay_${id}`, subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
+  /** As cobranças de `pagas` e `ajustesPagos` como aplicadas pelo Teo (o reembolso parte desse registro). */
+  const aplicadas = async () => {
+    for (const x of [...pagas, ...ajustesPagos]) await db.query("INSERT INTO pagamentos_aplicados (pagamento_id, usuario_id) VALUES ($1, 'u1') ON CONFLICT DO NOTHING", [x.id]);
+  };
 
   beforeAll(async () => {
     db = abrirDb(URL_TESTE!);
@@ -77,6 +95,8 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     primeira = "PENDING";
     ajuste = "CONFIRMED";
     ajustesPagos = [];
+    novaAssinatura = "sub_1";
+    refundados.clear();
     naReferencia = [];
     await db.query(`TRUNCATE "user" CASCADE`);
     await db.query("TRUNCATE asaas_eventos, estornos, pagamentos_aplicados, garantias_usadas");
@@ -108,6 +128,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
       { id: "pay_boleto", status: "RECEIVED", billingType: "BOLETO", value: 39 },
       { id: "pay_futura", status: "PENDING", billingType: "UNDEFINED", value: 39 },
     ];
+    await aplicadas();
     const r = await c.cancelar("u1", undefined, { reembolso: true });
     expect(r).toEqual({ garantia: true, estornadas: ["pay_cartao"], manual: [{ id: "pay_boleto", valor: 39 }] });
     expect(pedidos.some((p) => p.metodo === "DELETE" && p.url.endsWith("/subscriptions/sub_1"))).toBe(true);
@@ -132,6 +153,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await c.assinar(ana, { forma: "PIX" });
     expect(pedidos.filter((p) => p.metodo === "POST" && p.url.endsWith("/subscriptions"))).toHaveLength(1);
     expect(await c.situacao("u1")).toMatchObject({ tem_documento: true, forma: "PIX" });
+    novaAssinatura = "sub_2";
     const boleto = await c.assinar(ana, { forma: "BOLETO" });
     expect(boleto).toMatchObject({ ok: true, boleto: { linhaDigitavel: "23790.00000", pdf: "https://asaas.exemplo/b/1" } });
     expect(pedidos.some((p) => p.metodo === "DELETE" && p.url.endsWith("/subscriptions/sub_1"))).toBe(true);
@@ -364,6 +386,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await pagar(c, "evt_g");
     pagas = [{ id: "pay_m", status: "RECEIVED", billingType: "PIX", value: 39 }];
     ajustesPagos = [{ id: "pay_aj", status: "CONFIRMED", billingType: "CREDIT_CARD", value: 50 }];
+    await aplicadas();
     const r = await c.cancelar("u1", undefined, { reembolso: true });
     expect(r.estornadas.sort()).toEqual(["pay_aj", "pay_m"]);
   });
@@ -404,6 +427,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await c.assinar(ana, pix);
     await pagar(c, "evt_dc");
     pagas = [{ id: "pay_m", status: "RECEIVED", billingType: "BOLETO", value: 39 }];
+    await aplicadas();
     const r1 = await c.cancelar("u1", "ana@x.com", { reembolso: true });
     expect(r1.manual).toEqual([{ id: "pay_m", valor: 39 }]);
     expect(await c.cancelar("u1", "ana@x.com", { reembolso: true })).toEqual({ garantia: false, estornadas: [], manual: [] });
@@ -455,6 +479,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
       fetcher: (async (url: string, init?: RequestInit) =>
         String(url).includes("externalReference=teo%7Cu1") ? Response.json({ data: pagas }) : orig(url, init)) as unknown as typeof fetch,
     });
+    await aplicadas();
     const r = await c2.cancelar("u1", "ana@x.com", { reembolso: true });
     expect(r).toMatchObject({ garantia: true, estornadas: ["pay_m"] });
     expect(await c2.cancelar("u1", "ana@x.com", { reembolso: true })).toEqual({ garantia: false, estornadas: [], manual: [] });
@@ -492,12 +517,12 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     pedidos = [];
     const alertas: string[] = [];
     const c2 = criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", testeDias: 0, garantiaDias: 7, ligada: true, fetcher, alertar: async (t) => void alertas.push(t) });
-    await c2.webhook({ id: "evt_rc_tarde", event: "PAYMENT_RECEIVED", payment: { id: "pay_1", value: 39, subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
+    await c2.webhook({ id: "evt_rc_tarde", event: "PAYMENT_RECEIVED", payment: { id: "pay_evt_rc", value: 39, subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
     expect(pedidos.some((p) => p.url.includes("/refund"))).toBe(false);
     expect(alertas).toEqual([]);
   });
 
-  it("diferença de troca paga depois de o período virar é estornada, e a troca não vale", async () => {
+  it("diferença de troca paga depois de o período virar não vale e não é estornada sozinha", async () => {
     const c = cobranca();
     await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
     await pagar(c, "evt_v1");
@@ -508,7 +533,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await db.query("UPDATE assinaturas SET pago_ate = now() + interval '32 days' WHERE usuario_id = 'u1'");
     pedidos = [];
     expect(await c.webhook({ id: "evt_aj_tarde", event: "PAYMENT_RECEIVED", payment: { id: "pay_aj", value: 6.57, externalReference: "teo-ajuste|u1" } })).toBeNull();
-    expect(pedidos.some((p) => p.url.endsWith("/payments/pay_aj/refund"))).toBe(true);
+    expect(pedidos.some((p) => p.url.endsWith("/payments/pay_aj/refund"))).toBe(false); // nunca estorna sozinho: vai para a equipe conferir
     expect((await c.situacao("u1")).plano).toBe("solo");
   });
 
@@ -584,5 +609,56 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     pedidos = [];
     expect(await c.assinar(ana, cartao)).toMatchObject({ ok: true, situacao: "pago" });
     expect(pedidos.some((p) => p.metodo === "DELETE" || (p.metodo === "POST" && p.url.endsWith("/subscriptions")))).toBe(false);
+  });
+  it("estorno de Pix que fica esperando autorização não conta como feito: a_estornar, e a equipe é lembrada", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_pxe");
+    pagas = [{ id: "pay_pix", status: "RECEIVED", billingType: "PIX", value: 39 }];
+    await aplicadas();
+    await c.cancelar("u1", "ana@x.com", { reembolso: true });
+    expect((await db.query("SELECT situacao FROM estornos WHERE pagamento_id = 'pay_pix'")).rows[0].situacao).toBe("a_estornar");
+    // O aviso de que o estorno saiu marca a linha.
+    await c.webhook({ id: "evt_ref_pix", event: "PAYMENT_REFUNDED", payment: { id: "pay_pix", value: 39, subscription: "sub_1", externalReference: "teo|u1" } });
+    expect((await db.query("SELECT situacao FROM estornos WHERE pagamento_id = 'pay_pix'")).rows[0].situacao).toBe("estornado");
+  });
+
+  it("desfazer a troca mensal→anual depois de o mês antigo vencer não deixa o ano de graça", async () => {
+    const c = cobranca();
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_ma");
+    await db.query("UPDATE assinaturas SET pago_ate = now() + interval '15 days' WHERE usuario_id = 'u1'");
+    ajuste = "CONFIRMED";
+    expect(await c.trocarPlano("u1", "solo", "anual")).toMatchObject({ ok: true, ciclo: "anual" });
+    // O mês antigo já passou quando a diferença é estornada pelo painel.
+    await db.query("UPDATE assinaturas SET ultima_troca = jsonb_set(ultima_troca, '{de,pago_ate}', to_jsonb((now() - interval '1 day')::text)) WHERE usuario_id = 'u1'");
+    await c.webhook({ id: "evt_ref_aj", event: "PAYMENT_REFUNDED", payment: { id: "pay_aj", value: 351, externalReference: "teo-ajuste|u1" } });
+    const s = await c.situacao("u1");
+    expect(s.ciclo).toBe("mensal");
+    expect(new Date(s.pago_ate!).getTime()).toBeLessThan(Date.now() + 3600_000);
+  });
+
+  it("reembolso na garantia devolve também o pagamento de antes de \"só cancelar\" e voltar", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_v1");
+    pagas = [{ id: "pay_evt_v1", status: "RECEIVED", billingType: "CREDIT_CARD", value: 39 }];
+    await c.cancelar("u1", "ana@x.com");
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_v2");
+    pagas = [...pagas, { id: "pay_evt_v2", status: "RECEIVED", billingType: "CREDIT_CARD", value: 39 }];
+    const r = await c.cancelar("u1", "ana@x.com", { reembolso: true });
+    expect(r.estornadas.sort()).toEqual(["pay_evt_v1", "pay_evt_v2"]);
+  });
+
+  it("admin muda o ciclo sem cobrar: vale na renovação, não na hora", async () => {
+    const c = cobranca();
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_adm");
+    await db.query("UPDATE assinaturas SET pago_ate = now() + interval '15 days' WHERE usuario_id = 'u1'");
+    expect(await c.trocarPlano("u1", "solo", "anual", { cobrar: false })).toMatchObject({ ok: true, ciclo: "mensal", pendente: true });
+    const l = (await db.query("SELECT ciclo, ciclo_pedido, plano_pedido_desde FROM assinaturas WHERE usuario_id = 'u1'")).rows[0];
+    expect(l).toMatchObject({ ciclo: "mensal", ciclo_pedido: "anual" });
+    expect(l.plano_pedido_desde).not.toBeNull();
   });
 });

@@ -429,10 +429,12 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     iniciar,
     parar,
     /** Na subida do produto: todo assistente pareando ou conectado volta a rodar. */
-    async iniciarTodos() {
+    /** Sobe os assistentes; `pode` filtra (por exemplo, só quem tem acesso pago). */
+    async iniciarTodos(pode?: (a: Assistente) => Promise<boolean>) {
       const r = await o.db.query<Assistente>("SELECT * FROM assistentes WHERE estado IN ('pareando', 'conectado')");
-      for (const a of r.rows) await iniciar(a);
-      return r.rowCount ?? 0;
+      let n = 0;
+      for (const a of r.rows) if (!pode || (await pode(a))) (await iniciar(a), n++);
+      return n;
     },
     pararTodos() {
       for (const id of [...processos.keys()]) parar(id);

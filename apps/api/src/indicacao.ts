@@ -138,6 +138,7 @@ export async function recompensarVencidas(
   garantiaDias: number,
   adiarCobranca: (indicadorId: string) => Promise<boolean>,
   agora = new Date(),
+  alertar?: (texto: string) => Promise<void>,
 ): Promise<{ indicado: string; indicador: string }[]> {
   const r = await db.query<{ indicado_id: string }>(
     `SELECT i.indicado_id FROM indicacoes i JOIN assinaturas a ON a.usuario_id = i.indicado_id
@@ -154,7 +155,7 @@ export async function recompensarVencidas(
   );
   const feitas: { indicado: string; indicador: string }[] = [];
   for (const { indicado_id } of r.rows) {
-    const indicador = await recompensar(db, indicado_id, adiarCobranca, agora);
+    const indicador = await recompensar(db, indicado_id, adiarCobranca, agora, alertar);
     if (indicador) feitas.push({ indicado: indicado_id, indicador });
   }
   return feitas;
@@ -187,6 +188,7 @@ export async function recompensar(
   indicadoId: string,
   adiarCobranca: (indicadorId: string) => Promise<boolean>,
   agora = new Date(),
+  alertar?: (texto: string) => Promise<void>,
 ): Promise<string | null> {
   const r = await db.query<{ indicador_id: string }>(
     "UPDATE indicacoes SET recompensado_em = $2 WHERE indicado_id = $1 AND recompensado_em IS NULL RETURNING indicador_id",
@@ -198,9 +200,16 @@ export async function recompensar(
   try {
     adiou = await adiarCobranca(indicador);
   } catch (err) {
-    // O Asaas falhou no meio: a vez NÃO volta (tentar de novo poderia adiar duas vezes). Fica no log
-    // para a equipe conferir a agenda do indicador à mão.
-    console.warn(JSON.stringify({ indicador, indicado: indicadoId, err: String(err).slice(0, 200), msg: "mês da indicação: conferir a agenda no Asaas" }));
+    // Trava ocupada (o indicador estava no checkout ou numa troca): nada mudou no Asaas, a vez volta e
+    // a próxima rodada tenta de novo.
+    if (err instanceof Error && err.constructor.name === "TrocaEmAndamento") {
+      await db.query("UPDATE indicacoes SET recompensado_em = NULL WHERE indicado_id = $1", [indicadoId]);
+      return null;
+    }
+    // O Asaas falhou no meio: a vez NÃO volta (tentar de novo poderia adiar duas vezes); a equipe confere.
+    const texto = `🎁 Teo: o mês de indicação de ${indicador} (indicou ${indicadoId}) falhou no Asaas (${String(err).slice(0, 120)}). Conferir a agenda e dar o mês à mão.`;
+    console.warn(JSON.stringify({ msg: texto }));
+    await alertar?.(texto).catch(() => undefined);
     return indicador;
   }
   if (!adiou) {

@@ -55,6 +55,8 @@ type Props = {
   plano?: { id: string; nome: string };
   ciclo?: "mensal" | "anual";
   garantiaDias: number;
+  /** Data (AAAA-MM-DD) da primeira cobrança, quando ela vence no futuro (dias grátis, período sobrando). */
+  cobraEm?: string | null;
   temDocumento: boolean;
   titularSalvo?: TitularSalvo;
   /** Forma da cobrança em aberto (abre já nela, para mostrar o mesmo Pix ou boleto). */
@@ -91,12 +93,15 @@ function SeloDeSeguranca({ garantiaDias }: { garantiaDias: number }) {
   return (
     <div className="space-y-2.5 border-t border-[var(--color-border)] pt-3">
       <ul className="m-0 list-none space-y-2 p-0 text-xs text-[var(--color-text-secondary)]">
-        <li className="flex items-start gap-2">
-          <ShieldCheck size={15} className="mt-px shrink-0 text-[var(--color-success)]" aria-hidden />
-          <span>
-            <strong className="text-[var(--color-text-primary)]">Garantia de {garantiaDias} dias.</strong> Se não servir, devolvemos todo o valor.
-          </span>
-        </li>
+        {/* Sem garantia (já usada nos últimos 12 meses, ou assinatura nova antes de 30 dias): o selo não aparece. */}
+        {garantiaDias > 0 ? (
+          <li className="flex items-start gap-2">
+            <ShieldCheck size={15} className="mt-px shrink-0 text-[var(--color-success)]" aria-hidden />
+            <span>
+              <strong className="text-[var(--color-text-primary)]">Garantia de {garantiaDias} dias.</strong> Se não servir, devolvemos todo o valor.
+            </span>
+          </li>
+        ) : null}
         <li className="flex items-start gap-2">
           <Landmark size={15} className="mt-px shrink-0" aria-hidden />
           <span>
@@ -138,6 +143,7 @@ export function ContratarModal({
   plano,
   ciclo = "mensal",
   garantiaDias,
+  cobraEm = null,
   temDocumento,
   titularSalvo = null,
   formaInicial = null,
@@ -449,7 +455,9 @@ export function ContratarModal({
                   </ul>
                 ) : null}
                 <div className="flex items-baseline justify-between border-t border-[var(--color-border)] pt-3">
-                  <span className="text-sm font-medium text-[var(--color-text-primary)]">Total hoje</span>
+                  <span className="text-sm font-medium text-[var(--color-text-primary)]">
+                    {cobraEm ? `Primeira cobrança em ${cobraEm.slice(8, 10)}/${cobraEm.slice(5, 7)}` : "Total hoje"}
+                  </span>
                   <span className="text-lg font-semibold text-[var(--color-text-primary)]">{valorFormatado}</span>
                 </div>
                 <p className="m-0 -mt-1 text-xs text-[var(--color-text-tertiary)]">{ciclo === "anual" ? "Renova todo ano. Cancele quando quiser." : "Renova todo mês. Cancele quando quiser."}</p>

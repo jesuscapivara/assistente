@@ -116,7 +116,7 @@ const SECOES: SecaoLegal[] = [
               <tr>
                 <td>Garantia, pago no Pix</td>
                 <td>Devolução para a conta de origem, pelo Asaas (automático)</td>
-                <td>Na hora do cancelamento</td>
+                <td>Pedido na hora do cancelamento; o Pix volta em alguns dias, depois de o Asaas processar</td>
               </tr>
               <tr>
                 <td>Garantia, pago no boleto</td>

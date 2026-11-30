@@ -255,7 +255,9 @@ const SECOES: SecaoLegal[] = [
         </li>
         <li>
           <strong>Exclusão:</strong> ao excluir a conta, tudo é apagado de verdade, não apenas escondido. Não guardamos cópia para
-          &quot;reativar depois&quot;; as cópias de segurança expiram em até 30 dias.
+          &quot;reativar depois&quot;; as cópias de segurança expiram em até 30 dias. Só para evitar fraude, ficam guardados, em
+          forma cifrada (hash), o CPF/CNPJ e o número de WhatsApp de quem usou a garantia de reembolso (por 12 meses), o número de WhatsApp de cada conta (para impedir o mesmo número em duas contas e o reuso dos dias grátis) e os registros
+          de pagamentos e devoluções que a lei fiscal exige.
         </li>
         <li>
           <strong>Cancelamento:</strong> cancelar a assinatura não apaga nada; a memória fica guardada até você excluir a conta.
