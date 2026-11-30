@@ -670,14 +670,14 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(await c.situacao("u1")).toMatchObject({ plano: "solo", ciclo: "mensal" });
   });
 
-  it("sétima auditoria: o valor pago decide o plano, não o pedido gravado", async () => {
+  it("sétima auditoria: checkout sem resposta guarda o plano à parte; o webhook que adota a assinatura aplica esse plano", async () => {
     const c = cobranca();
-    await c.assinar(ana, pix);
-    await db.query("UPDATE assinaturas SET plano_pedido = 'completo', ciclo_pedido = 'anual' WHERE usuario_id = 'u1'");
+    criar = "sem_resposta";
+    expect(await c.assinar(ana, { ...pix, plano: "completo", ciclo: "anual" })).toMatchObject({ ok: false, code: "ASAAS_SEM_CONFIRMACAO" });
+    expect((await db.query("SELECT plano_pedido FROM assinaturas WHERE usuario_id = 'u1'")).rows[0].plano_pedido).toBeNull();
+    // Com desconto, o valor não diz o plano: R$ 39 no Completo anual continua Completo anual.
     await c.webhook({ id: "evt_s2", event: "PAYMENT_CONFIRMED", payment: { id: "pay_s2", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12", value: 39 } });
-    const s = await c.situacao("u1");
-    expect(s).toMatchObject({ plano: "solo", ciclo: "mensal" });
-    expect(new Date(s.pago_ate!).getTime()).toBeLessThan(Date.now() + 60 * 86400_000);
+    expect(await c.situacao("u1")).toMatchObject({ plano: "completo", ciclo: "anual" });
   });
 
   it("sétima auditoria: disputa de chargeback ganha devolve o acesso", async () => {

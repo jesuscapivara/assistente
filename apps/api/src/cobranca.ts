@@ -145,15 +145,6 @@ function resumo(valor: string): string {
   return createHmac("sha256", segredoDoHash).update(valor).digest("hex");
 }
 
-/** O plano, o ciclo e o pacote que custam exatamente esse valor (os valores não se repetem no catálogo). */
-function planoPeloValor(centavos: number): { plano: Plano; ciclo: Ciclo; pacote: boolean } | null {
-  for (const plano of Object.keys(PLANOS) as Plano[])
-    for (const ciclo of ["mensal", "anual"] as Ciclo[])
-      for (const pacote of plano === "completo" ? [false] : [false, true])
-        if (valorDaAssinatura(plano, ciclo, pacote) === centavos) return { plano, ciclo, pacote };
-  return null;
-}
-
 /** A data (AAAA-MM-DD) em São Paulo: o vencimento no Asaas é por dia, no fuso de Brasília. */
 const diaEmSp = (d: Date) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
 
@@ -711,7 +702,10 @@ export function criarCobranca(o: OpcoesCobranca) {
     if (assinaturaId)
       await db.query(
         // Recente: inclusive para quem estava cancelado e voltou (o status só muda depois da resposta).
-        "UPDATE assinaturas SET assinatura_id = $2 WHERE usuario_id = $1 AND assinatura_id IS NULL AND checkout_incerto_em > now() - interval '2 hours'",
+        `UPDATE assinaturas SET assinatura_id = $2,
+           plano_pedido = COALESCE((pedido_incerto->>'plano'), plano_pedido), ciclo_pedido = COALESCE((pedido_incerto->>'ciclo'), ciclo_pedido),
+           pedido_incerto = NULL
+         WHERE usuario_id = $1 AND assinatura_id IS NULL AND checkout_incerto_em > now() - interval '2 hours'`,
         [usuario, assinaturaId],
       );
     // O mesmo pagamento de novo (no cartão, o RECEIVED ~32 dias depois do CONFIRMED): nada muda, nem o
@@ -729,27 +723,6 @@ export function criarCobranca(o: OpcoesCobranca) {
       return { aplicou: false, planoMudou: false };
     }
     if (encerrada) await alertar(`ℹ️ Teo: o pagamento ${pagamentoId ?? "?"} da conta ${usuario} caiu depois do encerramento (atraso ou chargeback). O período pago vale; não há renovação.`);
-    // O valor pago decide o plano: um pedido que não bate com o que entrou (checkout recusado ou sem
-    // resposta, com outra assinatura ainda valendo) nunca é aplicado. Sem valor (não acontece no Asaas), confia no pedido.
-    if (atual && valor !== undefined && Number.isFinite(Number(valor))) {
-      const pago = Math.round(Number(valor) * 100);
-      const pedidoPl = l.plano_pedido ?? l.plano;
-      const pedidoCi = l.ciclo_pedido ?? l.ciclo;
-      if (pago !== valorDaAssinatura(pedidoPl, pedidoCi, l.pacote_ia)) {
-        const achado = planoPeloValor(pago);
-        await db.query("UPDATE assinaturas SET plano_pedido = $2, ciclo_pedido = $3, pacote_ia = COALESCE($4, pacote_ia) WHERE usuario_id = $1", [
-          usuario,
-          achado?.plano ?? null,
-          achado?.ciclo ?? null,
-          achado ? achado.pacote : null,
-        ]);
-        l.plano_pedido = achado?.plano ?? null;
-        l.ciclo_pedido = achado?.ciclo ?? null;
-        if (achado) l.pacote_ia = achado.pacote;
-        if (!achado || achado.plano !== l.plano || achado.ciclo !== l.ciclo)
-          await alertar(`⚠️ Teo: o pagamento ${pagamentoId ?? "?"} (R$ ${valor}) da conta ${usuario} não bate com o plano pedido (${pedidoPl} ${pedidoCi}). ${achado ? `Apliquei pelo valor: ${achado.plano} ${achado.ciclo}.` : "Mantive o plano atual."} Conferir.`);
-      }
-    }
     const garantiaPossivel = atual && l.garantia_assinatura !== assinaturaId ? await podeTerGarantia(usuario, l.documento) : false;
     const ciclo = atual ? (l.ciclo_pedido ?? l.ciclo) : l.ciclo;
     const ate = somarMeses(new Date(`${vencimento}T12:00:00Z`), ciclo === "anual" ? 12 : 1);
@@ -947,8 +920,10 @@ export function criarCobranca(o: OpcoesCobranca) {
 
     if (!assinatura) {
       // A marca entra antes do POST: se o Asaas criar e a resposta se perder, a próxima confere.
-      // O plano pedido também: se a resposta se perder e o webhook adotar a assinatura, o plano é este.
-      await db.query("UPDATE assinaturas SET checkout_incerto_em = $2, plano_pedido = $3, ciclo_pedido = $4 WHERE usuario_id = $1", [u.id, agora, plano, ciclo]);
+      // O plano desta tentativa fica à parte (`pedido_incerto`), preso a ela: só vira o pedido quando a
+      // assinatura nova existe (resposta do Asaas ou adoção pelo webhook). O pedido da assinatura que
+      // ainda vale não muda, senão pagar o Pix dela daria o plano de um checkout recusado.
+      await db.query("UPDATE assinaturas SET checkout_incerto_em = $2, pedido_incerto = $3::jsonb WHERE usuario_id = $1", [u.id, agora, JSON.stringify({ plano, ciclo })]);
       const corpo = {
         customer: cliente,
         billingType: pedido.forma,
@@ -977,9 +952,8 @@ export function criarCobranca(o: OpcoesCobranca) {
         );
       } catch (err) {
         if (!semCerteza(err)) {
-          // Recusado: nada foi criado, e o plano pedido volta ao de antes (senão pagar o Pix do Solo que já
-          // existia daria o plano deste checkout recusado).
-          await db.query("UPDATE assinaturas SET checkout_incerto_em = NULL, plano_pedido = $2, ciclo_pedido = $3 WHERE usuario_id = $1", [u.id, l.plano_pedido, l.ciclo_pedido]);
+          // Recusado: nada foi criado; a tentativa sai e o pedido da assinatura atual segue como estava.
+          await db.query("UPDATE assinaturas SET checkout_incerto_em = NULL, pedido_incerto = NULL WHERE usuario_id = $1", [u.id]);
           if (cartao) return { ok: false, status: 422, code: "CARTAO_RECUSADO", message: `Cartão não aprovado: ${(err as AsaasErro).descricao}` };
           throw err;
         }
@@ -991,7 +965,7 @@ export function criarCobranca(o: OpcoesCobranca) {
     // O plano escolhido fica como pedido e só vale no pagamento (Lucas, 29/11/2026: "a conta só ativa
     // depois de pagar"): nem quem tem dias grátis ganha o plano antes do webhook confirmar.
     await db.query(
-      `UPDATE assinaturas SET assinatura_id = $2, forma = $3, checkout_incerto_em = NULL,
+      `UPDATE assinaturas SET assinatura_id = $2, forma = $3, checkout_incerto_em = NULL, pedido_incerto = NULL,
          titular = COALESCE($4::jsonb, titular), plano_pedido = $5, ciclo_pedido = $6,
          status = CASE WHEN status IN ('teste', 'ativa', 'atrasada') THEN status ELSE 'aguardando' END, atualizado_em = now()
        WHERE usuario_id = $1`,
