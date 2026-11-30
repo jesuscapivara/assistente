@@ -3,7 +3,7 @@
  * que é urgente, o vocabulário e os cuidados mudam: para quem advoga, prazo processual é o que
  * não pode passar; para quem projeta, é a entrega e a aprovação na prefeitura.
  *
- * O perfil fica na conta (coluna `perfil` em "user", migrations-produto/029) e chega ao processo
+ * O perfil fica na conta (coluna `perfil` em "user", migrations-produto/039) e chega ao processo
  * de cada pessoa como TEO_PERFIL. PERFIL_FIXO no .env trava todo mundo num perfil (o Fólio é o
  * Teo travado em advogado) e a escolha some da tela.
  *

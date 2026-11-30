@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { LogoMarca } from "@/componentes/marca/Logos";
@@ -28,6 +28,12 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [confirmarSaida, setConfirmarSaida] = useState(false);
+  // O número vai por ref para o intervalo do QR: nas dependências, cada tecla reiniciava os timers.
+  const numeroRef = useRef(numero);
+  useEffect(() => {
+    numeroRef.current = numero;
+  }, [numero]);
+  const temQr = Boolean(qr);
 
   // A página trouxe o estado novo (`AtualizarSozinho`): conectou ou caiu em outro lugar. Só a
   // virada de/para conectado vale, para não apagar o código que está na tela durante o pareamento.
@@ -46,9 +52,9 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
       }
     }, 4000);
     const renovar =
-      modo === "qr" && qr
+      modo === "qr" && temQr
         ? setInterval(async () => {
-            const { ok, j } = await postar("/api/teo/assistente/qr", { numero });
+            const { ok, j } = await postar("/api/teo/assistente/qr", { numero: numeroRef.current });
             if (ok && j?.qr) setQr(j.qr);
           }, 20000)
         : null;
@@ -56,7 +62,7 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
       clearInterval(status);
       if (renovar) clearInterval(renovar);
     };
-  }, [s.estado, modo, qr, numero]);
+  }, [s.estado, modo, temQr]);
 
   async function parear(e: React.FormEvent) {
     e.preventDefault();
@@ -174,7 +180,7 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
       </CardHeader>
       <CardBody>
         {!s.whatsappPronto ? (
-          <Aviso tipo="erro">A conexão com o WhatsApp ainda não está ligada no servidor. Volte em instantes.</Aviso>
+          <Aviso tipo="erro">O Teo ainda está se preparando para conectar o WhatsApp. Volte em alguns minutos e tente de novo.</Aviso>
         ) : (
           <form onSubmit={parear} className="flex flex-col gap-3" noValidate>
             <div className="flex gap-1 rounded-lg bg-[var(--color-surface-hover)] p-1 text-sm">

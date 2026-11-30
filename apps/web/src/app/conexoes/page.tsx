@@ -6,6 +6,7 @@ import { buttonVariants } from "ui/lib/button-variants";
 import { AtualizarSozinho } from "@/componentes/AtualizarSozinho";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 import { Casca, PageHeader } from "@/componentes/casca";
+import { lerAssinatura } from "@/lib/acesso";
 import { lerApi, lerSessao } from "@/lib/sessao";
 import type { Agentes, Conexoes } from "@/lib/tipos";
 import { ConexaoAgentes } from "./ConexaoAgentes";
@@ -53,13 +54,15 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
     searchParams,
   ]);
   if (!conexoes) redirect("/inicio");
+  // No Completo o Teo responde direto no grupo dele: o agente é opcional, não "falta ligar".
+  const completo = (await lerAssinatura())?.plano === "completo";
   const pronto = conexoes.whatsapp.estado === "conectado" || conexoes.whatsapp.estado === "pareando";
 
   const caixas = email?.caixas?.length ?? 0;
   const contasMs = conexoes.microsoft.contas?.filter((c) => c.escopos.some((e) => /(^|\/)Mail\./.test(e))).length ?? 0;
   const resumo = [
     { id: "whatsapp", nome: "WhatsApp", ligado: conexoes.whatsapp.estado === "conectado", essencial: true, visual: <LogoMarca marca="whatsapp" /> },
-    { id: "agente", nome: "Agente de IA", ligado: Boolean(agentes?.conexoes.length), essencial: true, visual: <LadrilhoIcone icone={Sparkles} tom="acento" /> },
+    { id: "agente", nome: "Agente de IA", ligado: Boolean(agentes?.conexoes.length), essencial: !completo, visual: <LadrilhoIcone icone={Sparkles} tom="acento" /> },
     {
       id: "avisos",
       nome: "Avisos no celular",
@@ -69,7 +72,8 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
     { id: "apps", nome: "Agenda e arquivos", ligado: conexoes.google.ligado || conexoes.microsoft.ligado, visual: <LadrilhoIcone icone={CalendarDays} tom="info" /> },
     { id: "email", nome: "E-mail", ligado: caixas > 0 || contasMs > 0, visual: <LadrilhoIcone icone={Mail} tom="ok" /> },
   ];
-  const faltam = resumo.filter((r) => !r.ligado).length;
+  const faltam = resumo.filter((r) => !r.ligado && r.essencial).length;
+  const opcionais = resumo.filter((r) => !r.ligado && !r.essencial).length;
 
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }} titulo="Conectar">
@@ -101,8 +105,10 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
         </nav>
         <p className="mb-2 text-caption text-[var(--color-text-secondary)]">
           {faltam === 0
-            ? "Tudo ligado."
-            : `Falta${faltam > 1 ? "m" : ""} ${faltam}. Toque num quadro para ir direto a ele. Esta tela se atualiza sozinha quando algo liga.`}
+            ? opcionais === 0
+              ? "Tudo ligado."
+              : `O essencial está ligado. ${opcionais} opcional${opcionais > 1 ? "is" : ""} para quando quiser: toque num quadro para ir direto a ele.`
+            : `Falta${faltam > 1 ? "m" : ""} ${faltam} essencia${faltam > 1 ? "is" : "l"}. Toque num quadro para ir direto a ele. Esta tela se atualiza sozinha quando algo liga.`}
         </p>
 
         <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3 lg:grid-cols-2 [&>*]:min-w-0">
@@ -110,8 +116,8 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
             <ConexaoWhatsApp inicial={conexoes.whatsapp} />
           </Secao>
 
-          <Secao id="agente" visual={<LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" />} titulo="Seu agente de IA" para={`É onde você conversa com o ${MARCA.nome}: pergunta o que precisa de você, pede resumos e rascunhos.`}>
-            <ConexaoAgentes inicial={agentes ?? { endereco: "", conexoes: [] }} habilitado={pronto} />
+          <Secao id="agente" visual={<LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" />} titulo={completo ? "Agente de IA (opcional)" : "Seu agente de IA"} para={completo ? `No Completo você conversa com o ${MARCA.nome} no grupo dele. Ligue um agente se quiser usar o ${MARCA.nome} também no Claude ou no ChatGPT.` : `É onde você conversa com o ${MARCA.nome}: pergunta o que precisa de você, pede resumos e rascunhos.`}>
+            <ConexaoAgentes inicial={agentes ?? { endereco: "", conexoes: [] }} habilitado={pronto} completo={completo} />
             <ReceitasAgente />
           </Secao>
 

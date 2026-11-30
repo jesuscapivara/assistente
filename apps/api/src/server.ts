@@ -1,3 +1,4 @@
+import { montarRaioX } from "./raio_x.js";
 import type { EmailRecebido } from "./caixa_email.js";
 import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -31,7 +32,9 @@ export function ocultarToken(url: string): string {
     // Eventos dos números da frota e do WhatsApp de avisos (rede interna): token no caminho.
     .replace(/^\/interno\/frota\/([^/?#]+)\/[^/?#]+/, "/interno/frota/$1/***")
     .replace(/^\/interno\/avisos-whatsapp\/[^/?#]+/, "/interno/avisos-whatsapp/***")
-    .replace(/([?&]token=)[^&#]+/g, "$1***");
+    .replace(/([?&]token=)[^&#]+/g, "$1***")
+    // Volta do OAuth do Google e da Microsoft: o código vale uma vez, mas não precisa ir ao log.
+    .replace(/([?&](?:code|state)=)[^&#]+/g, "$1***");
 }
 
 export interface OpcoesPainel {
@@ -41,6 +44,11 @@ export interface OpcoesPainel {
   acao(campos: Record<string, string>): Promise<string | void>;
   /** Dados das telas novas do KoreOS Teo (app_dados.ts), em JSON, com o mesmo token no cabeçalho. */
   dados?: { db: Db; fuso: string };
+  /** Estudo das 3 conversas escolhidas no onboarding (estudo.ts). */
+  estudo?: {
+    situacao(): Promise<unknown>;
+    estudar(lista: { papel: string; jid: string }[]): Promise<unknown>;
+  };
 }
 
 /**
@@ -81,6 +89,12 @@ export function criarServidor(opts: {
     },
     // O histórico do pareamento chega em eventos grandes.
     bodyLimit: 100 * 1024 * 1024,
+  });
+  // Erro não tratado (banco fora, bug) não mostra a mensagem interna: o detalhe fica no log.
+  app.setErrorHandler((err: { statusCode?: number; message?: string }, req, reply) => {
+    const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
+    if (status >= 500) req.log.error({ err: String(err?.message ?? err).slice(0, 300) }, "erro não tratado");
+    return reply.code(status).send(status >= 500 ? { erro: "Algo deu errado aqui. Tente de novo em instantes." } : { erro: err.message });
   });
   // Formulário do painel, sem dependência a mais.
   app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, corpo, feito) => {
@@ -155,9 +169,30 @@ export function criarServidor(opts: {
       return ok ? { ok: true } : reply.code(404).send();
     });
     app.get("/app/atividade", async () => dados.atividade(db));
-    app.post<{ Body: Record<string, string> }>("/app/acao", async (req) => {
-      const r = await painel.acao(req.body ?? {}).catch((err) => `Não deu certo: ${String(err).slice(0, 200)}`);
-      return { mensagem: r || "" };
+    // Raio-X do WhatsApp (raio_x.ts), sem IA, para os cards do site.
+    app.get("/app/raio-x", async () => montarRaioX(db));
+    const estudo = painel.estudo;
+    if (estudo) {
+      app.get("/app/estudo", async () => estudo.situacao());
+      app.post<{ Body: { escolhas?: unknown } }>("/app/estudo", async (req, reply) => {
+        const lista = Array.isArray(req.body?.escolhas) ? (req.body.escolhas as { papel: string; jid: string }[]) : [];
+        try {
+          return await estudo.estudar(lista.map((e) => ({ papel: String(e?.papel ?? ""), jid: String(e?.jid ?? "") })));
+        } catch (err) {
+          return reply.code(400).send({ erro: err instanceof Error ? err.message : "Não deu para estudar agora." });
+        }
+      });
+    }
+    // Falha vira 500 com {erro} em texto simples: com 200 a tela mostrava "Não deu certo: Error: …"
+    // como se fosse sucesso. O detalhe técnico fica no log.
+    app.post<{ Body: Record<string, string> }>("/app/acao", async (req, reply) => {
+      try {
+        const r = await painel.acao(req.body ?? {});
+        return { mensagem: r || "" };
+      } catch (err) {
+        req.log.warn({ err, acao: req.body?.acao }, "ação do app falhou");
+        return reply.code(500).send({ erro: "Não deu certo agora. Tente de novo em instantes." });
+      }
     });
   }
 

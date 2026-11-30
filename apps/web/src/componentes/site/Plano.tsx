@@ -1,40 +1,78 @@
+"use client";
+
 import Link from "next/link";
-import { DIAS_GARANTIA, PRECO_MENSAL } from "./constantes";
+import { useState } from "react";
+import { CATALOGO_PADRAO, precoNoCard, TEXTO_DO_PLANO, type Ciclo, type IdPlano } from "@/lib/planosTeo";
+import { DIAS_GARANTIA } from "./constantes";
 
-// Ganhos, não recursos (copy 7).
-const INCLUI = [
-  "Seu WhatsApp pessoal, com o histórico que já existe",
-  "E-mail e agenda na mesma memória (Google ou Microsoft)",
-  "A ficha de cada pessoa: quem é, o que pediu, o que você prometeu",
-  "Quem espera resposta sua, e de quem você espera",
-  "Aviso na hora pelo Telegram ou no celular, inclusive de golpe",
-  "Áudio virado texto e arquivo direto no seu Drive",
-  "Funciona dentro do Claude, do ChatGPT ou de outro agente com MCP",
-];
+/** Lembra no navegador o plano que a pessoa escolheu no site: a tela de assinar abre nele. */
+export const CHAVE_PLANO_ESCOLHIDO = "teo_plano_escolhido";
 
-/** O plano único do Teo, com preço fixo (sem catálogo do backend). */
+/**
+ * Os três planos do Teo, com a chave mensal/anual (o anual custa 10 mensais). O Duo aparece
+ * como "em breve": o segundo WhatsApp por conta ainda não existe.
+ */
 export function Plano() {
+  const [ciclo, setCiclo] = useState<Ciclo>("anual");
+  const escolher = (plano: IdPlano) => {
+    try {
+      localStorage.setItem(CHAVE_PLANO_ESCOLHIDO, JSON.stringify({ plano, ciclo }));
+    } catch {
+      /* navegador sem armazenamento: a tela de assinar abre no Solo */
+    }
+  };
   return (
-    <article className="plano" aria-labelledby="plano-teo">
-      <span className="selo">Beta</span>
-      <div>
-        <h3 id="plano-teo">Teo</h3>
-        <div className="preco" style={{ marginTop: 14 }}>
-          R$ {PRECO_MENSAL}
-          <small> /mês</small>
-        </div>
-        <p className="sup" style={{ marginTop: 10 }}>
-          Pix, boleto ou cartão · sem fidelidade · {DIAS_GARANTIA} dias de garantia · o agente de IA você usa no plano que já tem
-        </p>
-      </div>
-      <ul role="list">
-        {INCLUI.map((i) => (
-          <li key={i}>{i}</li>
+    <div className="planos">
+      <div className="ciclo" role="radiogroup" aria-label="Forma de pagar">
+        {(["mensal", "anual"] as const).map((c) => (
+          <button key={c} type="button" role="radio" aria-checked={ciclo === c} className={ciclo === c ? "ativo" : ""} onClick={() => setCiclo(c)}>
+            {c === "mensal" ? "Mensal" : "Anual"}
+            {c === "anual" ? <span className="presente">2 meses grátis</span> : null}
+          </button>
         ))}
-      </ul>
-      <Link className="btn lima" href="/cadastro">
-        Criar minha conta →
-      </Link>
-    </article>
+      </div>
+      <div className="planos-grade">
+        {CATALOGO_PADRAO.map((p) => {
+          const t = TEXTO_DO_PLANO[p.id];
+          const preco = precoNoCard(p, ciclo);
+          return (
+            <article key={p.id} className={`plano${p.id === "completo" ? " destaque" : ""}${p.disponivel ? "" : " breve"}`} aria-labelledby={`plano-${p.id}`}>
+              {!p.disponivel ? <span className="selo">Em breve</span> : p.id === "completo" ? <span className="selo">Sem precisar de IA</span> : null}
+              <div>
+                <p className="sup">{t.paraQuem}</p>
+                <h3 id={`plano-${p.id}`}>{p.nome}</h3>
+                <div className="preco" style={{ marginTop: 12 }}>
+                  {preco.grande}
+                  <small> {preco.pequeno}</small>
+                </div>
+                <p className="sup" style={{ marginTop: 10 }}>
+                  {t.frase}
+                </p>
+              </div>
+              <ul role="list">
+                {t.itens.map((i) => (
+                  <li key={i}>{i}</li>
+                ))}
+              </ul>
+              {p.id !== "completo" ? (
+                <p className="sup">
+                  ＋ Opcional: <strong>Teo responde no WhatsApp</strong>, {ciclo === "anual" ? "R$ 290 por ano" : "R$ 29/mês"}
+                </p>
+              ) : null}
+              {p.disponivel ? (
+                <Link className="btn lima" href="/cadastro" onClick={() => escolher(p.id)}>
+                  Começar no {p.nome} →
+                </Link>
+              ) : (
+                <span className="btn" aria-disabled="true">
+                  Chega em breve
+                </span>
+              )}
+            </article>
+          );
+        })}
+      </div>
+      <p className="sup planos-rodape">Pix, boleto ou cartão · sem fidelidade · {DIAS_GARANTIA} dias de garantia em todos os planos</p>
+    </div>
   );
 }

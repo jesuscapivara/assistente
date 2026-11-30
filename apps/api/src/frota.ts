@@ -53,6 +53,17 @@ export function nomeDoGrupo(nomeDaPessoa: string): string {
 export const NOME_DO_PERFIL = MARCA.perfilFrota;
 const DESCRICAO_DO_GRUPO =
   `Seu ${MARCA.nome}: aqui chegam os avisos que importam (quem respondeu, pessoa importante, golpe, reunião) e você responde ou pede por texto ou áudio. Pode pôr mais gente da sua confiança no grupo.`;
+/**
+ * O primeiro "oi" que o número da pessoa manda no grupo. O processo dela trata o grupo como
+ * chat do dono (o que ela escreve é comando): reiniciado entre o oi e o fim da montagem, leria
+ * este oi como pedido. Quem recebe comando ignora este texto exato (`ehOiDoGrupo`).
+ */
+export const OI_DO_GRUPO = `Oi, ${MARCA.nome}! 👋`;
+
+export function ehOiDoGrupo(texto: string): boolean {
+  return texto.trim() === OI_DO_GRUPO;
+}
+
 const BOAS_VINDAS =
   `Oi! Eu sou o *${MARCA.nome}* 🤖\n\nDaqui para frente os seus avisos chegam aqui, com notificação: quem respondeu, pessoa importante escrevendo, golpe, reunião chegando.\n\nDois toques que ajudam:\n1. *Salve este número* nos seus contatos como ${MARCA.nome}.\n2. *Fixe este grupo* no topo das conversas.\n\nPode me responder aqui mesmo, por texto ou áudio.`;
 
@@ -300,10 +311,21 @@ export function criarFrota(o: OpcoesFrota) {
         const n = (a.frota_id ? await linha(a.frota_id) : null) ?? (await frota.escolher());
         if (!n || n.estado !== "conectado" || !n.numero) throw new Error("nenhum número da frota disponível");
         const pessoa = criarEvolution(o.evolutionUrl, o.cofre.decifrar(a.token_instancia), o.fetcher);
-        await db.query("UPDATE assistentes SET grupo_tentado_em = now() WHERE id = $1", [a.id]);
+        // Trava no banco: só quem marcar a tentativa cria o grupo. Duas chamadas juntas (dois
+        // processos, ou o objeto lido antes de o grupo existir) criavam dois grupos 🤖 Teo.
+        const vez = await db.query(
+          `UPDATE assistentes SET grupo_tentado_em = now() WHERE id = $1 AND grupo_teo IS NULL
+             AND (grupo_tentado_em IS NULL OR grupo_tentado_em < now() - interval '3 minutes') RETURNING id`,
+          [a.id],
+        );
+        if (!vez.rowCount) {
+          const ja = (await db.query<{ grupo_teo: string | null }>("SELECT grupo_teo FROM assistentes WHERE id = $1", [a.id])).rows[0];
+          if (ja?.grupo_teo) return frota.concluirGrupo({ ...a, grupo_teo: ja.grupo_teo });
+          throw new Error("o grupo já está sendo montado; tente de novo em alguns minutos");
+        }
         const grupo = await pessoa.criarGrupo(nomeDoGrupo(a.nome), [`${n.numero}@s.whatsapp.net`]);
         // Gravado já: se algo abaixo falhar, a próxima rodada conclui sem criar um segundo grupo.
-        await db.query("UPDATE assistentes SET frota_id = $2, grupo_teo = $3, grupo_erro = NULL WHERE id = $1", [a.id, n.id, grupo]);
+        await db.query("UPDATE assistentes SET frota_id = $2, grupo_teo = $3, grupo_erro = NULL WHERE id = $1 AND grupo_teo IS NULL", [a.id, n.id, grupo]);
         await o.excluirDaLeitura(a, grupo);
         a = { ...a, frota_id: n.id, grupo_teo: grupo };
       }
@@ -336,7 +358,7 @@ export function criarFrota(o: OpcoesFrota) {
       await chamar(tokenDaPessoa, "/group/description", { groupJid: grupo, description: DESCRICAO_DO_GRUPO }).catch(() => undefined);
       // A primeira mensagem é da pessoa: para o WhatsApp, foi ela quem procurou o Teo.
       if (!etapas?.grupo_oi_em) {
-        await comPaciencia(() => pessoa.enviarTexto(grupo, `Oi, ${MARCA.nome}! 👋`));
+        await comPaciencia(() => pessoa.enviarTexto(grupo, OI_DO_GRUPO));
         await db.query("UPDATE assistentes SET grupo_oi_em = now() WHERE id = $1", [a.id]);
       }
       await comPaciencia(() => mandar(n, a.id, grupo, BOAS_VINDAS));

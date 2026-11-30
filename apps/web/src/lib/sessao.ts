@@ -37,3 +37,13 @@ export async function lerApi<T>(caminho: string): Promise<T | null> {
   if (!r?.ok) return null;
   return (await r.json().catch(() => null)) as T | null;
 }
+
+/** Como `lerApi`, mas com o status: a tela distingue "não existe" (404) de "não respondeu". */
+export async function lerApiComStatus<T>(caminho: string): Promise<{ status: number; dados: T | null }> {
+  const doTeo = await cookiesDoTeo();
+  if (!doTeo) return { status: 401, dados: null };
+  const r = await fetch(`${API_INTERNA}${caminho}`, { headers: { cookie: doTeo }, cache: "no-store" }).catch(() => null);
+  if (!r) return { status: 0, dados: null };
+  if (!r.ok) return { status: r.status, dados: null };
+  return { status: r.status, dados: (await r.json().catch(() => null)) as T | null };
+}

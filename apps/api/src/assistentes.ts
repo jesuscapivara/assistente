@@ -15,6 +15,7 @@ import type { Cofre } from "./cofre.js";
 import type { Db } from "./db.js";
 import { perfilEfetivo } from "./perfis.js";
 import { chavePropriaPermitida, listaDePermitidos } from "./chave_propria.js";
+import type { Plano } from "./planos.js";
 
 export type Estado = "novo" | "pareando" | "conectado" | "parado";
 
@@ -270,6 +271,13 @@ export interface OpcoesSupervisor {
   log: { info(o: object, m: string): void; warn(o: object, m: string): void; error(o: object, m: string): void };
   /** Para os testes: o que rodar no lugar de `node dist/index.js`. */
   comando?: string[];
+  /**
+   * Plano que vale para todo mundo, por cima da assinatura (`planoFixoDaInstancia` em planos.ts):
+   * PLANO_FIXO do .env ou, com a cobrança desligada, Completo. Null: cada um no da assinatura.
+   */
+  planoFixo?: Plano | null;
+  /** Sem limite de uso nas perguntas (TEO_USO_LIVRE): a instância sem cobrança, como o Fólio. */
+  usoLivre?: boolean;
 }
 
 /** Token do MCP de cada assistente, estável entre reinícios e sem precisar guardar. */
@@ -307,6 +315,7 @@ const PROTEGIDAS = new Set([
   "RESEND_API_KEY",
   "TEO_PERFIL",
   "TEO_CHAVE_PROPRIA",
+  "TEO_USO_LIVRE",
 ]);
 
 export function extrasPermitidos(extras: Record<string, unknown>): Record<string, string> {
@@ -323,10 +332,12 @@ export function webhookDe(a: Pick<Assistente, "porta">, host: string, token: str
 
 export function ambienteDoAssistente(
   a: Assistente,
-  o: Pick<OpcoesSupervisor, "cofre" | "urlDoBanco" | "evolutionUrl" | "hostInterno" | "apps">,
+  o: Pick<OpcoesSupervisor, "cofre" | "urlDoBanco" | "evolutionUrl" | "hostInterno" | "apps" | "usoLivre">,
   base = process.env,
   conexoes: Conexao[] = [],
   conta: DadosDaConta = {},
+  plano: Plano = "solo",
+  pacote = false,
 ): Record<string, string> {
   const google = conexoes.find((c) => c.provedor === "google");
   const microsoft = conexoes.find((c) => c.provedor === "microsoft");
@@ -369,6 +380,12 @@ export function ambienteDoAssistente(
     TEO_PERFIL: perfilEfetivo(conta.perfil, base.PERFIL_FIXO),
     // Com a chave própria, a IA do processo é paga pela pessoa: sai da franquia e do teto da plataforma.
     ...(chavePropria ? { ANTHROPIC_API_KEY: chavePropria, TEO_CHAVE_PROPRIA: "1" } : {}),
+    // O plano da assinatura (planos.ts): muda a franquia e o cérebro das perguntas no grupo.
+    TEO_PLANO: plano,
+    // Pacote "Teo responde no WhatsApp" (planos.ts): no Solo e no Duo, o Teo responde no grupo.
+    TEO_PACOTE_IA: pacote ? "1" : "0",
+    // Instância sem cobrança (o Fólio): a franquia não corta as perguntas (franquia.ts, chave_propria.ts).
+    TEO_USO_LIVRE: o.usoLivre ? "1" : "0",
     // Avisos vão para a central do produto (Telegram do Teo, notificação do site, WhatsApp do
     // KoreOS), no mesmo container; sem canal ligado, o assistente usa o chat consigo mesmo.
     TEO_AVISOS_URL: `http://127.0.0.1:${base.PORT || 3100}/interno/avisos/${a.id}`,
@@ -398,6 +415,13 @@ export function ambienteDoAssistente(
   };
 }
 
+/** O plano da assinatura da pessoa; sem linha (ou sem a tabela, nos testes), Solo. */
+async function planoDoUsuario(db: Db, usuarioId: string): Promise<{ plano: Plano; pacote: boolean }> {
+  const r = await db.query<{ plano: string; pacote_ia: boolean }>("SELECT plano, pacote_ia FROM assinaturas WHERE usuario_id = $1", [usuarioId]).catch(() => null);
+  const p = r?.rows[0]?.plano;
+  return { plano: p === "duo" || p === "completo" ? p : "solo", pacote: Boolean(r?.rows[0]?.pacote_ia) };
+}
+
 export function criarSupervisor(o: OpcoesSupervisor) {
   const processos = new Map<string, { filho: ChildProcess; parar: boolean; tentativas: number }>();
   const entrada = fileURLToPath(new URL("./index.js", import.meta.url));
@@ -411,14 +435,20 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     iniciando.add(a.id);
     let conexoes: Conexao[];
     let conta: DadosDaConta;
+    let plano: { plano: Plano; pacote: boolean } = { plano: "solo", pacote: false };
     try {
-      [conexoes, conta] = await Promise.all([conexoesDe(o.db, a.id), dadosDaConta(o.db, a.user_id)]);
+      [conexoes, conta, plano] = await Promise.all([
+        conexoesDe(o.db, a.id),
+        dadosDaConta(o.db, a.user_id),
+        // Plano fixo da instância (o Fólio, sem cobrança: Completo) vale por cima da assinatura.
+        o.planoFixo ? { plano: o.planoFixo, pacote: false } : planoDoUsuario(o.db, a.user_id),
+      ]);
     } finally {
       iniciando.delete(a.id);
     }
     if (processos.has(a.id)) return;
     const [cmd, ...args] = o.comando ?? [process.execPath, entrada];
-    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes, conta), stdio: ["ignore", "pipe", "pipe"] });
+    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes, conta, plano.plano, plano.pacote), stdio: ["ignore", "pipe", "pipe"] });
     const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0 };
     processos.set(a.id, reg);
     // O log do assistente sai no log do produto, marcado com o id (nunca o número).

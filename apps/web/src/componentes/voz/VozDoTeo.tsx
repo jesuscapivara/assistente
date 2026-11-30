@@ -139,15 +139,30 @@ export function VozDoTeo({ nomeSugerido = "", aoSalvar, compacto = false }: { no
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
 
+  // Separa "carregando" de "falhou": sem isso, a API fora do ar deixava a tela em "Carregando…" para sempre.
+  const [falhou, setFalhou] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
+
   useEffect(() => {
+    setFalhou(false);
     fetch("/api/teo/voz", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: Voz | null) => setV(j ? { ...j, apelido: j.apelido || nomeSugerido } : null))
-      .catch(() => setV(null));
-  }, [nomeSugerido]);
+      .then((j: Voz | null) => (j ? setV({ ...j, apelido: j.apelido || nomeSugerido }) : setFalhou(true)))
+      .catch(() => setFalhou(true));
+  }, [nomeSugerido, tentativa]);
 
   const texto = useMemo(() => (v ? previa(v) : ""), [v]);
-  if (!v) return <p className="text-sm text-[var(--color-text-secondary)]">Carregando…</p>;
+  if (!v)
+    return falhou ? (
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="m-0 text-sm text-[var(--color-text-secondary)]">Não consegui carregar agora.</p>
+        <Button type="button" size="sm" variant="secondary" onClick={() => setTentativa((n) => n + 1)}>
+          Tentar de novo
+        </Button>
+      </div>
+    ) : (
+      <p className="text-sm text-[var(--color-text-secondary)]">Carregando…</p>
+    );
   const muda = (parcial: Partial<Voz>) => {
     setMsg(null);
     setV((x) => (x ? { ...x, ...parcial } : x));
@@ -158,7 +173,7 @@ export function VozDoTeo({ nomeSugerido = "", aoSalvar, compacto = false }: { no
     const r = await fetch("/api/teo/voz", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) }).catch(() => null);
     setSalvando(false);
     if (!r?.ok) return setMsg({ tipo: "erro", texto: "Não deu para salvar agora. Tente de novo." });
-    setMsg({ tipo: "ok", texto: "Pronto. O seu agente passa a responder assim na próxima conversa." });
+    setMsg({ tipo: "ok", texto: "Pronto. O Teo passa a falar assim com você na próxima conversa." });
     aoSalvar?.();
   }
 
@@ -281,7 +296,7 @@ export function VozDoTeo({ nomeSugerido = "", aoSalvar, compacto = false }: { no
             </span>
             <p className="m-0 rounded-2xl rounded-bl-sm bg-[var(--accent-soft)] px-3 py-2 text-sm leading-relaxed text-[var(--color-text-primary)]">{texto}</p>
           </div>
-          <p className="m-0 mt-2 text-caption text-[var(--color-text-tertiary)]">É assim que o seu agente vai responder quando você perguntar o que precisa de você.</p>
+          <p className="m-0 mt-2 text-caption text-[var(--color-text-tertiary)]">É assim que o Teo vai responder quando você perguntar o que precisa de você.</p>
         </div>
         {msg ? <Aviso tipo={msg.tipo}>{msg.texto}</Aviso> : null}
         <Button variant="primary" loading={salvando} onClick={salvar}>

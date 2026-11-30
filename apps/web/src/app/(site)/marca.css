@@ -61,7 +61,8 @@
 .kore .rb>svg.rbsvg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;color:var(--ink)}
 .kore svg.liga{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:4;color:var(--ink)}
 .kore .alvo{position:absolute;width:2px;height:2px}
-.kore .lim svg *,.kore .fatia svg *{vector-effect:non-scaling-stroke;stroke-width:2.4px}
+/* só o limão de linha: o mascote (svg.mascote) tem as espessuras dele */
+.kore .lim svg:not(.mascote) *,.kore .fatia svg:not(.mascote):not(.teo-conversa) *{vector-effect:non-scaling-stroke;stroke-width:2.4px}
 
 /* cabeçalho */
 .topo{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:20px 64px;border-bottom:1px solid rgba(11,11,11,.08);background:var(--branco);position:sticky;top:0;z-index:40}
@@ -104,6 +105,8 @@
 .kore .hero{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center}
 .kore .hero .fatia{width:min(46%,220px);color:var(--preto);margin:0 0 -40px auto;position:relative;z-index:2}
 .kore .hero .fatia svg{width:100%;height:auto;display:block;position:relative;z-index:1}
+/* o mascote reserva folga para os satélites (o limão ocupa ~40% do quadro): amplia e centra no mesmo lugar */
+.kore .hero .fatia svg.mascote{width:250%;max-width:none;margin:-75%}
 /* polpa em hachura salmão, sem contorno, vazando a linha (como impressão fora de registro) */
 .kore .hero .fatia svg.polpa *{vector-effect:none;stroke-width:.72px}
 .kore .hero .fatia svg.polpa{position:absolute;inset:0;z-index:0;color:var(--salmao);overflow:visible}
@@ -130,7 +133,7 @@
 .kore .parte ul{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 .kore .parte li{font:500 12px var(--mono);border:1.5px solid var(--linha);border-radius:999px;padding:5px 10px}
 .kore .parte.meio{text-align:center;background:var(--preto);color:var(--branco);border-color:var(--preto);--muted:rgba(255,255,255,.74);--linha:rgba(255,255,255,.2)}
-.kore .parte.meio .lim{width:84px;margin:0 auto 10px;color:var(--lima)}
+.kore .parte.meio .lim{width:150px;margin:0 auto 10px;color:var(--lima)}
 .kore .parte.meio ul{justify-content:center}
 .kore .parte .ancora{position:absolute;top:50%;width:2px;height:2px}
 .kore .parte .ancora.d{right:-4px}
@@ -268,3 +271,85 @@
 .rodape a{display:inline-block;padding-block:11px}
 /* Os botões do rascunho de exemplo não são clicáveis: não podem parecer. */
 .kore .rascunho .acoes span{cursor:default;user-select:none;opacity:.92}
+
+/* Abertura: o Teo se divide em duas metades que conversam e volta a ser um (TeoConversa) */
+.kore .hero .fatia.conversa{width:min(100%,430px);margin-bottom:4px}
+.kore .tc-metade{transition:transform .5s cubic-bezier(.34,1.35,.5,1)}
+.kore .tc-olho{transition:transform .35s var(--kp-ease-out)}
+.kore .tc-olhos{transition:opacity .25s}
+.kore .tc-d,.kore .tc-arco{transition:d .22s ease,opacity .2s}
+.kore .tc-fala{transform-box:fill-box;transform-origin:50% 100%;animation:tc-fala .3s ease-in-out infinite alternate}
+@keyframes tc-fala{to{transform:translateY(-2.5px) scale(1.03,.97)}}
+.kore .tc-balao{transform-box:fill-box;transform-origin:50% 100%;animation:tc-entra .35s cubic-bezier(.34,1.5,.5,1) both}
+@keyframes tc-entra{from{opacity:0;transform:translateY(5px) scale(.6)}}
+.kore .tc-balao-fundo{fill:var(--branco);stroke:rgb(24 28 12/.2);stroke-width:.8}
+.kore .tc-balao-e .tc-balao-fundo{fill:var(--polpa)}
+.kore .tc-texto{fill:var(--preto);font-size:8px;font-weight:500;letter-spacing:-.01em}
+.kore .tc-digitando circle{fill:var(--preto);animation:tc-ponto .9s infinite}
+@keyframes tc-ponto{0%,60%,100%{opacity:.25}30%{opacity:1}}
+.kore .tc-sombra{fill:rgb(28 32 14/.12);transition:rx .75s var(--kp-ease-out)}
+@media (prefers-reduced-motion:reduce){.kore .tc-fala,.kore .tc-balao,.kore .tc-digitando circle{animation:none}}
+.kore .tc-corte{transition:opacity .3s}
+.kore .tc-gira{transform-box:fill-box;transform-origin:center;transition:transform .45s cubic-bezier(.5,0,.3,1)}
+.kore .tc-fatia{transition:transform .6s cubic-bezier(.34,1.3,.5,1)}
+.kore .tc-antecipa{transition:transform .35s cubic-bezier(.3,0,.3,1)}
+.kore .tc-inteiro,.kore .tc-pouso{transform-box:fill-box;transform-origin:50% 100%}
+.kore .tc-risco{stroke-dasharray:1;transition:stroke-dashoffset .3s cubic-bezier(.5,0,.2,1),opacity .2s}
+.kore .tc-corte{transition:opacity .2s}
+.kore .tc-gota{opacity:0;transform-box:fill-box;transform-origin:center;animation:tc-gota .75s cubic-bezier(.2,.6,.4,1) forwards}
+@keyframes tc-gota{
+  0%{opacity:1;transform:translate(0px,var(--y)) scale(.6) rotate(0deg)}
+  55%{opacity:1;transform:translate(calc(var(--dx)*.75),calc(var(--y) + var(--dy))) scale(1.5) rotate(var(--giro))}
+  100%{opacity:0;transform:translate(var(--dx),calc(var(--y) + var(--dy) + 22px)) scale(1.1) rotate(var(--giro))}
+}
+@media (prefers-reduced-motion:reduce){.kore .tc-gota{display:none}}
+
+/* Os três planos (Solo, Duo em breve, Completo), com a chave mensal/anual: componentes/site/Plano.tsx */
+.kore .planos{display:grid;gap:22px;margin-top:44px}
+.kore .ciclo{display:inline-flex;justify-self:start;gap:4px;padding:4px;border:1.5px solid var(--ink,var(--preto));border-radius:999px}
+.kore .ciclo button{display:inline-flex;align-items:center;gap:8px;font:500 13px var(--mono);letter-spacing:.03em;border:0;background:none;color:var(--ink,var(--preto));padding:9px 18px;border-radius:999px;cursor:pointer}
+.kore .ciclo button.ativo{background:var(--preto);color:var(--branco)}
+.kore .ciclo .presente{background:var(--lima);color:var(--preto);border-radius:999px;padding:3px 9px;font-size:11px}
+.kore .planos-grade{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch}
+.kore .planos-grade .plano{grid-template-rows:auto 1fr auto}
+.kore .planos-grade .plano h3{margin-top:4px}
+.kore .planos-grade .plano .preco{font-size:46px}
+.kore .plano.destaque{box-shadow:0 0 0 3px var(--lima)}
+.kore .plano.breve{opacity:.7}
+.kore .plano .btn[aria-disabled]{cursor:default;border-color:currentColor;color:var(--branco)}
+.kore .planos-rodape{margin:0;font:400 12.5px/1.5 var(--mono);letter-spacing:.02em}
+.kore .preco-grade.so-garantia{grid-template-columns:1fr;max-width:820px}
+@media (max-width:960px){.kore .planos-grade{grid-template-columns:1fr}}
+
+/* demonstração: o grupo 🤖 Teo num celular de mentira (componentes/site/DemoWhatsApp.tsx) */
+.kore .demo{display:grid;grid-template-columns:.9fr 1.1fr;gap:56px;align-items:center;margin-top:48px}
+.kore .dz{display:grid;gap:18px;justify-items:center}
+.kore .dz-cenas{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.kore .dz-cenas button{font:500 13.5px/1 var(--texto);border:1.5px solid var(--ink);border-radius:999px;padding:9px 14px;background:transparent;color:var(--ink);cursor:pointer;transition:background .15s}
+.kore .dz-cenas button:hover{background:rgba(193,211,50,.25)}
+.kore .dz-cenas button.on{background:var(--preto);color:var(--branco);border-color:var(--preto)}
+.kore .dz-celular{width:min(360px,100%);height:560px;display:flex;flex-direction:column;border:10px solid var(--preto);border-radius:40px;overflow:hidden;background:#EFE9DD;box-shadow:0 24px 60px rgba(11,11,11,.22)}
+.kore .dz-topo{display:flex;align-items:center;gap:10px;padding:14px 16px;background:var(--preto);color:var(--branco)}
+.kore .dz-topo b{display:block;font:600 15px/1.2 var(--texto)}
+.kore .dz-topo small{display:block;font:400 12px/1.3 var(--texto);opacity:.7}
+.kore .dz-avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--lima);font-size:18px}
+.kore .dz-chat{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:8px;scrollbar-width:none}
+.kore .dz-balao{max-width:86%;padding:8px 11px;border-radius:12px;font:400 14px/1.42 var(--texto);color:var(--preto);white-space:pre-line;box-shadow:0 1px 1px rgba(0,0,0,.08);animation:dz-entra .28s ease-out}
+.kore .dz-balao.teo{align-self:flex-start;background:var(--branco);border-top-left-radius:3px;display:grid;grid-template-columns:auto 1fr;gap:7px}
+.kore .dz-balao.teo.alerta{background:var(--salmao)}
+.kore .dz-balao.dono{align-self:flex-end;background:#D9F0B5;border-top-right-radius:3px;font-family:var(--mono);font-size:13px}
+.kore .dz-balao code{font:500 12.5px/1 var(--mono);background:rgba(11,11,11,.07);border-radius:4px;padding:1px 4px}
+.kore .dz-ic{font-size:15px;line-height:1.4}
+.kore .dz-notif{align-self:stretch;display:grid;grid-template-columns:auto 1fr;gap:9px;padding:9px 11px;border-radius:14px;background:rgba(11,11,11,.82);color:var(--branco);font:400 13px/1.4 var(--texto);animation:dz-desce .35s ease-out}
+.kore .dz-notif b{display:block;font-weight:600}
+.kore .dz-notif-ic{font-size:16px}
+.kore .dz-digitando{display:flex;gap:4px;padding:12px 14px}
+.kore .dz-digitando i{width:7px;height:7px;border-radius:50%;background:rgba(11,11,11,.4);animation:dz-pula 1s infinite}
+.kore .dz-digitando i:nth-child(2){animation-delay:.15s}.kore .dz-digitando i:nth-child(3){animation-delay:.3s}
+.kore .dz-rodape{padding:12px 16px;background:var(--branco);border-top:1px solid rgba(11,11,11,.08);text-align:center;font:500 12px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:rgba(11,11,11,.6)}
+.kore .dz-rodape button{font:inherit;color:var(--oliva);background:none;border:0;cursor:pointer;text-transform:inherit;letter-spacing:inherit}
+@keyframes dz-entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes dz-desce{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
+@keyframes dz-pula{0%,60%,100%{transform:none}30%{transform:translateY(-4px)}}
+@media (max-width:860px){.kore .demo{grid-template-columns:1fr;gap:32px}}
+@media (prefers-reduced-motion:reduce){.kore .dz-balao,.kore .dz-notif,.kore .dz-digitando i{animation:none}}

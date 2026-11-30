@@ -7,6 +7,7 @@ import { Button, Input, PasswordInput } from "ui";
 import { Aviso, TelaDeAcesso } from "@/componentes/TelaDeAcesso";
 import { authCliente, mensagemDeErro } from "@/lib/auth-cliente";
 import { MARCA } from "@/lib/marca";
+import { avisarLogin } from "@/lib/sinaisDoLogin";
 
 function Formulario() {
   const router = useRouter();
@@ -30,7 +31,12 @@ function Formulario() {
     setEnviando(true);
     const { error } = await authCliente.signIn.email({ email: email.trim(), password: senha });
     setEnviando(false);
-    if (error) return setErro(mensagemDeErro(error));
+    // o Teo da entrada escuta: treme e sua no erro, é fatiado ao entrar
+    if (error) {
+      avisarLogin("erro");
+      return setErro(mensagemDeErro(error));
+    }
+    avisarLogin("entrando");
     router.replace(destino);
     router.refresh();
   }

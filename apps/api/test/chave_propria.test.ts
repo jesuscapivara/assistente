@@ -10,10 +10,13 @@ import {
   formatoDeChave,
   franquiaDoProcesso,
   listaDePermitidos,
+  planoEnxutoDoProcesso,
+  SEM_LIMITE,
   tetoDoProcesso,
   validarChaveAnthropic,
 } from "../src/chave_propria.js";
 import { criarCofre } from "../src/cofre.js";
+import { limitesDo, situacaoDoUso } from "../src/franquia.js";
 
 const CHAVE = "sk-ant-api03-" + "a".repeat(40) + "WXYZ";
 const cofre = criarCofre("y".repeat(40));
@@ -89,13 +92,29 @@ describe("validação da chave", () => {
 });
 
 describe("isenção da franquia e do teto", () => {
-  it("Solo e Duo no produto têm franquia; Completo, um dono só e chave própria não", () => {
-    const base = { produto: true, plano: "solo", chavePropria: false, porDia: 15 };
-    expect(franquiaDoProcesso(base)).toEqual({ porDia: 15 });
-    expect(franquiaDoProcesso({ ...base, plano: "duo" })).toEqual({ porDia: 15 });
-    expect(franquiaDoProcesso({ ...base, plano: "completo" })).toBeNull();
+  it("Solo e Duo desviam, Completo tem limite; um dono só não tem franquia; chave própria e uso livre não cortam", () => {
+    const base = { produto: true, plano: "solo" as const, chavePropria: false };
+    expect(franquiaDoProcesso(base)).toEqual({ limites: limitesDo("solo"), desviar: true, pacote: false });
+    expect(franquiaDoProcesso({ ...base, pacote: true })).toEqual({ limites: limitesDo("solo", 1, true), desviar: false, pacote: true });
+    expect(franquiaDoProcesso({ ...base, plano: "completo" })).toEqual({ limites: limitesDo("completo"), desviar: false, pacote: false });
     expect(franquiaDoProcesso({ ...base, produto: false })).toBeNull();
-    expect(franquiaDoProcesso({ ...base, chavePropria: true })).toBeNull();
+    for (const livre of [{ chavePropria: true }, { usoLivre: true }]) {
+      const f = franquiaDoProcesso({ ...base, ...livre });
+      expect(f).toEqual({ limites: SEM_LIMITE, desviar: false, pacote: false });
+    }
+  });
+
+  it("sem limite, o uso nunca esgota (porcentagem em 0)", async () => {
+    const db = { query: async () => ({ rows: [{ modelo: "claude-haiku-5-5", entrada: "90000000", saida: "9000000", cache_leitura: "0", cache_escrita: "0", primeira: new Date() }] }) };
+    const s = await situacaoDoUso(db as never, "America/Sao_Paulo", SEM_LIMITE);
+    expect(s).toMatchObject({ pct_dia: 0, pct_semana: 0, esgotado: null });
+  });
+
+  it("plano enxuto (Haiku no fundo, leitura em lote) só no Solo e Duo sem chave própria", () => {
+    expect(planoEnxutoDoProcesso({ produto: true, plano: "solo", chavePropria: false })).toBe(true);
+    expect(planoEnxutoDoProcesso({ produto: true, plano: "solo", chavePropria: true })).toBe(false);
+    expect(planoEnxutoDoProcesso({ produto: true, plano: "completo", chavePropria: false })).toBe(false);
+    expect(planoEnxutoDoProcesso({ produto: false, plano: "solo", chavePropria: false })).toBe(false);
   });
 
   it("o teto diário some com a chave própria e fica com a da plataforma", () => {

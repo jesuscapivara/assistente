@@ -2,15 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { KoreBrandLogo } from "@/componentes/marca/KoreBrandLogo";
-import { LimaoTraco } from "@/componentes/marca/LimaoTraco";
 import { FioDeMao } from "./FioDeMao";
+import { LimaoDaEntrada } from "./LimaoDaEntrada";
 import { SementesAoVento } from "./SementesAoVento";
 import { MARCA } from "@/lib/marca";
 
 /**
  * O lado da marca nas telas de entrada, copiado de ro7/vm/frontend/src/components/entrada/
  * LadoDaMarca.tsx: a frase, as sementes à deriva, o fio de mão e o limão em cima dele.
- * No Teo o limão é o traço leve (LimaoTraco), não o mascote do KoreOS.
+ * Em cima do fio fica o Teo: o mascote do KoreOS inteiro (LimaoDaEntrada), com os mesmos trejeitos.
  */
 function useTelaLarga(): boolean {
   const [larga, setLarga] = useState(true);
@@ -27,16 +27,18 @@ function useTelaLarga(): boolean {
 export function LadoDaMarca() {
   const limao = useRef<HTMLDivElement>(null);
   const larga = useTelaLarga();
-  const tamanho = larga ? 190 : 110;
-  // A base do traço fica a ~4% do fim do desenho; a linha do fio, a 7px do topo dele.
-  const encosta = -Math.round(tamanho * 0.04 + 7);
+  const [entrando, setEntrando] = useState(false);
+  // o desenho do mascote tem folga para os satélites: o limão ocupa ~37% do lado
+  const tamanho = larga ? 260 : 150;
+  // o limão assenta no fio: a base do corpo fica a 31,5% do fim do desenho do mascote
+  const encosta = -Math.round(tamanho * 0.315 + 7);
 
   return (
     <section
       aria-label={MARCA.nomeCompleto}
       className="relative flex min-h-[300px] flex-col overflow-hidden bg-[var(--surface-canvas)] px-6 pt-6 lg:min-h-dvh lg:px-14 lg:pt-11"
     >
-      <SementesAoVento alvo={limao} juntar={false} />
+      <SementesAoVento alvo={limao} juntar={entrando} />
       <div className="relative z-10">
         {/* O logo leva de volta à landing: quem caiu no login por engano tem por onde sair. */}
         <a href="/" aria-label={`${MARCA.nomeCompleto}, página inicial`} className="inline-block">
@@ -48,15 +50,15 @@ export function LadoDaMarca() {
       </p>
       <div className="relative z-10 mt-auto">
         <div className="flex justify-end pr-6 lg:pr-16">
-          <div ref={limao} className="text-[var(--marca-limao)]">
-            {/* O limão é a marca do KoreOS; outra marca põe o símbolo dela em cima do fio. */}
-            {MARCA.koreos ? (
-              <LimaoTraco forma="simples" tamanho={tamanho} animacao="uma-vez" duracao={2.4} espessura={1.3} />
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
+          {/* O limão é a marca do KoreOS; outra marca põe o símbolo dela em cima do fio. */}
+          {MARCA.koreos ? (
+            <LimaoDaEntrada ref={limao} tamanho={tamanho} onEntrando={setEntrando} />
+          ) : (
+            <div ref={limao}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={MARCA.simbolo} alt="" width={tamanho} height={tamanho} style={{ width: tamanho * 0.7, height: tamanho * 0.7 }} />
-            )}
-          </div>
+            </div>
+          )}
         </div>
         <div className="-mx-6 text-[var(--text-strong)] lg:-mx-14" style={{ marginTop: encosta }}>
           <FioDeMao />

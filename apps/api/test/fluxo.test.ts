@@ -69,10 +69,14 @@ class IaFalsa implements Ia {
   agentes: string[] = [];
   sistemasDoAgente: string[] = [];
   respostaDoAgente = "resposta do agente";
-  async agente(p: { conteudo: string; sistema?: string }) {
+  /** Resposta do modelo forte (peso normal), quando difere da do leve. */
+  respostaDoForte: string | null = null;
+  pesos: string[] = [];
+  async agente(p: { conteudo: string; sistema?: string; peso?: string }) {
     this.agentes.push(p.conteudo);
     this.sistemasDoAgente.push(p.sistema ?? "");
-    return this.respostaDoAgente;
+    this.pesos.push(p.peso ?? "normal");
+    return p.peso === "normal" && this.respostaDoForte !== null ? this.respostaDoForte : this.respostaDoAgente;
   }
 }
 
@@ -179,7 +183,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
   it("chat excluído não grava nada, e excluir apaga o que havia", async () => {
     await ing(msg(GRUPO, "bom dia grupo", { grupo: true, nome: "Tia" }));
     await tratarComando(deps, `fora ${GRUPO.split("@")[0]}`);
-    expect(avisos.at(-1)).toMatch(/saiu do assistente/);
+    expect(avisos.at(-1)).toMatch(/^🚫 .* saiu do Teo/);
     expect((await db.query("SELECT count(*)::int AS n FROM mensagens")).rows[0].n).toBe(0);
     expect(await ing(msg(GRUPO, "alguém aí?", { grupo: true }))).toBe("excluido");
 
@@ -327,7 +331,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect(avisos.at(-1)).toMatch(/Rascunho #\d+ para \*Fernanda\*/);
 
     await tratarComando(deps, "resolvi Z");
-    expect(avisos.at(-1)).toMatch(/Não há item Z no último resumo \(A, B\)/);
+    expect(avisos.at(-1)).toMatch(/Não tem item Z agora\. Letras de agora: A, B/);
   });
 
   it("o pedido livre leva o diálogo recente e o caderno", async () => {
@@ -343,26 +347,86 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect(conteudo).toMatch(/PEDIDO AGORA:\nSim$/);
   });
 
-  it("Solo e Duo: franquia de perguntas por dia; depois, link para o agente sem chamar o modelo", async () => {
-    const solo = { ...deps, franquia: { porDia: 2 } };
-    await tratarComando(solo, "quem me escreveu hoje?");
-    await tratarComando(solo, "e a Fernanda?");
-    expect(avisos).toEqual(["resposta do agente", "resposta do agente"]);
-    expect(ia.sistemasDoAgente[0]).toMatch(/AGENTE:/);
-    await tratarComando(solo, "o que falta da obra?");
-    expect(ia.agentes).toHaveLength(2);
-    expect(avisos[2]).toMatch(/acabaram as 2 perguntas/);
-    expect(avisos[2]).toContain(`https://claude.ai/new?q=${encodeURIComponent("Use o Teo: o que falta da obra?")}`);
-    expect(avisos[2]).toContain("https://chatgpt.com/?q=");
+  // Gasto simulado na tabela consumo: 100 mil tokens de entrada no Haiku = US$ 0,01.
+  const gastar = (usd: number, quando = "now()") =>
+    db.query(`INSERT INTO consumo (funcao, modelo, entrada, saida, cache_leitura, cache_escrita, criado_em) VALUES ('agente', 'claude-haiku-5-5', $1, 0, 0, 0, ${quando})`, [
+      Math.round(usd * 1e7),
+    ]);
+  const SOLO = { limites: { diaUsd: 0.05, semanaUsd: 0.2 }, desviar: true };
+  const COMPLETO = { limites: { diaUsd: 0.3, semanaUsd: 1.2 }, desviar: false };
+
+  it("uso em %: aos 80% a resposta ganha o aviso, uma vez; a leitura de fundo não conta", async () => {
+    await db.query("TRUNCATE consumo");
+    await db.query("INSERT INTO consumo (funcao, modelo, entrada, saida, cache_leitura, cache_escrita) VALUES ('extracao', 'claude-haiku-5-5', 9000000, 0, 0, 0)");
+    await gastar(0.252);
+    await tratarComando({ ...deps, franquia: COMPLETO }, "quem me escreveu hoje?");
+    expect(avisos[0]).toMatch(/^resposta do agente\n\n⚠️ Você já usou 84% do seu uso de hoje/);
+    await tratarComando({ ...deps, franquia: COMPLETO }, "e a Fernanda?");
+    expect(avisos[1]).toBe("resposta do agente");
   });
 
-  it("Solo e Duo: pedido complexo vira link que abre no agente da pessoa; no Completo, não", async () => {
-    ia.respostaDoAgente = "AGENTE: escrever a proposta da obra do Largo";
-    await tratarComando({ ...deps, franquia: { porDia: 15 } }, "escreve uma proposta completa para a obra do Largo");
-    expect(avisos[0]).toMatch(/^Essa é melhor no seu agente/);
-    expect(avisos[0]).toContain(encodeURIComponent("Use o Teo: escrever a proposta da obra do Largo"));
-    await tratarComando(deps, "outra coisa");
-    expect(ia.sistemasDoAgente[1]).not.toMatch(/AGENTE:/);
+  it("Solo e Duo: pergunta livre vira o link do agente da pessoa, sem chamar modelo nosso", async () => {
+    await tratarComando({ ...deps, franquia: SOLO }, "o que falta da obra?");
+    expect(ia.agentes).toHaveLength(0);
+    expect(avisos[0]).toMatch(/^Quem responde isso é o seu agente de IA/);
+    expect(avisos[0]).toContain(`https://claude.ai/new?q=${encodeURIComponent("Use o Teo: o que falta da obra?")}`);
+    expect(avisos[0]).toContain("https://chatgpt.com/?q=");
+    // O convite do pacote vai junto, uma vez por dia.
+    expect(avisos[0]).toMatch(/💡 Quer que eu responda aqui mesmo[\s\S]*Teo responde no WhatsApp/);
+    await tratarComando({ ...deps, franquia: SOLO }, "e a Fernanda?");
+    expect(avisos[1]).not.toMatch(/💡/);
+    // Comando fixo continua sem IA e sem link.
+    await tratarComando({ ...deps, franquia: SOLO }, "ajuda");
+    expect(avisos[2]).not.toContain("claude.ai");
+  });
+
+  it("Solo e Duo com o pacote: o Teo responde no leve; passou do uso, volta ao agente", async () => {
+    await db.query("TRUNCATE consumo");
+    const PACOTE = { limites: { diaUsd: 0.1, semanaUsd: 0.4 }, desviar: false, pacote: true };
+    ia.respostaDoForte = "não devia usar o forte";
+    await tratarComando({ ...deps, franquia: PACOTE }, "pensa com calma: o que falta da obra?");
+    expect(ia.pesos).toEqual(["leve"]);
+    expect(avisos[0]).toBe("resposta do agente");
+    await gastar(0.1);
+    await tratarComando({ ...deps, franquia: PACOTE }, "e a Fernanda?");
+    expect(ia.pesos).toHaveLength(1);
+    expect(avisos[1]).toMatch(/^🔋 Acabou o seu uso por aqui \(volta à meia-noite\)/);
+    expect(avisos[1]).toContain("claude.ai/new?q=");
+  });
+
+  it("Completo: acabou o uso da semana, diz quando volta, sem link", async () => {
+    await db.query("TRUNCATE consumo");
+    await gastar(1.2, "now() - interval '3 days'");
+    await tratarComando({ ...deps, franquia: COMPLETO }, "e a agenda?");
+    expect(ia.agentes).toHaveLength(0);
+    expect(avisos[0]).toMatch(/^🔋 Acabou o seu uso da semana\. Volta n[ao] \S+, \d{2}\/\d{2}, às \d{2}:\d{2}\./);
+    expect(avisos[0]).not.toContain("claude.ai");
+  });
+
+  it("Solo e Duo: conversa comum lida em lote; pessoa importante, no ritmo de sempre", async () => {
+    const msgEm = (id: string, jid: string, minAtras: number) =>
+      db.query(`INSERT INTO mensagens (id, chat_jid, de_mim, tipo, texto, enviada_em) VALUES ($1, $2, false, 'texto', 'oi', now() - make_interval(mins => $3))`, [id, jid, minAtras]);
+    await db.query(`INSERT INTO contatos (jid, importancia) VALUES ('a@s.whatsapp.net', 'normal'), ('b@s.whatsapp.net', 'importante'), ('c@s.whatsapp.net', 'normal')`);
+    await msgEm("A1", "a@s.whatsapp.net", 10); // comum, parada há 10 min: espera o lote
+    await msgEm("B1", "b@s.whatsapp.net", 10); // importante: já pode ler
+    await msgEm("C1", "c@s.whatsapp.net", 100); // comum, conversa longa: passou do teto de 90 min
+    await msgEm("C2", "c@s.whatsapp.net", 1);
+    const lote = { quietoMin: 30, maxMin: 90 };
+    expect((await repo.chatsParaExtrair(db, 3, 20, lote)).sort()).toEqual(["b@s.whatsapp.net", "c@s.whatsapp.net"]);
+    // Sem lote (assistente pessoal e Completo), tudo o que parou há 3 min.
+    expect((await repo.chatsParaExtrair(db, 3)).sort()).toEqual(["a@s.whatsapp.net", "b@s.whatsapp.net"]);
+  });
+
+  it("Completo: tudo no leve, sem desvio; o forte só quando a pessoa pede", async () => {
+    await db.query("TRUNCATE consumo");
+    ia.respostaDoForte = "Proposta pronta, com calma: …";
+    await tratarComando({ ...deps, franquia: COMPLETO }, "escreve uma proposta completa para a obra do Largo");
+    expect(ia.pesos).toEqual(["leve"]);
+    expect(ia.sistemasDoAgente[0]).not.toMatch(/AGENTE:/);
+    expect(avisos[0]).toBe("resposta do agente");
+    await tratarComando({ ...deps, franquia: COMPLETO }, "pensa com calma e revisa essa proposta");
+    expect(ia.pesos).toEqual(["leve", "normal"]);
+    expect(avisos[1]).toBe("Proposta pronta, com calma: …");
   });
 
   it("rascunho: sai só com ok, uma vez, e volta para aguardando se o envio falhar", async () => {

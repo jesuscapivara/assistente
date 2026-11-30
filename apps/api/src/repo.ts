@@ -73,6 +73,31 @@ export interface Rascunho {
  * formatado; e o LID, que é um código interno do WhatsApp e não um telefone, nunca
  * aparece: "#81690412224708" não diz nada a ninguém.
  */
+/**
+ * O que o Teo não vê (Lucas, 29/11/2026, da rotina do Douglas, que termina dizendo onde está o
+ * risco): conversas tiradas, grupos que ele não acompanha e pessoas silenciadas. Dito em voz alta,
+ * para ninguém achar que o Teo cuida do que ele não lê.
+ */
+export async function oQueNaoVejo(db: Db): Promise<{ fora: number; grupos: number; silenciadas: number }> {
+  const r = await db.query<{ fora: number; grupos: number; silenciadas: number }>(
+    `SELECT count(*) FILTER (WHERE excluido)::int AS fora,
+            count(*) FILTER (WHERE grupo AND NOT excluido AND NOT acompanhado AND NOT sistema)::int AS grupos,
+            count(*) FILTER (WHERE NOT grupo AND NOT excluido AND importancia = 'silenciar')::int AS silenciadas
+       FROM contatos`,
+  );
+  return r.rows[0] ?? { fora: 0, grupos: 0, silenciadas: 0 };
+}
+
+export function oQueNaoVejoEmTexto(n: { fora: number; grupos: number; silenciadas: number }, extras: string[] = []): string {
+  const itens = [
+    n.grupos ? `• ${n.grupos} ${n.grupos === 1 ? "grupo que eu não acompanho" : "grupos que eu não acompanho"}: só aviso quando citam você (\`grupos\` mostra quais)` : "",
+    n.silenciadas ? `• ${n.silenciadas} ${n.silenciadas === 1 ? "pessoa silenciada" : "pessoas silenciadas"}: ficam fora dos avisos` : "",
+    n.fora ? `• ${n.fora} ${n.fora === 1 ? "conversa que você tirou" : "conversas que você tirou"}: não leio nem guardo` : "",
+    ...extras,
+  ].filter(Boolean);
+  return itens.length ? `🙈 *O que eu não vejo*\n${itens.join("\n")}` : "";
+}
+
 export function nomeDe(c: Pick<Contato, "nome" | "nome_push" | "jid">): string {
   if (c.nome || c.nome_push) return (c.nome || c.nome_push)!;
   return c.jid.endsWith("@s.whatsapp.net") ? `+${c.jid.split("@")[0]}` : "contato sem nome";
@@ -108,14 +133,31 @@ export async function garantirContato(
  * `extraida` já marcada é para o histórico: conversa antiga ensina quem é quem, mas
  * não pode virar aviso de compromisso de meses atrás.
  */
-export async function gravarMensagem(db: Db, m: MensagemRecebida, texto: string, extraida = false): Promise<boolean> {
+export async function gravarMensagem(
+  db: Db,
+  m: MensagemRecebida,
+  texto: string,
+  extraida = false,
+  opcoes: { seNaoExcluido?: boolean } = {},
+): Promise<boolean> {
   // Mídia guarda a mensagem original (sem miniatura): é o que permite baixar o arquivo depois.
   const midia = TIPOS_DE_ARQUIVO.has(m.tipo) && m.bruto ? JSON.stringify(semMiniatura(m.bruto)) : null;
-  const r = await db.query(
-    `INSERT INTO mensagens (id, chat_jid, remetente_jid, remetente_nome, de_mim, tipo, texto, enviada_em, extraida, midia)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING`,
-    [m.id, m.chatJid, m.remetenteJid, m.remetenteNome, m.deMim, m.tipo, texto, m.enviadaEm, extraida, midia],
-  );
+  const valores = [m.id, m.chatJid, m.remetenteJid, m.remetenteNome, m.deMim, m.tipo, texto, m.enviadaEm, extraida, midia];
+  // `seNaoExcluido`: o envio grava depois de mandar, e o dono pode ter dado `fora` no meio.
+  // Chat excluído não grava nada; a conferência fica no mesmo INSERT para não haver corrida.
+  const r = opcoes.seNaoExcluido
+    ? await db.query(
+        `INSERT INTO mensagens (id, chat_jid, remetente_jid, remetente_nome, de_mim, tipo, texto, enviada_em, extraida, midia)
+         SELECT $1::text, $2::text, $3::text, $4::text, $5::boolean, $6::text, $7::text, $8::timestamptz, $9::boolean, $10::jsonb
+         WHERE NOT EXISTS (SELECT 1 FROM contatos WHERE jid = $2::text AND excluido)
+         ON CONFLICT (id) DO NOTHING`,
+        valores,
+      )
+    : await db.query(
+        `INSERT INTO mensagens (id, chat_jid, remetente_jid, remetente_nome, de_mim, tipo, texto, enviada_em, extraida, midia)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING`,
+        valores,
+      );
   return (r.rowCount ?? 0) > 0;
 }
 
@@ -215,14 +257,21 @@ export async function ultimasMensagens(db: Db, chatJid: string, limite: number):
  * Chats com mensagem ainda não extraída e quietos há `quietoMin` minutos: a conversa
  * terminou a rajada, então uma chamada só cobre o trecho inteiro.
  */
-export async function chatsParaExtrair(db: Db, quietoMin: number, limite = 20): Promise<string[]> {
+/**
+ * Conversas prontas para ler: paradas há `quietoMin`. Com `lote` (planos Solo e Duo do KoreOS
+ * Teo, para gastar menos IA), as conversas comuns esperam `lote.quietoMin` de silêncio, mas
+ * nunca mais que `lote.maxMin` desde a primeira mensagem não lida: uma conversa longa vira uma
+ * leitura só. Pessoa importante segue no ritmo de sempre.
+ */
+export async function chatsParaExtrair(db: Db, quietoMin: number, limite = 20, lote?: { quietoMin: number; maxMin: number }): Promise<string[]> {
   const r = await db.query<{ chat_jid: string }>(
     `SELECT m.chat_jid FROM mensagens m JOIN contatos c ON c.jid = m.chat_jid
      WHERE NOT m.extraida AND NOT c.excluido
      GROUP BY m.chat_jid
-     HAVING max(m.enviada_em) < now() - make_interval(mins => $1)
+     HAVING max(m.enviada_em) < now() - make_interval(mins => CASE WHEN bool_or(c.importancia = 'importante') THEN $1::int ELSE $3::int END)
+         OR min(m.enviada_em) < now() - make_interval(mins => $4::int)
      ORDER BY max(m.enviada_em) LIMIT $2`,
-    [quietoMin, limite],
+    [quietoMin, limite, lote?.quietoMin ?? quietoMin, lote?.maxMin ?? 525600],
   );
   return r.rows.map((x) => x.chat_jid);
 }
@@ -649,6 +698,11 @@ export interface EnvioAutomatico {
   /** Nível 2: só sai se continua agendado (veto, ajuste e pausa limpam o horário). */
   agendado: boolean;
   agora: Date;
+  /**
+   * Fuso do dono, para a trava das 21h às 8h conferida no próprio UPDATE (sem ele, vale
+   * São Paulo: a trava nunca deixa de ser conferida).
+   */
+  fuso?: string;
 }
 
 /**
@@ -657,7 +711,7 @@ export interface EnvioAutomatico {
  * nível, tirado a pessoa do assistente ou respondido à mão, e nada disso pode escapar.
  */
 export async function reservarEnvio(
-  db: Db,
+  db: Pick<Db, "query">,
   id: number,
   auto?: EnvioAutomatico,
 ): Promise<{ chat_jid: string; texto: string; anexo_id: number | null; canal: boolean } | null> {
@@ -675,11 +729,15 @@ export async function reservarEnvio(
          AND (NOT $4::boolean OR (r.enviar_em IS NOT NULL AND r.enviar_em <= $5::timestamptz))
          AND NOT EXISTS (SELECT 1 FROM estado WHERE chave = 'autonomia:pausada' AND valor = '1')
          AND NOT EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = r.chat_jid AND m.de_mim AND m.enviada_em > r.criado_em)
+         -- Ninguém recebe "resposta do dono" entre 21h e 8h: conferido aqui, na hora da reserva,
+         -- e não só em memória antes (a fila de envio pode atravessar as 21h).
+         AND extract(hour FROM ($5::timestamptz AT TIME ZONE COALESCE($7::text, 'America/Sao_Paulo'))) >= 8
+         AND extract(hour FROM ($5::timestamptz AT TIME ZONE COALESCE($7::text, 'America/Sao_Paulo'))) < 21
        ))
        -- Teto por hora (teto_envio.ts), para todo envio: protege o número de bloqueio.
        AND (SELECT count(*) FROM rascunhos e WHERE e.status = 'enviado' AND e.decidido_em > now() - interval '1 hour') < $6::int
      RETURNING r.chat_jid, r.texto, r.anexo_id, c.canal`,
-    [id, auto?.nivelMinimo ?? null, auto?.padrao ?? 0, auto?.agendado ?? false, auto?.agora ?? new Date(), limiteDeEnvioPorHora()],
+    [id, auto?.nivelMinimo ?? null, auto?.padrao ?? 0, auto?.agendado ?? false, auto?.agora ?? new Date(), limiteDeEnvioPorHora(), auto?.fuso ?? null],
   );
   return r.rows[0] ?? null;
 }
@@ -719,7 +777,7 @@ export interface Ficha {
 const RELACOES = new Set(["cliente", "familia", "amigo", "trabalho", "fornecedor", "outro"]);
 
 /** Atualiza só o que veio preenchido: uma leitura curta não apaga o que uma longa já sabia. */
-export async function atualizarFicha(db: Db, jid: string, f: Ficha): Promise<void> {
+export async function atualizarFicha(db: Db, jid: string, f: Ficha, por: "teo" | "agente" = "teo"): Promise<void> {
   const relacao = f.relacao && RELACOES.has(f.relacao) ? f.relacao : null;
   await db.query(
     `UPDATE contatos SET
@@ -727,9 +785,9 @@ export async function atualizarFicha(db: Db, jid: string, f: Ficha): Promise<voi
        resumo = COALESCE(NULLIF($3, ''), resumo),
        tom = COALESCE(NULLIF($4, ''), tom),
        assuntos_abertos = COALESCE($5, assuntos_abertos),
-       ficha_em = now(), atualizado_em = now()
+       ficha_em = now(), ficha_por = $6, atualizado_em = now()
      WHERE jid = $1`,
-    [jid, relacao, f.resumo ?? "", f.tom ?? "", f.assuntos_abertos ?? null],
+    [jid, relacao, f.resumo ?? "", f.tom ?? "", f.assuntos_abertos ?? null, por],
   );
 }
 

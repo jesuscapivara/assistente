@@ -11,7 +11,7 @@
 import { DIAS_GARANTIA, EMAIL_ALTERNATIVO, EMAIL_CONTATO, EMPRESA, PRECO_MENSAL } from "./constantes";
 
 export const TERMOS_VERSAO = "1.0";
-export const TERMOS_ATUALIZADO = "28 de novembro de 2026";
+export const TERMOS_ATUALIZADO = "29 de novembro de 2026";
 
 export const TERMOS_SECOES = [
   {
@@ -49,14 +49,14 @@ O Teo está em beta. Qualquer pessoa pode criar a conta e assinar; algumas conta
 Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialmente durante o beta.`,
   },
   {
-    titulo: "4. O Teo exige o seu agente de IA",
-    texto: `4.1 O Teo não tem um cérebro próprio para conversar com você. Ele guarda e organiza as suas conversas, avisa o que é importante e executa o que você pedir; quem conversa, pesquisa e decide é o Agente de IA que você ligar a ele pelo protocolo MCP (Claude, ChatGPT ou outro compatível). Ligar um agente é obrigatório para usar o Teo.
+    titulo: "4. O Teo e o seu agente de IA",
+    texto: `4.1 Nos planos Solo e Duo, o Teo não tem um cérebro próprio para conversar com você. Ele guarda e organiza as suas conversas, avisa o que é importante e executa o que você pedir; quem conversa, pesquisa e decide é o Agente de IA que você ligar a ele pelo protocolo MCP (Claude, ChatGPT ou outro compatível). Ligar um agente é obrigatório nesses planos. No plano Completo, o Teo responde às suas perguntas direto no grupo do Teo no WhatsApp, com a IA própria dele (item 4.4), dentro de um limite de uso por dia e por semana, medido pelo custo de cada resposta e mostrado em porcentagem; nele, ligar um agente é opcional.
 
 4.2 O Agente de IA é contratado por você diretamente com o fornecedor dele, no plano que você escolher, e segue os termos e a política de privacidade desse fornecedor. O Teo não revende IA e não cobra pelo uso do seu agente.
 
 4.3 Ao ligar o agente, você escolhe a permissão dele: só ler, ler e preparar rascunhos, ou enviar. Você revoga o acesso a qualquer momento, em Conexões. Você responde pelo que o agente que autorizou fizer com esse acesso.
 
-4.4 A IA própria do Teo (modelos da Anthropic, usados pela API, sem uso do seu conteúdo para treinamento) faz só o trabalho de fundo: ler as conversas novas, manter as fichas e preparar avisos, resumos e os rascunhos da Autonomia. A transcrição de áudio roda no servidor do Teo e, quando ele está sobrecarregado, vai para a OpenAI, pela API, sem uso para treinamento.`,
+4.4 A IA própria do Teo (modelos da Anthropic, usados pela API, sem uso do seu conteúdo para treinamento) faz o trabalho de fundo: ler as conversas novas, manter as fichas e preparar avisos, resumos e os rascunhos da Autonomia. No plano Completo, ela também conversa com você no grupo do Teo, no lugar do agente; nos planos Solo e Duo, as perguntas feitas no grupo vão para o seu Agente de IA. A transcrição de áudio roda no servidor do Teo e, quando ele está sobrecarregado, vai para a OpenAI, pela API, sem uso para treinamento.`,
   },
   {
     titulo: "5. A conexão com o WhatsApp não é oficial",
@@ -106,23 +106,27 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
   },
   {
     titulo: "10. Preço e Pagamento",
-    texto: `10.1 O Teo custa R$ ${PRECO_MENSAL},00 por mês, cobrados a partir do primeiro dia, sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
+    texto: `10.1 O Teo tem os planos Solo (R$ ${PRECO_MENSAL},00 por mês), Duo (R$ 69,00 por mês, quando estiver disponível) e Completo (R$ 139,00 por mês). No pagamento anual, você paga 10 mensalidades por 12 meses de uso. Nos planos Solo e Duo, o pacote opcional Teo responde no WhatsApp custa R$ 29,00 por mês (R$ 290,00 no anual). A cobrança começa no primeiro dia, ou ao fim do período grátis quando houver (item 10.6), sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
 
-10.2 O pagamento é processado pelo Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21, instituição de pagamento autorizada pelo Banco Central do Brasil), em reais, por Pix, boleto ou cartão de crédito. A fatura abre no Asaas, onde você escolhe a forma de pagamento; os dados do cartão ficam com o Asaas, não com o Teo. A assinatura renova automaticamente todo mês, até ser cancelada.
+10.2 O pagamento é processado pelo Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21, instituição de pagamento autorizada pelo Banco Central do Brasil), em reais, por Pix, boleto ou cartão de crédito. Você escolhe a forma de pagamento e paga na própria tela de assinatura do Teo; os dados do cartão passam pelo servidor do Teo, por conexão criptografada, só para serem entregues ao Asaas, e não são guardados nem registrados no Teo. A assinatura renova automaticamente a cada período (mês ou ano), até ser cancelada. A troca de plano (e ligar o pacote “Teo responde no WhatsApp”) vale na hora: quando o valor sobe, você paga no ato só a diferença proporcional ao que falta do período já pago; quando desce, não há cobrança nem devolução, e o valor novo vale a partir da próxima cobrança. O plano escolhido numa assinatura nova só passa a valer depois do pagamento.
 
 10.3 Durante o beta, a cobrança pode estar desligada, ou a sua conta pode estar isenta. Nesse caso, nada é cobrado, e a KoreOS avisa por e-mail antes de começar a cobrar.
 
 10.4 Sem pagamento, o Teo para de ler e avisar, mas a sua memória fica guardada até você excluir a conta. O serviço volta quando o pagamento é confirmado.
 
-10.5 A KoreOS pode reajustar o preço, avisando com antecedência mínima de 30 (trinta) dias da próxima renovação. Você pode cancelar antes do novo preço valer, sem ônus.`,
+10.5 A KoreOS pode reajustar o preço, avisando com antecedência mínima de 30 (trinta) dias da próxima renovação. Você pode cancelar antes do novo preço valer, sem ônus.
+
+10.6 Programa de indicação: quem cria a conta pelo link de indicação de outra pessoa ganha 30 (trinta) dias grátis, e a primeira cobrança vence só ao fim desse período. Quem indicou ganha 1 (um) mês grátis quando a pessoa indicada faz o primeiro pagamento e passa o prazo da garantia (cláusula 11). Vale uma vez por pessoa indicada e nunca para a própria conta. Contas criadas para burlar o programa são canceladas, junto com os meses ganhos por elas.`,
   },
   {
     titulo: `11. Garantia de ${DIAS_GARANTIA} Dias e Cancelamento`,
     texto: `11.1 Garantia de ${DIAS_GARANTIA} (sete) dias: cancelando nos ${DIAS_GARANTIA} primeiros dias depois do primeiro pagamento, devolvemos tudo o que você pagou, sem pergunta. A garantia inclui o direito de arrependimento do art. 49 do Código de Defesa do Consumidor e não o reduz.
 
-11.2 Dentro da garantia, o Teo para na hora, e a devolução segue a forma de pagamento: no cartão e no Pix, o estorno é feito pelo Asaas; no boleto, que não aceita estorno, devolvemos por Pix.
+11.2 Dentro da garantia, você escolhe: só cancelar e seguir usando o Teo até o fim do período já pago, ou pedir o reembolso. Com o reembolso, o Teo para na hora, e a devolução segue a forma de pagamento: no cartão e no Pix, o estorno é feito pelo Asaas; no boleto, que não aceita estorno, devolvemos por Pix.
 
 11.3 Depois dos ${DIAS_GARANTIA} dias, você cancela quando quiser: a renovação é encerrada e o Teo segue até o fim do período já pago, sem devolução proporcional.
+
+11.3.1 Se um pagamento não cair, o Teo segue por até 2 (dois) dias depois do fim do período pago, avisa no grupo do Teo antes de parar e, passado esse prazo, a assinatura é encerrada; para voltar, basta assinar de novo.
 
 11.4 O cancelamento é feito em Ajustes → Assinatura → Cancelar assinatura. Os detalhes estão na Política de Reembolso.
 

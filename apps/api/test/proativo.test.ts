@@ -11,7 +11,8 @@ import type { Evento, Google } from "../src/google.js";
 import type { EntradaExtracao, Extracao, Ia } from "../src/ia.js";
 import { ingerir } from "../src/ingestao.js";
 import { paginaDoPainel } from "../src/painel.js";
-import { briefings, cobrancas, fimDoDia, lembretesNaHora, radar, revisaoSemanal } from "../src/proativo.js";
+import { briefings, cobrancas, fimDoDia, lembretesNaHora, radar, revisaoSemanal, vespera } from "../src/proativo.js";
+import { diasUteisEntre } from "../src/formato.js";
 import * as repo from "../src/repo.js";
 import { montarResumo } from "../src/resumo.js";
 import { criarServidor } from "../src/server.js";
@@ -223,7 +224,7 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
     await repo.atualizarAguardando(db, JOAO, "o projeto elétrico");
     await db.query("UPDATE contatos SET aguardando_desde = now() - interval '5 days' WHERE jid = $1", [JOAO]);
     expect(await cobrancas(deps, 3)).toBe(1);
-    expect(avisos.at(-1)).toMatch(/João\* ficou de mandar o projeto elétrico \(há 5 dias\)/);
+    expect(avisos.at(-1)).toMatch(/João\* ficou de mandar o projeto elétrico \(há \d (dia útil|dias úteis)\)/);
     expect(await cobrancas(deps, 3)).toBe(0);
 
     await tratarComando(deps, "cobra João");
@@ -313,7 +314,7 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
     await repo.criarRascunho(db, FERNANDA, "r1", "x");
     await repo.criarRascunho(db, FERNANDA, "r2", "x");
     await tratarComando(deps, "ok");
-    expect(avisos.at(-1)).toMatch(/Há 2 rascunhos aguardando: diga o número \(#2, #1\)/);
+    expect(avisos.at(-1)).toMatch(/Há 2 rascunhos aguardando\. Diga qual: \(`ok 2` · `ok 1`\)/);
     await tratarComando(deps, "descarta");
     expect(whats.enviadas).toHaveLength(0);
     await tratarComando(deps, "descarta 2");
@@ -479,6 +480,25 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
     expect(await lembretesNaHora(deps, 10, new Date("2026-10-22T16:25:00Z"))).toBe(0);
   });
 
+  it("véspera: num dia de semana, o que vence amanhã; na sexta, junta até segunda", async () => {
+    await ing(msg(FERNANDA, "oi"));
+    // Quinta, 22/10/2026, 17h30 em São Paulo: sexta conta; sábado não.
+    const quinta = new Date("2026-10-22T20:30:00Z");
+    await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "entregar a planta", quando: new Date("2026-10-23T15:00:00Z"), responsavel: "eu" });
+    await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "pagar o boleto", quando: new Date("2026-10-26T13:00:00Z"), responsavel: "eu" });
+    expect(await vespera(deps, quinta)).toBe(1);
+    expect(avisos.at(-1)).toMatch(/Vence amanhã[\s\S]*entregar a planta/);
+    expect(await vespera(deps, quinta)).toBe(0); // uma vez só
+    // Sexta: a segunda entra.
+    expect(await vespera(deps, new Date("2026-10-23T20:30:00Z"))).toBe(1);
+    expect(avisos.at(-1)).toMatch(/Vence até segunda[\s\S]*pagar o boleto/);
+  });
+
+  it("dias úteis: sexta à noite até segunda cedo não conta", () => {
+    expect(diasUteisEntre(new Date("2026-10-23T23:00:00Z"), new Date("2026-10-26T12:00:00Z"), SP)).toBe(0);
+    expect(diasUteisEntre(new Date("2026-10-26T12:00:00Z"), new Date("2026-10-28T12:00:00Z"), SP)).toBe(2);
+  });
+
   it("fim do dia, datas, radar e revisão da semana", async () => {
     await ing(msg(FERNANDA, "oi"));
     const hoje = new Date();
@@ -497,9 +517,12 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
     await repo.atualizarFicha(db, JOAO, { relacao: "cliente" });
     expect((await radar(db)).map((x) => x.nome)).toEqual(["João"]);
 
+    // Sem IA: o card sai só do banco.
+    const escritosAntes = ia.escritos.length;
     await revisaoSemanal(deps, hoje);
-    expect(avisos.at(-1)).toMatch(/🗓️ \*Revisão da semana\*/);
-    expect(ia.escritos.at(-1)!.conteudo).toMatch(/Faz tempo que não fala com:\nJoão \(cliente, 30 dias\)/);
+    expect(ia.escritos).toHaveLength(escritosAntes);
+    expect(avisos.at(-1)).toMatch(/^📊 \*Sua semana com o Teo\*\n_\d\d\/\d\d a \d\d\/\d\d_\n\n👀 Li \*\d+ mensagens\* em \*\d+ conversas\*\n⏱️ Te poupei \*~\d+/);
+    expect(avisos.at(-1)).toMatch(/❄️ \*Esfriaram:\* João \(30 dias\)/);
   });
 
   it("painel: página com a fila, e as rotas exigem o token", async () => {

@@ -93,6 +93,35 @@ const semHtml = (h: string) =>
     .replace(/\n\s*\n+/g, "\n")
     .trim();
 
+/** Pode escrever na agenda do Outlook (o Teo pede Calendars.ReadWrite ao conectar). */
+export const escreveNaAgenda = (escopos: string[] = []) => escopos.some((e) => /calendars\.readwrite/i.test(e));
+
+/** Os eventos do Outlook num intervalo (id e título), para não criar um repetido. */
+export async function eventosOutlook(ms: Microsoft, de: Date, ate: Date): Promise<{ id: string; titulo: string }[]> {
+  const r = await ms.api<{ value: { id: string; subject: string }[] }>(
+    `/me/calendarView?${new URLSearchParams({ startDateTime: de.toISOString(), endDateTime: ate.toISOString(), $top: "50", $select: "id,subject" })}`,
+  );
+  return r.value.map((e) => ({ id: e.id, titulo: e.subject }));
+}
+
+/** Cria um evento na agenda do Outlook (horários em UTC, como o Graph aceita). Devolve o id. */
+export async function criarEventoOutlook(ms: Microsoft, e: { titulo: string; inicio: Date; fim: Date; descricao?: string; local?: string }): Promise<string> {
+  const utc = (d: Date) => d.toISOString().replace("Z", "");
+  const r = await ms.api<{ id: string }>("/me/events", {
+    method: "POST",
+    body: JSON.stringify({
+      subject: e.titulo,
+      start: { dateTime: utc(e.inicio), timeZone: "UTC" },
+      end: { dateTime: utc(e.fim), timeZone: "UTC" },
+      body: { contentType: "text", content: e.descricao ?? "" },
+      ...(e.local ? { location: { displayName: e.local } } : {}),
+      isReminderOn: true,
+      reminderMinutesBeforeStart: 15,
+    }),
+  });
+  return r.id;
+}
+
 export function ferramentasMicrosoft(ms: Microsoft, escopos: string[], fuso: string) {
   const tem = (prefixo: string) => escopos.some((e) => e.toLowerCase().includes(prefixo.toLowerCase()));
   const ferramentas: unknown[] = [];
@@ -152,6 +181,28 @@ export function ferramentasMicrosoft(ms: Microsoft, escopos: string[], fuso: str
         },
       }),
     );
+    if (escreveNaAgenda(escopos))
+      ferramentas.push(
+        betaZodTool({
+          name: "outlook_criar_evento",
+          description:
+            "Cria um evento na agenda do Outlook do dono. Use só a pedido dele (\"lança na agenda\", \"marca\"). Horários em ISO 8601 com o fuso (ex.: 2026-12-01T14:00:00-03:00). Antes, confira se o evento já existe com outlook_agenda.",
+          inputSchema: z.object({
+            titulo: z.string().min(1).max(200),
+            inicio: z.string().describe("ISO 8601 com fuso"),
+            fim: z.string().describe("ISO 8601 com fuso"),
+            descricao: z.string().max(2000).optional(),
+            local: z.string().max(200).optional(),
+          }),
+          run: async ({ titulo, inicio, fim, descricao, local }) => {
+            const ini = new Date(inicio);
+            const f = new Date(fim);
+            if (Number.isNaN(ini.getTime()) || Number.isNaN(f.getTime()) || f <= ini) return "Horário inválido: mande início e fim em ISO 8601, com o fim depois do início.";
+            await criarEventoOutlook(ms, { titulo, inicio: ini, fim: f, descricao, local });
+            return `Evento criado no Outlook: ${titulo}, ${quando(ini.toISOString())}.`;
+          },
+        }),
+      );
   }
 
   if (tem("Files.")) {

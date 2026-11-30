@@ -5,11 +5,14 @@
  * login (F1) e, desde a F2, um assistente por pessoa, cada um num processo próprio que
  * roda o `index.ts` com o ambiente dela (ver `assistentes.ts`).
  */
+import { numeroEmOutraConta, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "./indicacao.js";
+import { limitesDo, situacaoDoUso } from "./franquia.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
 import {
   assistenteDoUsuario,
+  dadosDaConta,
   criarAssistente,
   criarEvolutionAdmin,
   criarSupervisor,
@@ -20,6 +23,7 @@ import {
   tokenPainelDe,
   webhookDe,
   type Assistente,
+  type DadosDaConta,
 } from "./assistentes.js";
 import { criarOAuth, ErroOAuth, metadadosDoRecurso, metadadosDoServidor } from "./oauth.js";
 import { criarAuth } from "./auth.js";
@@ -28,7 +32,7 @@ import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
-import { criarCobranca, type PedidoDeAssinatura } from "./cobranca.js";
+import { AsaasErro, criarCobranca, TOLERANCIA_DIAS, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
 import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
 import { criarFrota } from "./frota.js";
 import { MODELO_TRANSCRICAO_NUVEM, transcrever } from "./transcricao.js";
@@ -42,7 +46,8 @@ import { buscarContatos, NOME_SQL, nomeDe } from "./repo.js";
 import type { Db } from "./db.js";
 import { grupoSemEmoji, MARCA } from "./marca.js";
 import { opcoesDePerfil, perfilEfetivo, perfilValido } from "./perfis.js";
-import { chavePropriaPermitida, finalDaChave, listaDePermitidos, validarChaveAnthropic } from "./chave_propria.js";
+import { chavePropriaPermitida, finalDaChave, listaDePermitidos, SEM_LIMITE, validarChaveAnthropic } from "./chave_propria.js";
+import { planoFixoDaInstancia } from "./planos.js";
 
 const cfg = z
   .object({
@@ -95,6 +100,9 @@ const cfg = z
     // Quem pode usar a própria chave da API Anthropic (chave_propria.ts): e-mails ou @dominio
     // separados por vírgula, como CADASTRO_PERMITIDO; * = todos. Vazio = ninguém.
     CHAVE_PROPRIA_PERMITIDA: z.string().default(""),
+    // Plano travado para todo mundo, por cima da assinatura (planos.ts, `planoFixoDaInstancia`).
+    // Vazio: com a cobrança desligada, Completo; ligada, o plano de cada assinatura.
+    PLANO_FIXO: z.enum(["solo", "duo", "completo"]).optional(),
     PERFIL_FIXO: z
       .string()
       .optional()
@@ -109,6 +117,8 @@ const origem = new URL(cfg.URL_PUBLICA).origin;
 
 const convidados = cfg.CADASTRO_PERMITIDO.split(",").filter((s) => s.trim());
 const cobrancaLigada = cfg.TEO_COBRANCA === "1" && Boolean(cfg.ASAAS_API_KEY);
+// Sem cobrança (o Fólio), todo mundo no Completo, sem depender de linha em `assinaturas`.
+const planoFixo = planoFixoDaInstancia(cfg.PLANO_FIXO, cobrancaLigada);
 
 const auth = criarAuth({
   db,
@@ -143,6 +153,9 @@ const supervisor = criarSupervisor({
         : undefined,
   },
   log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m), error: (o, m) => app.log.error(o, m) },
+  planoFixo,
+  // Sem cobrança, ninguém paga pelo uso: a franquia não corta as perguntas (o teto é IA_TETO_DIARIO_USD).
+  usoLivre: !cobrancaLigada,
 });
 
 // ─── Rotas do app (/api/teo/*): sessão do Better Auth e, no POST, a origem do Teo ───
@@ -152,6 +165,27 @@ async function usuarioDa(req: { headers: Record<string, unknown> }) {
   return s?.user ?? null;
 }
 
+/**
+ * O que dizer à pessoa quando o Asaas falha numa troca: a recusa (4xx, como cartão negado) vai com a
+ * descrição do Asaas; o resto (rede, banco, erro nosso) fica no log e a tela diz só para tentar de novo.
+ */
+function erroDeCobranca(err: unknown, prefixo: string) {
+  const recusa = err instanceof AsaasErro && err.status >= 400 && err.status < 500;
+  return {
+    ok: false as const,
+    status: 502,
+    code: "ASAAS_RECUSOU",
+    message: recusa ? `${prefixo}: ${String(err.descricao).slice(0, 160)}` : `${prefixo} agora. Tente de novo em instantes.`,
+  };
+}
+
+/** Comparação de segredo em tempo constante (o `!==` vaza pelo tempo quanto do token acertou). */
+function mesmoSegredo(recebido: unknown, esperado: string): boolean {
+  const a = Buffer.from(String(recebido ?? ""));
+  const b = Buffer.from(esperado);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 /** POST só da própria página do Teo: o cookie sozinho não basta (CSRF). */
 function origemConfere(req: { headers: Record<string, unknown> }): boolean {
   return String(req.headers.origin ?? "") === origem;
@@ -159,8 +193,8 @@ function origemConfere(req: { headers: Record<string, unknown> }): boolean {
 
 function publico(a: Assistente | null, extra: Record<string, unknown> = {}) {
   if (!a) return { estado: "nenhum", whatsappPronto: Boolean(evolution), ...extra };
-  const painel = a.estado === "novo" ? null : `/painel/${tokenPainelDe(cofre, a.id)}`;
-  return { estado: a.estado, numero: a.numero, whatsappPronto: Boolean(evolution), painel, ...extra };
+  // Sem o endereço do painel antigo: ele levava o mesmo token das rotas /app/* do processo.
+  return { estado: a.estado, numero: a.numero, whatsappPronto: Boolean(evolution), ...extra };
 }
 
 app.get("/api/teo/assistente", async (req, reply) => {
@@ -173,6 +207,8 @@ app.get("/api/teo/assistente", async (req, reply) => {
     const s = await evolution.status(cofre.decifrar(a.token_instancia)).catch(() => null);
     if (s?.logado) {
       await mudarEstado(db, a.id, "conectado");
+      // Pareado por código: o código só funciona no celular daquele número, então ele está comprovado.
+      if (a.numero && (a as Assistente & { pareado_por_codigo?: boolean }).pareado_por_codigo) await registrarNumero(db, user.id, a.numero).catch(() => undefined);
       return publico({ ...a, estado: "conectado" });
     }
   }
@@ -186,6 +222,8 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
   if (!evolution) return reply.code(503).send({ erro: "A conexão com o WhatsApp ainda não está ligada no servidor." });
   const numero = normalizarNumero(req.body?.numero);
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
+  // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
+  if (await numeroEmOutraConta(db, user.id, numero)) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
 
   const a = await criarAssistente(db, cofre, user.id, user.name);
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
@@ -195,9 +233,11 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
     await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
     const codigo = await evolution.parear(token, numero);
     await mudarEstado(db, a.id, "pareando", numero);
+    await db.query("UPDATE assistentes SET pareado_por_codigo = true WHERE id = $1", [a.id]);
     // O processo já sobe agora: o histórico chega logo depois do código digitado.
     supervisor.parar(a.id);
-    await supervisor.iniciar({ ...a, numero, estado: "pareando" });
+    // Sem acesso (não pagou), o processo não sobe: ele leria o histórico, com custo de IA. Sobe no pagamento.
+    if (await cobranca.temAcesso(user.id)) await supervisor.iniciar({ ...a, numero, estado: "pareando" });
     return { ...publico({ ...a, numero, estado: "pareando" }), codigo };
   } catch (err) {
     req.log.error({ err: String(err).slice(0, 300), assistente: a.id }, "pareamento falhou");
@@ -248,6 +288,22 @@ app.post<{ Body: { confirmacao?: string } }>("/api/teo/conta/excluir", async (re
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   if (req.body?.confirmacao !== "EXCLUIR") return reply.code(400).send({ erro: "Digite EXCLUIR para confirmar." });
+  // Antes de apagar: a assinatura do Asaas é encerrada, senão o cartão seguiria sendo cobrado
+  // de uma conta que não existe mais. Se o Asaas não confirmar, a conta fica e a pessoa tenta de novo.
+  try {
+    const c = await cobranca.cancelar(user.id, user.email, { reembolso: true });
+    // Boleto (ou estorno recusado) na garantia: a equipe devolve por Pix. A conta some logo depois,
+    // então o aviso leva o e-mail e as cobranças.
+    if (c.manual.length) {
+      const texto = `💸 Teo: reembolso manual da garantia (conta excluída) para ${user.email}: ${c.manual.map((m) => `${m.id} (R$ ${m.valor})`).join(", ")}. Devolver por Pix ou pelo painel do Asaas.`;
+      req.log.warn({ usuario: user.id, cobrancas: c.manual.map((m) => m.id) }, "reembolso manual pendente (conta excluída)");
+      if (cfg.TEO_TELEGRAM_BOT_TOKEN && cfg.TEO_EQUIPE_CHAT_ID)
+        await criarTelegram(cfg.TEO_TELEGRAM_BOT_TOKEN, cfg.TEO_EQUIPE_CHAT_ID).enviarTexto(texto).catch(() => undefined);
+    }
+  } catch (err) {
+    req.log.warn({ err: String(err).slice(0, 200) }, "exclusão de conta: Asaas não cancelou");
+    return reply.code(502).send({ erro: "Não consegui encerrar a assinatura agora. Tente de novo em alguns minutos." });
+  }
   const a = await assistenteDoUsuario(db, user.id);
   if (a) {
     supervisor.parar(a.id);
@@ -275,7 +331,7 @@ async function painelDoAssistente(
   const a = await assistenteDoUsuario(db, user.id);
   // O token do caminho tem de ser o do assistente desta pessoa: sem isso, 404 (não 403,
   // para não confirmar que o endereço existe).
-  if (!a || req.params.token !== tokenPainelDe(cofre, a.id)) return reply.code(404).send();
+  if (!a || !mesmoSegredo(req.params.token, tokenPainelDe(cofre, a.id))) return reply.code(404).send();
   if (req.method === "POST" && !origemConfere(req)) return reply.code(403).send();
   if (!supervisor.rodando(a.id)) return reply.code(503).type("text/html; charset=utf-8").send("O seu assistente não está ligado agora.");
   const corpo = req.method === "POST" ? new URLSearchParams((req.body ?? {}) as Record<string, string>).toString() : undefined;
@@ -389,7 +445,7 @@ async function reiniciarAssistente(userId: string) {
   const a = await assistenteDoUsuario(db, userId);
   if (!a) return;
   supervisor.parar(a.id);
-  await supervisor.iniciar(a);
+  if (await cobranca.temAcesso(userId)) await supervisor.iniciar(a);
 }
 
 /**
@@ -574,6 +630,8 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, re
   // O número continua necessário: é por ele que o assistente reconhece o chat do dono.
   const numero = normalizarNumero(req.body?.numero);
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
+  // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
+  if (await numeroEmOutraConta(db, user.id, numero)) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
   const a = await criarAssistente(db, cofre, user.id, user.name);
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
   const token = cofre.decifrar(a.token_instancia);
@@ -588,8 +646,9 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, re
     await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
     const qr = await evolution.qr(token);
     await mudarEstado(db, a.id, "pareando", numero);
+    await db.query("UPDATE assistentes SET pareado_por_codigo = false WHERE id = $1", [a.id]);
     supervisor.parar(a.id);
-    await supervisor.iniciar({ ...a, numero, estado: "pareando" });
+    if (await cobranca.temAcesso(user.id)) await supervisor.iniciar({ ...a, numero, estado: "pareando" });
     return { ...publico({ ...a, numero, estado: "pareando" }), qr };
   } catch (err) {
     req.log.error({ err: String(err).slice(0, 300), assistente: a.id }, "QR falhou");
@@ -1018,6 +1077,23 @@ app.delete("/api/teo/chave-ia", async (req, reply) => {
   return { ok: true };
 });
 
+// O assistente do produto roda no fuso padrão (FUSO de config.ts): o dia do uso vira nele.
+const FUSO_DO_ASSISTENTE = "America/Sao_Paulo";
+
+// Uso das perguntas no grupo do Teo, em % do dia e da semana (franquia.ts), para o card de Ajustes.
+app.get("/api/teo/uso", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  reply.header("Cache-Control", "no-store");
+  const { plano, pacote_ia } = await cobranca.situacao(a.user_id);
+  // Com a chave própria ou sem cobrança, o processo não tem limite (chave_propria.ts): o card fica em 0%.
+  const conta = await dadosDaConta(db, a.user_id).catch(() => ({}) as DadosDaConta);
+  const comChave = Boolean(conta.chave && chavePropriaPermitida(conta.email, permitidosChave));
+  const limites = comChave || !cobrancaLigada ? SEM_LIMITE : limitesDo(plano, 1, pacote_ia);
+  const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limites)).catch(() => null);
+  return s ? { plano, pacote_ia, ...s } : { plano, pacote_ia, pct_dia: 0, pct_semana: 0, renova_dia: null, renova_semana: null, esgotado: null };
+});
+
 app.get<{ Querystring: { busca?: string } }>("/api/teo/ajustes/contatos", async (req, reply) => {
   const a = await assistenteDaSessao(req, reply);
   if (!a) return;
@@ -1072,15 +1148,109 @@ app.post<{ Body: { url?: string } }>("/api/teo/ajustes/webhook", async (req, rep
 
 // ─── Cobrança (Asaas do KoreOS) ───────────────────────────────────────────────────
 
+/** Avisa a equipe no Telegram (o mesmo chat dos avisos de deploy do KoreOS): dinheiro a conferir. */
+async function avisarEquipe(texto: string): Promise<void> {
+  app.log.warn({ texto }, "aviso à equipe");
+  if (cfg.TEO_TELEGRAM_BOT_TOKEN && cfg.TEO_EQUIPE_CHAT_ID) await criarTelegram(cfg.TEO_TELEGRAM_BOT_TOKEN, cfg.TEO_EQUIPE_CHAT_ID).enviarTexto(texto).catch(() => undefined);
+}
+
+/**
+ * O IP de quem pediu, para o antifraude do Asaas (cobrança no cartão). O Teo fica atrás da Cloudflare
+ * e de dois proxies: o req.ip seria o do proxy. Só serve ao Asaas: nunca para decidir acesso.
+ */
+function ipDoCliente(req: { headers: Record<string, unknown>; ip: string }): string | undefined {
+  const bruto = String(req.headers["cf-connecting-ip"] ?? req.headers["x-forwarded-for"] ?? req.ip ?? "");
+  return bruto.split(",")[0].trim() || undefined;
+}
+
 const cobranca = criarCobranca({
   db,
+  alertar: avisarEquipe,
   apiKey: cfg.ASAAS_API_KEY,
   apiUrl: cfg.ASAAS_API_URL,
   precoCentavos: cfg.TEO_PRECO_CENTAVOS,
   testeDias: cfg.TEO_TESTE_DIAS,
   garantiaDias: cfg.TEO_GARANTIA_DIAS,
   ligada: cobrancaLigada,
+  planoFixo,
   convidados,
+});
+
+// Indique e ganhe (indicacao.ts): o mês de quem indicou sai quando o indicado pagou e passou a
+// garantia sem cancelar. Confere a cada hora.
+async function recompensarIndicacoes() {
+  const feitas = await recompensarVencidas(db, cfg.TEO_GARANTIA_DIAS, (id) => cobranca.adiarProximaCobranca(id)).catch((err) => {
+    app.log.warn({ err: String(err).slice(0, 200) }, "recompensa de indicação falhou");
+    return [];
+  });
+  for (const f of feitas) app.log.info(f, "indicação recompensada");
+}
+setInterval(() => void recompensarIndicacoes(), 60 * 60_000).unref();
+
+// Conciliação com o Asaas (cobranca.conciliar): pagamento que o webhook perdeu, inadimplência de 15
+// dias úteis, plano pedido que começa, diferença de troca pendente e devoluções da garantia. A cada 15 min.
+async function conciliarCobranca() {
+  const mudaram = await cobranca.conciliar().catch((err) => {
+    app.log.warn({ err: String(err).slice(0, 200) }, "conciliação com o Asaas falhou");
+    return [] as string[];
+  });
+  for (const usuario of mudaram) {
+    const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1", [usuario])).rows[0];
+    if (!a) continue;
+    if (await cobranca.temAcesso(usuario)) await reiniciarNoPlanoNovo(usuario).then(() => (a.estado === "conectado" && !supervisor.rodando(a.id) ? supervisor.iniciar(a) : undefined));
+  }
+}
+setInterval(() => void conciliarCobranca(), 15 * 60_000).unref();
+
+// O Teo avisa no grupo antes de parar (Lucas, 29/11/2026): quem cancelou, nos 3 últimos dias do
+// período; quem não pagou, durante os 2 dias de tolerância, com o dia em que para. Um aviso por dia,
+// pela central (o grupo 🤖 Teo primeiro): ela é do produto e entrega mesmo com o assistente parado.
+async function avisarFimDoAcesso() {
+  if (!cobrancaLigada) return;
+  const r = await db.query<{ usuario_id: string; status: string; pago_ate: Date; fatura_url: string | null; assistente: string }>(
+    `SELECT a.usuario_id, a.status, a.pago_ate, a.fatura_url, s.id AS assistente
+       FROM assinaturas a JOIN assistentes s ON s.user_id = a.usuario_id
+      WHERE NOT a.isento AND a.pago_ate IS NOT NULL AND s.estado = 'conectado'
+        AND a.pago_ate + make_interval(days => $1::int) > now()
+        AND (a.status = 'cancelada' AND a.pago_ate < now() + interval '3 days' OR a.status = 'atrasada' OR a.status = 'ativa' AND a.pago_ate < now() - interval '12 hours')
+        AND (a.aviso_fim_em IS NULL OR a.aviso_fim_em < (now() AT TIME ZONE 'America/Sao_Paulo')::date)`,
+    [TOLERANCIA_DIAS],
+  );
+  const dia = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit" });
+  for (const x of r.rows) {
+    const ajustes = `${cfg.URL_PUBLICA.replace(/\/+$/, "")}/ajustes`;
+    const texto =
+      x.status === "cancelada"
+        ? `📅 A sua assinatura do Teo termina ${dia(new Date(x.pago_ate))}. Depois disso eu paro de ler e de avisar. Se quiser continuar: ${ajustes}`
+        : `⚠️ O pagamento do Teo não caiu. Eu paro ${dia(new Date(new Date(x.pago_ate).getTime() + TOLERANCIA_DIAS * 86400_000))}. Para eu seguir ligado, pague aqui: ${x.fatura_url ?? ajustes}`;
+    const canais = await central.entregar(x.assistente, { texto }).catch(() => [] as string[]);
+    if (canais.length) await db.query("UPDATE assinaturas SET aviso_fim_em = (now() AT TIME ZONE 'America/Sao_Paulo')::date WHERE usuario_id = $1", [x.usuario_id]);
+  }
+}
+setInterval(() => void avisarFimDoAcesso().catch((err) => app.log.warn({ err: String(err).slice(0, 200) }, "aviso de fim do acesso falhou")), 60 * 60_000).unref();
+setTimeout(() => void recompensarIndicacoes(), 60_000).unref();
+
+// Indique e ganhe: o link e os números de quem indica, e o registro de quem chegou pelo link.
+app.get("/api/teo/indicacao", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  reply.header("Cache-Control", "no-store");
+  return situacaoDaIndicacao(db, user.id, user.name, cfg.URL_PUBLICA);
+});
+
+app.post<{ Body: { codigo?: unknown } }>("/api/teo/indicacao", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const codigo = String(req.body?.codigo ?? "").slice(0, 40);
+  if (!/^[A-Za-z0-9]{4,20}$/.test(codigo)) return reply.code(400).send({ ok: false, motivo: "codigo_invalido" });
+  const r = await registrarIndicado(db, user.id, codigo);
+  req.log.info({ usuario: user.id, ok: r.ok, motivo: r.ok ? undefined : r.motivo }, "indicação");
+  if (r.ok) {
+    const a = await assistenteDoUsuario(db, user.id);
+    if (a && a.estado === "conectado" && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
+  }
+  return r;
 });
 
 async function acessoDoAssistente(id: string): Promise<boolean> {
@@ -1095,19 +1265,52 @@ app.get("/api/teo/assinatura", async (req, reply) => {
   return cobranca.situacao(user.id);
 });
 
+// Quanto a troca de plano (ou o pacote) custa hoje: a diferença proporcional, para a tela mostrar
+// antes de a pessoa confirmar.
+app.get<{ Querystring: { plano?: string; ciclo?: string; pacote?: string } }>("/api/teo/assinatura/previa", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  reply.header("Cache-Control", "no-store");
+  const pacote = req.query.pacote === undefined ? undefined : req.query.pacote === "1";
+  const r = await cobranca.previaDaTroca(user.id, req.query.plano, req.query.ciclo, pacote).catch(() => null);
+  return r ?? reply.code(400).send({ erro: "Plano inválido." });
+});
+
 // Checkout dentro do Teo (como o do KoreOS): cartão, Pix ou boleto. O corpo traz o cartão: ele
 // vai ao Asaas e não é gravado nem logado (o log do Fastify leva só método e caminho).
+/**
+ * Recusas de cartão por conta e por IP (em memória: reiniciar zera). Sem limite, o checkout servia para
+ * testar cartão roubado na conta do Asaas, que é a mesma do KoreOS (risco de bloqueio e de chargeback).
+ */
+const recusasDeCartao = new Map<string, number[]>();
+const LIMITE_RECUSAS_HORA = 5;
+function recusasRecentes(chave: string): number {
+  const agora = Date.now();
+  const lista = (recusasDeCartao.get(chave) ?? []).filter((t) => agora - t < 3600_000);
+  recusasDeCartao.set(chave, lista);
+  return lista.length;
+}
+
 app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
   if (!cfg.ASAAS_API_KEY) return reply.code(503).send({ code: "SEM_COBRANCA", message: "A cobrança ainda não está ligada." });
   const b = req.body ?? {};
-  const ip = String(req.headers["cf-connecting-ip"] ?? req.ip ?? "").split(",")[0].trim();
+  const ip = ipDoCliente(req) ?? "";
+  if (String(b.forma ?? "") === "CREDIT_CARD") {
+    // Cartão só com o e-mail confirmado (Pix e boleto não, que não servem para testar cartão).
+    if (!user.emailVerified)
+      return reply.code(403).send({ code: "EMAIL_NAO_CONFIRMADO", message: "Confirme o seu e-mail para pagar com cartão (mandamos um link). Pix e boleto já funcionam." });
+    if (recusasRecentes(`u:${user.id}`) >= LIMITE_RECUSAS_HORA || (ip && recusasRecentes(`ip:${ip}`) >= LIMITE_RECUSAS_HORA))
+      return reply.code(429).send({ code: "MUITAS_RECUSAS", message: "Muitas tentativas com cartão recusado. Tente de novo em uma hora, ou pague por Pix." });
+  }
   const r = await cobranca.assinar(
     { id: user.id, nome: user.name, email: user.email },
     {
       forma: String(b.forma ?? "") as PedidoDeAssinatura["forma"],
+      plano: b.plano === undefined ? undefined : (String(b.plano) as PedidoDeAssinatura["plano"]),
+      ciclo: b.ciclo === undefined ? undefined : (String(b.ciclo) as PedidoDeAssinatura["ciclo"]),
       documento: typeof b.cpfCnpj === "string" ? b.cpfCnpj : undefined,
       cartao: (b.cartao ?? undefined) as PedidoDeAssinatura["cartao"],
       titular: (b.titular ?? undefined) as PedidoDeAssinatura["titular"],
@@ -1116,6 +1319,7 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   );
   reply.header("Cache-Control", "no-store");
   if (!r.ok) {
+    if (r.code === "CARTAO_RECUSADO") for (const chave of [`u:${user.id}`, ip ? `ip:${ip}` : ""]) if (chave) recusasDeCartao.set(chave, [...(recusasDeCartao.get(chave) ?? []), Date.now()]);
     req.log.warn({ usuario: user.id, code: r.code }, `checkout do ${MARCA.nome} recusado`);
     return reply.code(r.status).send({ code: r.code, message: r.message });
   }
@@ -1123,11 +1327,19 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   return r;
 });
 
-app.post<{ Body: { motivo?: unknown } }>("/api/teo/assinatura/cancelar", async (req, reply) => {
+app.post<{ Body: { motivo?: unknown; reembolso?: unknown } }>("/api/teo/assinatura/cancelar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
-  const r = await cobranca.cancelar(user.id);
+  let r: Awaited<ReturnType<typeof cobranca.cancelar>>;
+  try {
+    // Reembolso só se a pessoa escolheu (e se ainda está nos dias da garantia).
+    r = await cobranca.cancelar(user.id, user.email, { reembolso: req.body?.reembolso === true });
+  } catch (err) {
+    if (err instanceof TrocaEmAndamento) return reply.code(409).send({ erro: err.message });
+    req.log.warn({ err: String(err).slice(0, 200) }, "cancelamento falhou");
+    return reply.code(502).send({ erro: "Não consegui cancelar agora. Nada foi mudado: tente de novo em instantes." });
+  }
   // O motivo (opcional, do diálogo de cancelar) fica no log para a equipe ler.
   const motivo = String(req.body?.motivo ?? "").trim().slice(0, 500);
   req.log.info({ usuario: user.id, garantia: r.garantia, motivo: motivo || undefined }, `assinatura do ${MARCA.nome} cancelada`);
@@ -1145,6 +1357,47 @@ app.post<{ Body: { motivo?: unknown } }>("/api/teo/assinatura/cancelar", async (
   return r;
 });
 
+// Troca de plano ou de ciclo (planos.ts). O assistente reinicia para pegar a franquia e o
+// cérebro do plano novo (TEO_PLANO).
+app.post<{ Body: { plano?: unknown; ciclo?: unknown } }>("/api/teo/assinatura/plano", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
+  const r = await cobranca.trocarPlano(user.id, req.body?.plano, req.body?.ciclo, { remoteIp: ipDoCliente(req) }).catch((err) => {
+    req.log.warn({ err: String(err).slice(0, 200) }, "troca de plano falhou");
+    return erroDeCobranca(err, "Não consegui trocar");
+  });
+  if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
+  req.log.info({ usuario: user.id, plano: r.plano, ciclo: r.ciclo }, "plano do Teo trocado");
+  await reiniciarNoPlanoNovo(user.id);
+  return r;
+});
+
+// Pacote "Teo responde no WhatsApp" (Solo e Duo; planos.ts): liga ou desliga, e o assistente
+// reinicia para o Teo passar a responder (ou voltar ao link do agente) no grupo.
+app.post<{ Body: { ativo?: unknown } }>("/api/teo/assinatura/pacote", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
+  const r = await cobranca.ligarPacote(user.id, req.body?.ativo === true, { remoteIp: ipDoCliente(req) }).catch((err) => {
+    req.log.warn({ err: String(err).slice(0, 200) }, "pacote falhou");
+    return erroDeCobranca(err, "Não consegui mudar");
+  });
+  if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
+  req.log.info({ usuario: user.id, pacote: r.pacote_ia }, "pacote do Teo mudou");
+  await reiniciarNoPlanoNovo(user.id);
+  return r;
+});
+
+/** O assistente rodando reinicia para pegar o TEO_PLANO novo (franquia e cérebro). */
+async function reiniciarNoPlanoNovo(usuarioId: string): Promise<void> {
+  const a = await assistenteDoUsuario(db, usuarioId);
+  if (a && supervisor.rodando(a.id)) {
+    supervisor.parar(a.id);
+    if (a.estado === "conectado" || a.estado === "pareando") await supervisor.iniciar(a);
+  }
+}
+
 // Admin do KoreOS (aba Teo), servidor a servidor com TEO_ADMIN_TOKEN: a chave fica no servidor
 // do admin (Vercel), nunca no navegador. Chave errada responde 404 (não anuncia a rota).
 function adminConfere(req: { headers: Record<string, unknown> }): boolean {
@@ -1157,6 +1410,23 @@ app.get("/api/teo/admin/assinantes", async (req, reply) => {
   if (!adminConfere(req)) return reply.code(404).send();
   reply.header("Cache-Control", "no-store");
   return cobranca.painel();
+});
+
+// Troca de plano pelo admin do KoreOS (aba Teo → Contas). Mesma regra da tela da pessoa:
+// isento troca na hora; quem paga tem o Asaas atualizado a partir da próxima cobrança.
+app.post<{ Params: { usuario: string }; Body: { plano?: unknown; ciclo?: unknown } }>("/api/teo/admin/assinantes/:usuario/plano", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const existe = await db.query('SELECT 1 FROM "user" WHERE id = $1', [req.params.usuario]);
+  if (!existe.rowCount) return reply.code(404).send({ code: "SEM_CONTA", message: "Conta não encontrada." });
+  // Pelo admin, a troca não cobra o cliente (nem o proporcional): o valor novo vale na renovação.
+  const r = await cobranca.trocarPlano(req.params.usuario, req.body?.plano, req.body?.ciclo, { cobrar: false }).catch((err) => {
+    req.log.warn({ err: String(err).slice(0, 200) }, "troca de plano pelo admin falhou");
+    return erroDeCobranca(err, "O Asaas não aceitou a troca");
+  });
+  if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
+  req.log.info({ usuario: req.params.usuario, plano: r.plano, ciclo: r.ciclo }, "plano do Teo trocado pelo admin");
+  await reiniciarNoPlanoNovo(req.params.usuario);
+  return r;
 });
 
 // Frota de números (aba Teo → Números do Teo): listar, cadastrar, parear, capacidade, aposentar
@@ -1219,8 +1489,9 @@ app.post<{ Body: { assistente?: string; para?: string } }>("/api/teo/admin/frota
   }
 });
 
-// Webhook do Asaas (configurado na conta do KoreOS com o token ASAAS_WEBHOOK_TOKEN). Responde
-// 200 sempre que o token confere: o Asaas pausa a fila depois de erros seguidos.
+// Webhook do Asaas (configurado na conta do KoreOS com o token ASAAS_WEBHOOK_TOKEN). Evento que
+// falhou ao aplicar responde 500, para o Asaas reenviar (a marca do evento já foi tirada): um 200
+// ali perderia um pagamento de vez. O Asaas só pausa a fila depois de muitos erros seguidos.
 app.post<{ Body: Record<string, unknown> }>("/api/teo/asaas/webhook", async (req, reply) => {
   const recebido = Buffer.from(String(req.headers["asaas-access-token"] ?? ""));
   const esperado = Buffer.from(cfg.ASAAS_WEBHOOK_TOKEN ?? "");
@@ -1230,10 +1501,13 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/asaas/webhook", async (req
     if (r) {
       const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1", [r.usuario])).rows[0];
       if (a && r.acesso && a.estado === "conectado" && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
+      // O pagamento ativou o plano pedido no checkout: o assistente reinicia nele.
+      else if (r.planoMudou) await reiniciarNoPlanoNovo(r.usuario);
       req.log.info({ usuario: r.usuario, acesso: r.acesso }, "evento do Asaas aplicado");
     }
   } catch (err) {
     req.log.warn({ err: String(err).slice(0, 200) }, "evento do Asaas falhou");
+    return reply.code(500).send({ ok: false });
   }
   return { ok: true };
 });
@@ -1393,23 +1667,48 @@ const central = criarCentralDeAvisos({
 // O assistente entrega aqui os avisos dele. Só de dentro do container, com o token dele.
 app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/interno/avisos/:id", async (req, reply) => {
   if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
-  if (String(req.headers.authorization ?? "") !== `Bearer ${tokenMcpDe(cofre, req.params.id)}`) return reply.code(401).send();
+  if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
   const texto = String(req.body?.texto ?? "").slice(0, 8000);
   if (!texto) return reply.code(400).send();
   const canais = await central.entregar(req.params.id, { texto, png: req.body?.png ? Buffer.from(req.body.png, "base64") : undefined });
   return { canais };
 });
 
+// O número que de fato conectou (index.ts, `conferirNumeroReal`): o digitado na tela pode ser outro
+// (no QR, nada prova o número). Se o real é de outra conta, o WhatsApp sai; senão, ele vale.
+app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero-real/:id", async (req, reply) => {
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
+  if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
+  const numero = normalizarNumero(req.body?.numero);
+  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [req.params.id])).rows[0];
+  if (!a || !numero) return { ok: true };
+  const r = await registrarNumero(db, a.user_id, numero);
+  // O mesmo número digitado: só fica comprovado (e passa a valer para a indicação).
+  if (r.ok && numero === a.numero) return { ok: true };
+  if (!r.ok) {
+    supervisor.parar(a.id);
+    if (evolution) await evolution.sair(cofre.decifrar(a.token_instancia)).catch(() => null);
+    await mudarEstado(db, a.id, "parado");
+    await avisarEquipe(`🚫 Teo: a conta ${a.user_id} conectou o WhatsApp ${numero}, que é de outra conta (digitou ${a.numero}). Desconectado.`);
+    return { ok: false };
+  }
+  await db.query("UPDATE assistentes SET numero = $2, atualizado_em = now() WHERE id = $1", [a.id, numero]);
+  req.log.warn({ assistente: a.id }, "número real diferente do digitado: corrigido");
+  supervisor.parar(a.id);
+  await supervisor.iniciar({ ...a, numero });
+  return { ok: true };
+});
+
 // Eventos dos números da frota (rede interna). Nada a fazer com eles por enquanto: os comandos
 // da pessoa chegam pelo processo dela (o grupo é chat do dono), e a saúde é conferida por status.
 app.post<{ Params: { id: string; token: string } }>("/interno/frota/:id/:token", async (req, reply) => {
-  if (req.params.token !== tokenMcpDe(cofre, `frota-${req.params.id}`)) return reply.code(404).send();
+  if (!mesmoSegredo(req.params.token, tokenMcpDe(cofre, `frota-${req.params.id}`))) return reply.code(404).send();
   return { ok: true };
 });
 
 // Webhook da instância do WhatsApp de avisos (vem da Evolution, pela rede interna).
 app.post<{ Params: { token: string } }>("/interno/avisos-whatsapp/:token", async (req, reply) => {
-  if (req.params.token !== tokenMcpDe(cofre, "avisos-whatsapp")) return reply.code(404).send();
+  if (!mesmoSegredo(req.params.token, tokenMcpDe(cofre, "avisos-whatsapp"))) return reply.code(404).send();
   await central.webhookWhatsapp(req.body).catch((err) => req.log.warn({ err: String(err).slice(0, 200) }, "webhook de avisos falhou"));
   return { ok: true };
 });

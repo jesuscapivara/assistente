@@ -60,7 +60,7 @@ export const PARECIDO = 0.7;
  * conta contra ele mesmo. Canal fica de fora: publicar no próprio canal é um-para-muitos
  * por natureza e já só sai pelo sim do dono.
  */
-export async function motivoDeDisparo(db: Db, jid: string, texto: string, rascunhoId?: number): Promise<string | null> {
+export async function motivoDeDisparo(db: Pick<Db, "query">, jid: string, texto: string, rascunhoId?: number): Promise<string | null> {
   const c = await db.query<{ canal: boolean; grupo: boolean; escreveu: boolean }>(
     `SELECT c.canal, c.grupo, EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = c.jid AND NOT m.de_mim) AS escreveu
      FROM contatos c WHERE c.jid = $1`,
@@ -94,4 +94,34 @@ export async function motivoDeDisparo(db: Db, jid: string, texto: string, rascun
     if (r.rows[0].n >= MAX_FRIOS_DIA) return `${RECUSA} (já foram mensagens para ${r.rows[0].n} pessoas que nunca escreveram a você hoje.)`;
   }
   return null;
+}
+
+/** Chave da trava do Postgres que põe em fila a conferência e a reserva de cada envio. */
+export const TRAVA_DO_ENVIO = 7_420_001;
+
+/**
+ * Confere o disparo e reserva o envio numa transação só, com a trava do Postgres: a regra dos
+ * "frios" conta os rascunhos já `enviado`, e dois envios em paralelo para pessoas novas liam a
+ * mesma contagem antes de qualquer um reservar, passando todos. Com a trava, o segundo só
+ * confere depois que o primeiro já está contado. Não afrouxa nada: a regra é a mesma.
+ */
+export async function conferirEReservar<T>(
+  db: Db,
+  conferir: (q: Pick<Db, "query">) => Promise<string | null>,
+  reservar: (q: Pick<Db, "query">) => Promise<T>,
+): Promise<{ disparo: string } | { reservado: T }> {
+  const c = await db.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SELECT pg_advisory_xact_lock($1)", [TRAVA_DO_ENVIO]);
+    const disparo = await conferir(c);
+    const resultado = disparo ? { disparo } : { reservado: await reservar(c) };
+    await c.query("COMMIT");
+    return resultado;
+  } catch (err) {
+    await c.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    c.release();
+  }
 }

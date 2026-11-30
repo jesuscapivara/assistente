@@ -111,6 +111,29 @@ export function criarAuth(o: OpcoesAuth) {
         }
       },
     },
+    // Confirmação do e-mail (auditoria do dinheiro, 29/11/2026): não bloqueia o login, mas a isenção
+    // de convidado do beta só vale com o e-mail confirmado (cobranca.ts, `convidadoConfirmado`).
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => {
+        const para = String(user?.email ?? "").trim();
+        if (!para) return;
+        const nome = String(user?.name ?? "").trim().split(/\s+/)[0] || "";
+        await o
+          .enviarEmail({
+            para,
+            assunto: "Confirme o seu e-mail no KoreOS Teo",
+            texto: `${nome ? `Oi, ${nome}. ` : ""}Para confirmar o seu e-mail no KoreOS Teo, abra o link abaixo.
+
+${url}
+
+Se não foi você que criou a conta, ignore este e-mail.`,
+            html: emailDeSenha(nome, url, "Para confirmar o seu e-mail no KoreOS Teo, use o botão abaixo.", "Confirmar e-mail"),
+          })
+          .catch((err) => o.log?.error({ err: String(err).slice(0, 300), para: mascararEmail(para) }, "falha ao enviar o e-mail de confirmação"));
+      },
+    },
     advanced: {
       // O Better Auth desliga a conferência de origem (CSRF) sozinho quando acha que está
       // em teste (NODE_ENV=test, VITEST). Fixado aqui: um ambiente mal configurado não
@@ -161,13 +184,13 @@ function escapar(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-function emailDeSenha(nome: string, url: string): string {
+function emailDeSenha(nome: string, url: string, frase = "Para criar uma senha nova, use o botão abaixo. O link vale por 1 hora.", botao = "Criar senha nova"): string {
   const link = escapar(url);
   return `<!doctype html><html lang="pt-BR"><body style="margin:0;background:#f4f5ee;font-family:Inter,Arial,sans-serif;color:#0b0b0b">
 <div style="max-width:480px;margin:32px auto;background:#fff;border-radius:16px;padding:32px">
 <p style="font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:${MARCA.cor};margin:0 0 16px">${MARCA.nomeCompleto}</p>
-<p style="font-size:16px;line-height:1.5;margin:0 0 16px">${nome ? `Oi, ${escapar(nome)}.` : "Oi."} Para criar uma senha nova, use o botão abaixo. O link vale por 1 hora.</p>
-<p style="margin:24px 0"><a href="${link}" style="display:inline-block;background:#0b0b0b;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600">Criar senha nova</a></p>
+<p style="font-size:16px;line-height:1.5;margin:0 0 16px">${nome ? `Oi, ${escapar(nome)}.` : "Oi."} ${escapar(frase)}</p>
+<p style="margin:24px 0"><a href="${link}" style="display:inline-block;background:#0b0b0b;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600">${escapar(botao)}</a></p>
 <p style="font-size:13px;line-height:1.5;color:#616456;margin:0">Se não foi você que pediu, ignore este e-mail: sua senha continua a mesma.</p>
 </div></body></html>`;
 }

@@ -1,3 +1,4 @@
+import { orcamentosSemResposta } from "./orcamentos.js";
 import type { Db } from "./db.js";
 import * as repo from "./repo.js";
 
@@ -46,12 +47,15 @@ export async function agora(db: Db, fuso: string, hoje = new Date()) {
   );
   const aguardo = (await repo.aguardandoDeles(db)).slice(0, 8).map((c) => ({ jid: c.jid, nome: repo.nomeDe(c), o_que: c.aguardando, desde: c.aguardando_desde }));
   const pausada = (await db.query("SELECT 1 FROM estado WHERE chave = 'autonomia:pausada' AND valor = '1'")).rowCount ? true : false;
+  // Orçamento ou proposta do dono sem resposta (orcamentos.ts, sem IA).
+  const orcamentos = (await orcamentosSemResposta(db, 3, hoje)).slice(0, 6);
   return {
     rascunhos: rascunhos.rows,
     esperando: esperando.map((e) => ({ jid: e.jid, nome: e.nome, ultima: e.ultima, quando: e.quando, situacao: e.situacao })),
     compromissos: compromissos.map((k) => ({ id: k.id, jid: k.chat_jid, descricao: k.descricao, quando: k.quando, nome: k.contato_nome })),
     respostas: respostas.rows,
     aguardo,
+    orcamentos: orcamentos.map((o) => ({ jid: o.jid, nome: o.nome, quando: o.quando, dias: o.dias, trecho: o.trecho })),
     pausada,
   };
 }

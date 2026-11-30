@@ -11,6 +11,11 @@ export function ehPdf(texto: string): boolean {
   return /\[arquivo: [^\]]*\.pdf\]/i.test(texto);
 }
 
+/** Dá para ler o texto (PDF, Office, LibreOffice, RTF, texto): `documento_office.ts`. */
+export function ehLegivel(texto: string): boolean {
+  return /\[arquivo: [^\]]*\.(pdf|docx|docm|xlsx|xlsm|pptx|odt|ods|odp|rtf|txt|csv|md|html?)\]/i.test(texto);
+}
+
 /** Cabe na conversa sem pesar na leitura: o começo do documento é o que identifica. */
 export const LIMITE_TEXTO_PDF = 3000;
 

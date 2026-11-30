@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { MARCA } from "@/lib/marca";
+import { LadrilhoIcone } from "@/componentes/marca/Logos";
 
 export interface DadosAjustes {
   vigias: { id: number; nome: string | null; email_assunto: string; motivo: string; origem: string; criado_em: string; expira_em: string; email_conversa: string | null }[];
@@ -14,7 +16,10 @@ export interface DadosAjustes {
 }
 
 const quando = (iso: string) =>
-  new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+
+/** O selo mostra o que a pessoa escolheu, não o nome interno do nível. */
+const NIVEL: Record<string, string> = { importante: "importante", silenciar: "silenciada" };
 
 async function postar(caminho: string, corpo: unknown) {
   const r = await fetch(caminho, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).catch(() => null);
@@ -32,8 +37,23 @@ export function Ajustes({ inicial }: { inicial: DadosAjustes }) {
     <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 [&>*]:min-w-0">
       <Vigias d={d} recarregar={recarregar} />
       <Importantes d={d} recarregar={recarregar} />
-      <PastasDeArquivo d={d} />
-      <Webhook atual={d.webhook} recarregar={recarregar} />
+      {/* Pastas e webhook quase ninguém mexe: ficam recolhidos para não assustar quem é leigo. */}
+      <details className="group rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] lg:col-span-2" open={Boolean(d.webhook)}>
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+          <span className="flex min-w-0 items-center gap-3">
+            <LadrilhoIcone icone={SlidersHorizontal} tom="neutro" tamanho="sm" />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-[var(--color-text-primary)]">Avançado</span>
+              <span className="block text-caption text-[var(--color-text-secondary)]">Pastas dos arquivos e webhook para automação. Não precisa mexer.</span>
+            </span>
+          </span>
+          <ChevronDown size={16} aria-hidden className="shrink-0 text-[var(--color-text-tertiary)] transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="grid grid-cols-1 items-start gap-3 px-4 pb-4 lg:grid-cols-2 [&>*]:min-w-0">
+          <PastasDeArquivo d={d} />
+          <Webhook atual={d.webhook} recarregar={recarregar} />
+        </div>
+      </details>
     </div>
   );
 }
@@ -115,7 +135,7 @@ function Importantes({ d, recarregar }: { d: DadosAjustes; recarregar: () => Pro
           {d.importantes.map((p) => (
             <div key={p.jid} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] px-3 py-2">
               <p className="text-sm text-[var(--color-text-primary)]">
-                {p.nome} <Badge variant={p.importancia === "importante" ? "success" : "neutral"}>{p.importancia}</Badge>
+                {p.nome} <Badge variant={p.importancia === "importante" ? "success" : "neutral"}>{NIVEL[p.importancia] ?? p.importancia}</Badge>
               </p>
               <Button variant="ghost" size="sm" onClick={() => marcar(p.jid, "normal")}>
                 Tirar

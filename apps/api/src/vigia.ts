@@ -248,7 +248,10 @@ export async function importantesEsperando(deps: DepsVigia, agora = new Date()):
     `SELECT c.jid, ${repo.NOME_SQL} AS nome, u.id, u.texto, u.enviada_em
      FROM contatos c
      JOIN LATERAL (SELECT id, texto, enviada_em, de_mim FROM mensagens WHERE chat_jid = c.jid ORDER BY enviada_em DESC LIMIT 1) u ON TRUE
-     WHERE c.importancia = 'importante' AND NOT c.grupo AND NOT c.excluido AND NOT u.de_mim
+     WHERE c.importancia = 'importante' AND NOT c.grupo AND NOT c.excluido AND NOT c.sistema AND NOT u.de_mim
+       -- "Esperando resposta" é a leitura da conversa, não "a última é dele"; e o que o dono
+       -- resolveu, ignorou ou adiou pela letra não volta a avisar.
+       AND c.espera_resposta AND (c.adiado_ate IS NULL OR c.adiado_ate <= $1::timestamptz)
        AND u.enviada_em < $1::timestamptz - make_interval(hours => $2) AND u.enviada_em > $1::timestamptz - interval '3 days'`,
     [agora, HORAS_IMPORTANTE_ESPERANDO],
   );

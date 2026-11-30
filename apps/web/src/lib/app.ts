@@ -18,6 +18,8 @@ export interface DadosAgora {
   compromissos: { id: number; jid: string; descricao: string; quando: string; nome: string | null }[];
   respostas: { id: number; nome: string; jid: string; motivo: string; respondido_em: string; texto: string | null }[];
   aguardo: { jid: string; nome: string; o_que: string; desde: string | null }[];
+  /** Orçamento ou proposta sem resposta (a API antiga não manda). */
+  orcamentos?: { jid: string; nome: string; quando: string; dias: number; trecho: string }[];
   pausada: boolean;
 }
 
@@ -87,7 +89,7 @@ export function haQuanto(iso: string | null, agora = Date.now()): string {
 }
 
 export function horario(iso: string): string {
-  return new Date(iso).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 }
 
 /**

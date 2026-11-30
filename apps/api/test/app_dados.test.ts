@@ -62,4 +62,16 @@ describe.skipIf(!URL_TESTE)("telas novas: /app/*", () => {
     expect(acoes).toEqual([{ acao: "enviar", id: "3" }]);
     expect((await get("/app/numeros")).json()).toMatchObject({ mensagens: 1, pessoas: 1, esperando: 1 });
   });
+
+  it("ação que falha volta 500 com erro em texto simples, sem o detalhe técnico", async () => {
+    const s = criarServidor({
+      webhookToken: "w".repeat(20),
+      aoEvento: async () => {},
+      painel: { token: TOKEN, pagina: async () => "", acao: async () => { throw new Error("pool esgotado"); }, dados: { db, fuso: "America/Sao_Paulo" } },
+    });
+    const r = await s.inject({ method: "POST", url: "/app/acao", headers: { authorization: `Bearer ${TOKEN}` }, payload: { acao: "enviar", id: "3" } });
+    expect(r.statusCode).toBe(500);
+    expect(r.json().erro).toBe("Não deu certo agora. Tente de novo em instantes.");
+    expect(r.body).not.toContain("Error");
+  });
 });

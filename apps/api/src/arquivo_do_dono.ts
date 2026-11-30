@@ -125,10 +125,14 @@ export async function limparPendente(db: Db): Promise<void> {
   await gravarEstado(db, CHAVE, "");
 }
 
-/** "sim", "pode lançar", "lança", "ok"... — curto, para não engolir um pedido de verdade. */
+/**
+ * "sim", "pode lançar", "lança"... — só o que é claramente resposta ao convite. "ok", "pode",
+ * "isso" e "claro" ficaram de fora: o convite fica pendente 30 min, e nesse tempo um "ok" pensado
+ * para o rascunho (que é o comando de enviar) ia parar na agenda.
+ */
 export function ehSim(texto: string): boolean {
-  const t = texto.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[!.👍✅]+$/u, "").trim();
-  return /^(sim|s|ok|okay|pode|claro|isso|lanca|lancar|pode lancar|lanca ai|bota|coloca|pode colocar|manda ver|sim,? (pode|lanca|por favor)|quero)$/.test(t);
+  const t = texto.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[!.👍✅\s]+$/u, "").trim();
+  return /^(sim|lanca|lancar|pode lancar|lanca ai|lanca sim|pode colocar|coloca na agenda|bota na agenda|pode por na agenda|poe na agenda|sim,? (pode|lanca|pode lancar|por favor))$/.test(t);
 }
 
 export function ehNao(texto: string): boolean {

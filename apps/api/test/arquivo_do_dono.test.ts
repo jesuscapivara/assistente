@@ -38,8 +38,10 @@ describe("convite .ics do dono", () => {
   });
 
   it("sim e não curtos; pedido de verdade não conta", () => {
-    for (const t of ["sim", "Sim!", "pode lançar", "lança", "ok 👍"]) expect(ehSim(t)).toBe(true);
+    for (const t of ["sim", "Sim!", "pode lançar", "lança", "sim 👍"]) expect(ehSim(t)).toBe(true);
     for (const t of ["não", "Não, obrigado", "deixa"]) expect(ehNao(t)).toBe(true);
     expect(ehSim("sim, e manda pro Ed também")).toBe(false);
+    // "ok" é o comando de enviar rascunho: nunca vira resposta ao convite.
+    for (const t of ["ok", "ok 👍", "ok 12", "pode", "isso", "claro"]) expect(ehSim(t)).toBe(false);
   });
 });

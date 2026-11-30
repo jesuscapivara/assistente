@@ -10,21 +10,22 @@ import { PERMISSOES, rotuloDaPermissao, type Permissao } from "@/lib/permissoes"
 import { MARCA } from "@/lib/marca";
 
 const data = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "nunca";
+  iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Sao_Paulo" }) : "nunca";
 
 function Copiar({ texto, rotulo = "Copiar" }: { texto: string; rotulo?: string }) {
-  const [feito, setFeito] = useState(false);
+  const [feito, setFeito] = useState<"" | "ok" | "falhou">("");
   return (
     <Button
       variant="secondary"
       size="sm"
       onClick={async () => {
-        await navigator.clipboard.writeText(texto);
-        setFeito(true);
-        setTimeout(() => setFeito(false), 1500);
+        // Sem permissão (ou fora de https) o navegador recusa: avisa para copiar à mão.
+        const ok = await navigator.clipboard?.writeText(texto).then(() => true, () => false);
+        setFeito(ok ? "ok" : "falhou");
+        setTimeout(() => setFeito(""), ok ? 1500 : 4000);
       }}
     >
-      {feito ? "Copiado" : rotulo}
+      {feito === "ok" ? "Copiado" : feito === "falhou" ? "Não copiou: selecione e copie à mão" : rotulo}
     </Button>
   );
 }
@@ -44,7 +45,7 @@ const AGENTES: { id: Qual; nome: string; visual: React.ReactNode }[] = [
  * precisa). A lista se atualiza sozinha: a autorização acontece na aba do agente, e a página
  * que usa este cartão roda o `AtualizarSozinho`, que traz o `inicial` novo.
  */
-export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habilitado: boolean }) {
+export function ConexaoAgentes({ inicial, habilitado, completo = false }: { inicial: Agentes; habilitado: boolean; completo?: boolean }) {
   const [agentes, setAgentes] = useState(inicial);
   const [qual, setQual] = useState<Qual>("claude");
   const [rotulo, setRotulo] = useState("");
@@ -62,9 +63,20 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
     if (r?.ok) setAgentes(await r.json());
   }
 
-  async function revogar(id: string) {
-    await fetch("/api/teo/agentes/revogar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-    await recarregar();
+  const [revogando, setRevogando] = useState("");
+  const [erroRevogar, setErroRevogar] = useState("");
+
+  async function revogar(id: string, nome: string) {
+    if (!window.confirm(`Desligar ${nome} do ${MARCA.nome}? Ele deixa de ver e de mexer no seu ${MARCA.nome} até você ligar de novo.`)) return;
+    setErroRevogar("");
+    setRevogando(id);
+    try {
+      const r = await fetch("/api/teo/agentes/revogar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).catch(() => null);
+      if (!r?.ok) setErroRevogar("Não consegui desligar agora. Tente de novo em instantes.");
+      await recarregar();
+    } finally {
+      setRevogando("");
+    }
   }
 
   async function criarChave(e: React.FormEvent) {
@@ -135,13 +147,16 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
           <div className="min-w-0">
           <CardTitle>Seu agente de IA</CardTitle>
           <CardSubtitle>
-            O {MARCA.nome} é a memória e as mãos; o cérebro é o seu agente, no plano que você já tem. É nele que você conversa com o {MARCA.nome}. Nada sai sem
-            o seu sim.
+            {completo
+              ? `Opcional no Completo: o ${MARCA.nome} já responde no grupo dele. Ligue o Claude ou o ChatGPT se quiser conversar com o ${MARCA.nome} por lá também. Nada sai sem o seu sim.`
+              : `O ${MARCA.nome} é a memória e as mãos; o cérebro é o seu agente, no plano que você já tem. É nele que você conversa com o ${MARCA.nome}. Nada sai sem o seu sim.`}
           </CardSubtitle>
           </div>
         </div>
         {agentes.conexoes.length ? (
           <Badge variant="success">{agentes.conexoes.length} ligado{agentes.conexoes.length > 1 ? "s" : ""}</Badge>
+        ) : completo ? (
+          <Badge>Opcional</Badge>
         ) : (
           <Badge variant="warning">Falta ligar</Badge>
         )}
@@ -151,6 +166,7 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
           <p className="text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>
         ) : (
           <div className="flex flex-col gap-4">
+            {erroRevogar ? <Aviso tipo="erro">{erroRevogar}</Aviso> : null}
             {agentes.conexoes.length ? (
               <div className="flex flex-col gap-2">
                 {agentes.conexoes.map((c) => (
@@ -163,7 +179,7 @@ export function ConexaoAgentes({ inicial, habilitado }: { inicial: Agentes; habi
                         {rotuloDaPermissao(c.permissao)} · desde {data(c.criado_em)} · último uso {data(c.usado_em)}
                       </p>
                     </div>
-                    <Button variant="ghost" size="sm" onClick={() => revogar(c.id)}>
+                    <Button variant="ghost" size="sm" loading={revogando === c.id} onClick={() => void revogar(c.id, c.rotulo)}>
                       Revogar
                     </Button>
                   </div>

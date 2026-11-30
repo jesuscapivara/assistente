@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { buttonVariants } from "ui/lib/button-variants";
-import { Bell, BriefcaseBusiness, CalendarDays, MessageCircleHeart, Sparkles } from "lucide-react";
+import { Bell, BriefcaseBusiness, CalendarDays, CreditCard, GraduationCap, MessageCircleHeart, Sparkles } from "lucide-react";
+import { lerAssinatura, precisaAssinar } from "@/lib/acesso";
+import { Assinatura } from "../inicio/Assinatura";
 import { AtualizarSozinho } from "@/componentes/AtualizarSozinho";
 import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 import { Aviso } from "@/componentes/TelaDeAcesso";
@@ -16,6 +18,7 @@ import { ConexaoWhatsApp } from "../conexoes/ConexaoWhatsApp";
 import { VozDoTeo } from "@/componentes/voz/VozDoTeo";
 import { EscolhaDoPerfil, type DadosPerfil } from "@/componentes/perfil/EscolhaDoPerfil";
 import { MARCA } from "@/lib/marca";
+import { EstudoDoTeo, type Estudo } from "./EstudoDoTeo";
 
 export const dynamic = "force-dynamic";
 
@@ -42,13 +45,21 @@ const RESULTADO: Record<string, string> = {
 export default async function Comecar({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const sessao = await lerSessao();
   if (!sessao) redirect("/entrar?volta=%2Fcomecar");
-  const [c, agentes, avisos, perfil, q] = await Promise.all([
+  const [c, agentes, avisos, perfil, q, assinatura] = await Promise.all([
     lerApi<Conexoes>("/api/teo/conexoes"),
     lerApi<Agentes>("/api/teo/agentes"),
     lerApi<Avisos>("/api/teo/avisos"),
     lerApi<DadosPerfil>("/api/teo/perfil"),
     searchParams,
+    lerAssinatura(),
   ]);
+  // No Completo o cérebro é do Teo: o agente vira opcional e a conversa é no grupo do Teo.
+  const completo = assinatura?.plano === "completo";
+  // Sem pagamento o assistente fica parado e os outros passos não andam: assinar vem primeiro.
+  const semAcesso = precisaAssinar(assinatura);
+  // Solo e Duo: o Teo estuda 3 conversas escolhidas e o agente da pessoa estuda o resto (estudo.ts).
+  const estudo = !completo && c?.whatsapp.estado === "conectado" ? await lerApi<Estudo>("/api/teo/app/estudo") : null;
+  const estudou = Boolean(estudo?.escolhidas.some((e) => e.estudada));
   if (!c) redirect("/entrar?volta=%2Fcomecar");
 
   const whatsapp = c.whatsapp.estado === "conectado";
@@ -61,7 +72,8 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
   const conhece = Boolean(voz?.atualizado_em);
   const NOME_TOM: Record<string, string> = { direto: "direto", amigavel: "amigável", formal: "formal", descontraido: "descontraído" };
   const NOME_TAMANHO: Record<string, string> = { curto: "respostas curtas", medio: "respostas médias", detalhado: "respostas detalhadas" };
-  const pronto = whatsapp && agente;
+  // "Pronto" é ter feito todos os obrigatórios: assinatura, WhatsApp e, no Solo e no Duo, agente e estudo.
+  const pronto = !semAcesso && whatsapp && (completo || (agente && estudou));
   // Passo da profissão: só quando a instância deixa escolher (sem PERFIL_FIXO).
   const comPerfil = Boolean(perfil && !perfil.fixo);
   const rotuloPerfil = perfil?.opcoes.find((o) => o.id === perfil.perfil)?.rotulo ?? "";
@@ -69,14 +81,30 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
   const canais = avisos
     ? [avisos.grupo?.ligado && `grupo do ${MARCA.nome} no WhatsApp`, avisos.telegram.ligado && "Telegram", avisos.push.aparelhos > 0 && "notificação no celular", avisos.whatsapp.ligado && `WhatsApp do ${MARCA.koreos ? "KoreOS" : MARCA.nome}`].filter(Boolean).join(", ")
     : "";
-  const passos = [
-    { chave: "whatsapp", feito: whatsapp, resumo: whatsapp ? `Conectado, número terminado em ${c.whatsapp.numero?.slice(-4) ?? ""}` : "" },
+  const passos: { chave: string; feito: boolean; resumo: string; exigido?: boolean }[] = [
+    ...(semAcesso ? [{ chave: "assinatura", feito: false, resumo: "", exigido: true }] : []),
+    { chave: "whatsapp", exigido: true, feito: whatsapp, resumo: whatsapp ? `Conectado, número terminado em ${c.whatsapp.numero?.slice(-4) ?? ""}` : "" },
     {
       chave: "agente",
+      exigido: !completo,
       feito: agente,
-      resumo: agente ? `${agentes!.conexoes.map((x) => x.rotulo).join(", ")} ligado${agentes!.conexoes.length > 1 ? "s" : ""}` : "",
+      resumo: agente
+        ? `${agentes!.conexoes.map((x) => x.rotulo).join(", ")} ligado${agentes!.conexoes.length > 1 ? "s" : ""}`
+        : completo
+          ? `Opcional no Completo: o ${MARCA.nome} responde direto no grupo dele`
+          : "",
     },
     ...(comPerfil ? [{ chave: "perfil", feito: Boolean(perfil?.escolhido), resumo: perfil?.escolhido ? `Perfil: ${rotuloPerfil}` : "" }] : []),
+    ...(completo
+      ? []
+      : [
+          {
+            chave: "estudo",
+            exigido: true,
+            feito: estudou,
+            resumo: estudo ? `${estudo.escolhidas.length} escolhidas pelo ${MARCA.nome}; ${estudo.estudadas} de ${estudo.conversas} conversas estudadas` : "",
+          },
+        ]),
     { chave: "voz", feito: conhece, resumo: conhece && voz ? `Tom ${NOME_TOM[voz.tom] ?? voz.tom}, ${NOME_TAMANHO[voz.tamanho] ?? ""}` : "" },
     { chave: "avisos", feito: avisa, resumo: avisa ? `Chegam por ${canais}` : "" },
     {
@@ -85,19 +113,23 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
       resumo: [c.google.ligado && `Google${c.google.conta ? ` (${c.google.conta})` : ""}`, c.microsoft.ligado && "Microsoft"].filter(Boolean).join(" e "),
     },
   ];
-  const aberto = passos.find((p) => !p.feito)?.chave ?? null;
-  // Número e resumo de cada passo pela chave: o da profissão só existe sem PERFIL_FIXO.
+  const resumoDe = (chave: string) => passos.find((p) => p.chave === chave)?.resumo ?? "";
+  const aberto = passos.find((p) => !p.feito && !(completo && p.chave === "agente"))?.chave ?? null;
+  // A contagem "x de y" é só dos obrigatórios: os opcionais não deixam a pessoa achar que falta algo.
+  const obrigatorios = passos.filter((p) => p.exigido);
+  const feitos = obrigatorios.filter((p) => p.feito).length;
+  // Número de cada passo: o da assinatura só aparece para quem ainda não tem acesso.
+  const a = semAcesso ? 1 : 0;
+  // Número de cada passo pela chave: o da assinatura, o da profissão e o do estudo nem sempre existem.
   const numero = (chave: string) => passos.findIndex((p) => p.chave === chave) + 1;
-  const resumoDe = (chave: string) => passos.find((p) => p.chave === chave)?.resumo;
-  const feitos = passos.filter((p) => p.feito).length;
   const avisoOAuth = RESULTADO[q.google ?? q.microsoft ?? ""];
 
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }} titulo="Começar">
-      <AtualizarSozinho />
+      <AtualizarSozinho intervalo={10000} />
       <div className="mx-auto max-w-3xl">
         <PageHeader
-          sobretitulo={`${feitos} de ${passos.length} prontos`}
+          sobretitulo={`${feitos} de ${obrigatorios.length} obrigatórios prontos`}
           titulo={pronto ? `O ${MARCA.nome} está ligado.` : `Vamos ligar o seu ${MARCA.nome}.`}
           descricao={
             pronto
@@ -106,7 +138,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
           }
         />
         <div className="mb-6 h-1.5 overflow-hidden rounded-full bg-[var(--color-surface-hover)]">
-          <div className="h-full rounded-full bg-[var(--color-primary)] transition-all" style={{ width: `${(feitos / passos.length) * 100}%` }} />
+          <div className="h-full rounded-full bg-[var(--color-primary)] transition-all" style={{ width: `${(feitos / Math.max(obrigatorios.length, 1)) * 100}%` }} />
         </div>
 
         {avisoOAuth ? (
@@ -118,9 +150,10 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
         {pronto ? (
           <Panel className="mb-4">
             <PanelBody>
-              <p className="text-sm font-medium text-[var(--color-text-primary)]">Agora é com o seu agente.</p>
+              <p className="text-sm font-medium text-[var(--color-text-primary)]">{completo && !agente ? `Agora é só conversar com o ${MARCA.nome}.` : "Agora é com o seu agente."}</p>
               <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                Abra o Claude ou o ChatGPT e pergunte: <strong>“{MARCA.nome}, o que precisa de mim hoje?”</strong>
+                {completo && !agente ? `No grupo do ${MARCA.nome}, no WhatsApp, escreva ou mande um áudio: ` : "Abra o Claude ou o ChatGPT e pergunte: "}
+                <strong>“{MARCA.nome}, o que precisa de mim hoje?”</strong>
                 {numeros && numeros.mensagens > 0 ? (
                   <>
                     {" "}
@@ -142,24 +175,37 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
         ) : null}
 
         <ol className="flex flex-col gap-3">
-          <Passo n={1} visual={<LogoMarca marca="whatsapp" tamanho="sm" />} titulo="Conectar o WhatsApp" exigido feito={whatsapp} resumo={passos[0].resumo} aberto={aberto === "whatsapp"}>
+          {semAcesso ? (
+            <Passo
+              n={1}
+              visual={<LadrilhoIcone icone={CreditCard} tom="alerta" tamanho="sm" />}
+              titulo={`Assinar o ${MARCA.nome}`}
+              exigido
+              feito={false}
+              aberto={aberto === "assinatura"}
+              dica={`Sem a assinatura ativa o ${MARCA.nome} fica parado: não lê as conversas nem avisa você.`}
+            >
+              <Assinatura />
+            </Passo>
+          ) : null}
+          <Passo n={1 + a} visual={<LogoMarca marca="whatsapp" tamanho="sm" />} titulo="Conectar o WhatsApp" exigido feito={whatsapp} resumo={resumoDe("whatsapp")} aberto={aberto === "whatsapp"}>
             <ConexaoWhatsApp inicial={c.whatsapp} />
           </Passo>
           <Passo
-            n={2}
+            n={2 + a}
             visual={<LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" />}
-            titulo="Ligar o seu agente de IA"
-            exigido
+            titulo={completo ? "Ligar um agente de IA (opcional)" : "Ligar o seu agente de IA"}
+            exigido={!completo}
             feito={agente}
-            resumo={passos[1].resumo}
+            resumo={resumoDe("agente")}
             aberto={aberto === "agente"}
             travado={!whatsapp && c.whatsapp.estado !== "pareando" ? "Depois do WhatsApp." : undefined}
           >
-            <ConexaoAgentes inicial={agentes ?? { endereco: "", conexoes: [] }} habilitado={whatsapp || c.whatsapp.estado === "pareando"} />
+            <ConexaoAgentes inicial={agentes ?? { endereco: "", conexoes: [] }} habilitado={whatsapp || c.whatsapp.estado === "pareando"} completo={completo} />
           </Passo>
           {comPerfil ? (
             <Passo
-              n={3}
+              n={numero("perfil")}
               visual={<LadrilhoIcone icone={BriefcaseBusiness} tom="info" tamanho="sm" />}
               titulo="Sua profissão"
               feito={Boolean(perfil?.escolhido)}
@@ -168,6 +214,31 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
               dica={`O ${MARCA.nome} ajusta o que é urgente, o vocabulário e os cuidados ao seu trabalho. Um toque.`}
             >
               <EscolhaDoPerfil inicial={perfil!} compacto />
+            </Passo>
+          ) : null}
+          {!completo ? (
+            <Passo
+              n={numero("estudo")}
+              visual={<LadrilhoIcone icone={GraduationCap} tom="acento" tamanho="sm" />}
+              titulo={`O ${MARCA.nome} conhece as suas pessoas`}
+              exigido
+              feito={estudou}
+              resumo={resumoDe("estudo")}
+              aberto={aberto === "estudo"}
+              travado={!whatsapp ? "Depois do WhatsApp." : undefined}
+              dica="Escolha ao menos uma conversa: um cliente, um amigo ou alguém da família. O seu agente estuda o resto."
+            >
+              {estudo ? (
+                <EstudoDoTeo inicial={estudo} agenteLigado={agente} />
+              ) : (
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  {semAcesso
+                    ? `Assine primeiro: o ${MARCA.nome} só estuda as conversas com a assinatura ativa.`
+                    : whatsapp
+                      ? "Não consegui carregar as conversas agora. A página tenta de novo sozinha em alguns segundos."
+                      : "Conecte o WhatsApp primeiro."}
+                </p>
+              )}
             </Passo>
           ) : null}
           <Passo

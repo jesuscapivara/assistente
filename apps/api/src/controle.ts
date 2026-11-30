@@ -1,4 +1,6 @@
-import { contarPergunta, INSTRUCAO_DESVIO, mensagemDoAgente, pedidoDesviado } from "./franquia.js";
+import { raioXParaEnviar } from "./raio_x.js";
+import { promptDoEstudo } from "./estudo.js";
+import { avisoDeOitenta, conviteDoPacote, INSTRUCAO_DESVIO, linksDoAgente, mensagemDeUsoEsgotado, mensagemDoAgente, pedidoDesviado, quandoVolta, situacaoDoUso, type Limites } from "./franquia.js";
 import { limiteDeEnvioPorHora, naFilaDeEnvio } from "./teto_envio.js";
 import { adicionarInteresse, descreverInteresse, lerInteresse, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
@@ -7,29 +9,32 @@ import { gravarEstado, lerEstado, type Db } from "./db.js";
 import { estudar } from "./conhecer.js";
 import { enderecosEm, ferramentasGoogle } from "./ferramentas_google.js";
 import { ferramentasSuite, instrucoesSuite } from "./ferramentas_suite.js";
-import { ferramentasMicrosoft, instrucoesMicrosoft } from "./ferramentas_microsoft.js";
-import { agoraPorExtenso, dataCurta, linhas } from "./formato.js";
+import { criarEventoOutlook, escreveNaAgenda, eventosOutlook, ferramentasMicrosoft, instrucoesMicrosoft } from "./ferramentas_microsoft.js";
+import { agoraPorExtenso, dataCurta, linhas, relogio } from "./formato.js";
 import type { Google } from "./google.js";
 import type { Ia } from "./ia.js";
 import { escreverRascunho, previa, proporResposta } from "./rascunho.js";
 import { relatorioDeCusto } from "./consumo.js";
 import { corrigirLeitura } from "./corrigir.js";
-import { cuidarDoItem, gravarPauta, itemDaPauta, lerPauta, type DepsPauta } from "./pauta.js";
+import { cuidarDoItem, gravarPauta, instanteNoFuso, itemDaPauta, lerPauta, type DepsPauta } from "./pauta.js";
 import { atualizarCaderno, contextoDoChat, lerCaderno, limparCaderno } from "./memoria.js";
 import * as repo from "./repo.js";
 import { marcarPromoTelegramPeloNome } from "./telegram_conta.js";
 import { montarResumo } from "./resumo.js";
 import type { Evolution } from "./whatsapp/evolution.js";
 import { HORAS_VIGIA_ENVIO, vigiarConversa } from "./vigia.js";
-import { motivoDeDisparo } from "./anti_disparo.js";
+import { conferirEReservar, motivoDeDisparo } from "./anti_disparo.js";
 
 export interface DepsControle {
   /**
-   * Planos Solo e Duo do KoreOS Teo: perguntas livres por dia no WhatsApp, e o que é complexo
-   * vai para o agente da pessoa (franquia.ts). Sem isto (plano Completo, assistente pessoal),
-   * o agente leve atende tudo.
+   * KoreOS Teo: uso das perguntas livres no WhatsApp, em % do custo do dia e da semana
+   * (franquia.ts). Solo e Duo (`desviar`): o que é complexo ou passa do uso vai para o agente da
+   * pessoa por link. Completo: o Teo responde tudo, até o limite maior. Sem isto (assistente
+   * pessoal), sem limite.
    */
-  franquia?: { porDia: number } | null;
+  franquia?: { limites: Limites; desviar: boolean; pacote?: boolean } | null;
+  /** Resumo dos grupos acompanhados (grupos_resumo.ts), para o comando "grupos". */
+  resumoDosGrupos?(): Promise<string>;
   db: Db;
   ia: Ia;
   evolution: Evolution;
@@ -83,6 +88,8 @@ export type Comando =
   | { tipo: "regra"; texto: string }
   | { tipo: "esquecer"; id: number }
   | { tipo: "estudar" }
+  | { tipo: "raiox" }
+  | { tipo: "grupos" }
   | { tipo: "cobrar"; nome: string }
   | { tipo: "autonomia"; nome?: string; nivel?: number }
   | { tipo: "pausa" }
@@ -91,7 +98,7 @@ export type Comando =
   | { tipo: "errado"; id: number; texto: string }
   | { tipo: "item"; acao: "resolvi" | "adia" | "ignora" | "responde" | "cobra"; letra: string; resto: string; texto: string }
   | { tipo: "caderno"; limpar: boolean }
-  | { tipo: "ajuda" }
+  | { tipo: "ajuda"; tudo: boolean; topico?: string }
   | { tipo: "pedido"; texto: string };
 
 export function lerComando(texto: string): Comando {
@@ -101,6 +108,8 @@ export function lerComando(texto: string): Comando {
     return { tipo: "enviar", id: m[2] ? Number(m[2]) : undefined };
   if ((m = t.match(/^(descarta|descartar|cancela|veta|não manda|nao manda)(?:\s+#?(\d+))?[.!]?$/i)))
     return { tipo: "descartar", id: m[2] ? Number(m[2]) : undefined };
+  // "ajusta 12" sem o quê: sem esta linha, o "12" virava a instrução do único rascunho aberto.
+  if ((m = t.match(/^ajusta(?:r)?(?:\s+#?(\d+))?[.!:]?$/i))) return { tipo: "ajustar", id: m[1] ? Number(m[1]) : undefined, instrucao: "" };
   if ((m = t.match(/^ajusta(?:r)?(?:\s+#?(\d+))?[\s:,-]+([\s\S]+)$/i)))
     return { tipo: "ajustar", id: m[1] ? Number(m[1]) : undefined, instrucao: m[2].trim() };
   if ((m = t.match(/^(confirma|feito|ignora)\s+#?(\d+)$/i))) {
@@ -110,6 +119,8 @@ export function lerComando(texto: string): Comando {
       | "descartado";
     return { tipo: "compromisso", acao, id: Number(m[2]) };
   }
+  // Antes do "volta <nome>": "volta a responder" é religar a autonomia, não incluir "a responder".
+  if (/^(retoma|retomar|volta a responder)[.!]?$/i.test(t)) return { tipo: "retoma" };
   if ((m = t.match(/^(fora|exclui|excluir)\s+(.+)$/i)) && pareceNome(m[2])) return { tipo: "excluir", nome: m[2].trim() };
   if ((m = t.match(/^(volta|inclui|incluir)\s+(.+)$/i)) && pareceNome(m[2])) return { tipo: "incluir", nome: m[2].trim() };
   // Antes do "promo <grupo>": "promo telegram Pegue Promo" é um chat do Telegram.
@@ -130,18 +141,26 @@ export function lerComando(texto: string): Comando {
   if ((m = t.match(/^regra[\s:,-]+([\s\S]+)$/i))) return { tipo: "regra", texto: m[1].trim() };
   if ((m = t.match(/^esquece(?:\s+(?:a\s+)?(?:regra|li[çc][ãa]o))?\s+#?(\d+)$/i))) return { tipo: "esquecer", id: Number(m[1]) };
   if (/^(estuda|estudar)[.!]?$/i.test(t)) return { tipo: "estudar" };
-  if ((m = t.match(/^cobra(?:r)?\s+(.+)$/i))) return { tipo: "cobrar", nome: m[1].trim() };
+  if (/^raio[\s-]?x[.!?]?$/i.test(t)) return { tipo: "raiox" };
+  if (/^(grupos|resumo dos grupos)[.!?]?$/i.test(t)) return { tipo: "grupos" };
+  // "cobra A" é a letra da pauta (está na ajuda), não alguém chamado "A": nome de uma letra
+  // só fica para o itemDoComando, mais abaixo.
+  if ((m = t.match(/^cobra(?:r)?\s+(.+)$/i)) && !/^[a-z][.!]?$/i.test(m[1].trim())) return { tipo: "cobrar", nome: m[1].trim() };
   if (/^autonomia[.!?]?$/i.test(t)) return { tipo: "autonomia" };
   if ((m = t.match(/^autonomia\s+(.+?)\s+([0-3])$/i))) return { tipo: "autonomia", nome: m[1].trim(), nivel: Number(m[2]) };
   if (/^(pausa|pausar|para tudo)[.!]?$/i.test(t)) return { tipo: "pausa" };
-  if (/^(retoma|retomar|volta a responder)[.!]?$/i.test(t)) return { tipo: "retoma" };
   if (/^(custo|gasto|consumo)[.!?]?$/i.test(t)) return { tipo: "custo" };
   if ((m = t.match(/^errado\s+#?(\d+)[\s:,.-]*([\s\S]*)$/i))) return { tipo: "errado", id: Number(m[1]), texto: m[2].trim() };
   const item = itemDoComando(t);
   if (item) return item;
   if (/^caderno[.!?]?$/i.test(t)) return { tipo: "caderno", limpar: false };
   if (/^(esquece|limpa)\s+(o\s+)?caderno[.!]?$/i.test(t)) return { tipo: "caderno", limpar: true };
-  if (/^(ajuda|help|\?)$/i.test(t)) return { tipo: "ajuda" };
+  if (/^(ajuda|help|\?)$/i.test(t)) return { tipo: "ajuda", tudo: false };
+  if (/^(ajuda|help)\s+(tudo|completa|todos|comandos)[.!?]?$/i.test(t)) return { tipo: "ajuda", tudo: true };
+  // "ajuda ofertas": assunto conhecido, ou até duas palavras (mostra a lista). Frase maior é pedido
+  // livre ("ajuda a fazer uma proposta para a Ana").
+  if ((m = t.match(/^(?:ajuda|help)\s+(?:de\s+|sobre\s+)?(.+?)[.!?]?$/i)) && (ehTopicoDeAjuda(m[1]) || m[1].trim().split(/\s+/).length <= 2))
+    return { tipo: "ajuda", tudo: false, topico: m[1] };
   return { tipo: "pedido", texto: t };
 }
 
@@ -174,37 +193,231 @@ export function itemDoComando(t: string): Extract<Comando, { tipo: "item" }> | n
   return { tipo: "item", acao: VERBOS_ITEM[m[1].toLowerCase()], letra: letra.toUpperCase(), resto: m[3].trim(), texto: t };
 }
 
-const AJUDA = `*Comandos*
-• ok N — envia o rascunho N (sem número: só se houver um aguardando)
-• ajusta N <o quê> — refaz o rascunho
-• descarta N
-• confirma N · feito N · ignora N — compromissos
-• fora <nome> — tira a conversa ou o grupo do assistente (e apaga o que já tinha)
-• volta <nome> — põe de volta
-• acompanha <grupo> — leio o grupo sempre (obra, projeto), não só quando citam você, e descrevo as fotos · solta <grupo> desfaz
-• promo <grupo> — grupo de promoção: sai do assistente, mas as ofertas passam pelos seus interesses
-• promo telegram <grupo> / solta telegram <grupo> — o mesmo para um grupo ou canal do seu Telegram
-• interesse <palavras> até <valor> — me avisa quando sair oferta assim ("interesse monitor 27 até 900"; "-palavra" exclui)
-• interesses — a lista, os grupos vigiados e as últimas ofertas · esquece interesse N
-• resumo
-• perfil — o que eu sei de você
-• regra <texto> — uma regra sua ("regra nunca marco nada antes das 9")
-• esquece N — apaga a regra ou lição N
-• estuda — atualiza agora as fichas e o seu perfil
-• cobra <nome> — rascunho cobrando o que a pessoa ficou de mandar
-• autonomia — quem tem qual nível e a sua taxa de aprovação
-• autonomia <nome> <0-3> — 0 só quando você pede · 1 propõe resposta · 2 envia se você não vetar · 3 envia o simples direto
-• veta N — não envia o rascunho N
-• pausa · retoma — desliga e religa todo envio automático
-• *Pelas letras do resumo* (A, B, C…):
-  resolvi B — já resolvi por fora (liguei, falei pessoalmente) · adia B sábado (amanhã, 3 dias, 25/10)
-  ignora B — não precisava de resposta, e eu aprendo · responde B <o quê> · cobra B
-• errado N <o quê> — corrige o compromisso N e eu aprendo para as próximas ("errado 1 quem vai ler é ele")
-  (para o resto, diga com suas palavras: "a Thaís é notificação do KoreOS", "o João não espera resposta")
-• custo — quanto o assistente gastou com o Claude (hoje, 7 e 30 dias)
-• caderno — o que estou acompanhando entre nós · esquece caderno — zera
-• áudio também vale: fale o pedido
-Fora isso, é só pedir: "o que eu combinei com a Fernanda?", "responde o João dizendo que amanhã não dá".`;
+/**
+ * "resolvi a", "ignora e": a letra minúscula ambígua (a, e, o) só vale quando é a última
+ * palavra da frase e existe na pauta de agora (quem confere a pauta é o `tratarComando`).
+ * Com algo depois ("adia o sábado", "responde a Ana"), é palavra: vai para o agente.
+ */
+export function itemMinusculo(t: string): Extract<Comando, { tipo: "item" }> | null {
+  const m = t.trim().match(/^(resolvi|resolvido|feito|j[áa] foi|adiar?|ignorar?|responder?|cobrar?)\s+(?:item\s+)?([aeo])[.!]?$/i);
+  if (!m || !/^[aeo]$/.test(m[2])) return null;
+  return { tipo: "item", acao: VERBOS_ITEM[m[1].toLowerCase()], letra: m[2].toUpperCase(), resto: "", texto: t.trim() };
+}
+
+/**
+ * A ajuda do grupo (Lucas, 29/11/2026: "tá muito misturado e cheio de texto"). A curta traz só o
+ * dia a dia, em blocos com emoji e o comando em `código`; "ajuda tudo" traz o resto, por assunto.
+ * Os dois formatos (*negrito* e `código`) valem no WhatsApp e no Telegram.
+ */
+function ajudaCurta(soAgente: boolean): string {
+  return [
+    "🤖 *O que dá para fazer aqui*",
+    "",
+    "📋 *Seu dia*",
+    "`resumo` o que precisa de você hoje",
+    "`raio-x` quem espera, o que você prometeu",
+    "",
+    "🔤 *Pelas letras* (do resumo e do raio-x)",
+    "`responde A` · `resolvi A` · `adia A sábado`",
+    "",
+    "✉️ *Rascunhos*",
+    "`ok 12` envia · `ajusta 12 mais curto` · `descarta 12`",
+    "",
+    "📌 *Compromissos*",
+    "`feito 3` · `confirma 3` · `ignora 3`",
+    "",
+    soAgente
+      ? "💬 Pergunta livre? Eu abro o seu Claude ou ChatGPT já com ela."
+      : "💬 Ou pergunte do seu jeito: _o que combinei com a Ana?_",
+    "🎙️ Áudio também vale.",
+    "",
+    "📖 *Por assunto:* `ajuda ofertas` · `ajuda grupos` · `ajuda pessoas` · `ajuda envio` · `ajuda memória`",
+    "Tudo de uma vez: `ajuda tudo`",
+  ].join("\n");
+}
+
+/**
+ * Ajuda por assunto ("ajuda ofertas"; Lucas, 29/11/2026): o que o assunto faz, em uma linha, e os
+ * comandos com exemplo. A chave é o nome sem acento; `APELIDOS` leva as variações para ela.
+ */
+const AJUDA_TOPICOS: Record<string, { titulo: string; linhas: string[] }> = {
+  dia: {
+    titulo: "📋 *Seu dia*",
+    linhas: [
+      "Todo dia de manhã eu mando o resumo; o raio-x você pede quando quiser.",
+      "",
+      "`resumo` o que precisa de você hoje",
+      "`raio-x` quem está sem resposta, o que você prometeu e quem esfriou",
+      "`grupos` o que rolou hoje nos grupos que você acompanha",
+      "`caderno` o que estou acompanhando entre nós · `esquece caderno` zera",
+    ],
+  },
+  letras: {
+    titulo: "🔤 *Pelas letras*",
+    linhas: [
+      "O resumo, o raio-x e os avisos dão uma letra a cada pessoa ou pendência. Use a letra:",
+      "",
+      "`responde A` preparo a resposta no seu tom",
+      "`responde A diz que sábado não dá` já com o que dizer",
+      "`resolvi A` você resolveu por fora (ligou, falou pessoalmente)",
+      "`adia A sábado` volta depois (amanhã, 3 dias, 25/10)",
+      "`ignora A` não precisava, e eu aprendo",
+      "`cobra A` peço o que a pessoa ficou de mandar",
+    ],
+  },
+  rascunhos: {
+    titulo: "✉️ *Rascunhos*",
+    linhas: [
+      "Nada sai sem o seu ok. Cada rascunho tem um número:",
+      "",
+      "`ok 12` envia",
+      "`ajusta 12 mais curto e sem emoji` refaço",
+      "`descarta 12` jogo fora",
+      "`veta 12` cancela um envio automático agendado",
+    ],
+  },
+  compromissos: {
+    titulo: "📌 *Compromissos*",
+    linhas: [
+      "Eu anoto o que é combinado nas conversas, com número:",
+      "",
+      "`confirma 3` vale mesmo",
+      "`feito 3` já fez",
+      "`ignora 3` não era compromisso",
+      "`errado 3 quem vai mandar é ele` corrijo, e eu aprendo",
+    ],
+  },
+  pessoas: {
+    titulo: "🙋 *Pessoas*",
+    linhas: [
+      "`cobra Ana` rascunho pedindo o que ela ficou de mandar",
+      "`fora Ana` tiro a conversa do Teo e apago o que tinha",
+      "`volta Ana` põe de volta (a partir de agora)",
+      "",
+      "Para corrigir o que eu entendi, diga do seu jeito: _o João não espera resposta_, _a Thaís é notificação_.",
+    ],
+  },
+  grupos: {
+    titulo: "👥 *Grupos*",
+    linhas: [
+      "Nos grupos eu só leio quando citam você. Para mudar:",
+      "",
+      "`acompanha Obra do Largo` leio tudo, descrevo as fotos e resumo às 19h",
+      "`grupos` o resumo de hoje dos grupos que você acompanha",
+      "`solta Obra do Largo` volta ao normal",
+      "`promo Ofertas Tech` vira grupo de promoção (ver `ajuda ofertas`)",
+      "`fora Grupo da Família` tiro o grupo do Teo",
+    ],
+  },
+  ofertas: {
+    titulo: "🛒 *Ofertas*",
+    linhas: [
+      "Marque grupos de promoção e diga o que você quer comprar: eu aviso quando sair.",
+      "",
+      "`promo Ofertas Tech` o grupo vira de promoção (não guardo as mensagens)",
+      "`promo telegram Pechinchas` o mesmo para grupo ou canal do Telegram",
+      "`interesse monitor 27 até 900` aviso quando sair assim",
+      "`interesse tênis nike -infantil` o \"-\" tira o que não quer",
+      "`interesses` a lista, os grupos e as últimas ofertas",
+      "`esquece interesse 2` apaga",
+    ],
+  },
+  memoria: {
+    titulo: "🧠 *O que eu sei de você*",
+    linhas: [
+      "`perfil` o que eu sei do seu jeito",
+      "`regra nunca marco nada antes das 9` uma regra sua, para tudo que eu escrever",
+      "`esquece 4` apaga a regra ou lição 4",
+      "`estuda` atualiza as fichas das pessoas",
+    ],
+  },
+  envio: {
+    titulo: "🚦 *Envio automático*",
+    linhas: [
+      "Você escolhe, por pessoa, quanto eu posso enviar sozinho:",
+      "",
+      "`autonomia` quem tem qual nível",
+      "`autonomia Ana 1` 0 só quando você pede · 1 proponho · 2 envio se você não vetar · 3 envio o simples direto",
+      "`pausa` nada sai sem o seu ok · `retoma` religa",
+      "",
+      "Nunca envio em grupo, à noite, com risco ou para várias pessoas iguais.",
+    ],
+  },
+};
+
+const APELIDOS: Record<string, string> = {
+  resumo: "dia", "raio-x": "dia", raiox: "dia", caderno: "dia", dia: "dia",
+  letra: "letras", letras: "letras", pauta: "letras",
+  rascunho: "rascunhos", rascunhos: "rascunhos", mensagem: "rascunhos", mensagens: "rascunhos", enviar: "rascunhos",
+  compromisso: "compromissos", compromissos: "compromissos", promessa: "compromissos", promessas: "compromissos",
+  pessoa: "pessoas", pessoas: "pessoas", contato: "pessoas", contatos: "pessoas", cobrar: "pessoas", cobranca: "pessoas",
+  grupo: "grupos", grupos: "grupos",
+  oferta: "ofertas", ofertas: "ofertas", promo: "ofertas", promocao: "ofertas", promocoes: "ofertas", interesse: "ofertas", interesses: "ofertas", compras: "ofertas",
+  memoria: "memoria", perfil: "memoria", regra: "memoria", regras: "memoria", estudo: "memoria",
+  envio: "envio", autonomia: "envio", automatico: "envio", pausa: "envio",
+};
+
+const semAcento = (t: string) => t.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+export function ehTopicoDeAjuda(t: string): boolean {
+  const k = semAcento(t);
+  return k in APELIDOS || k in AJUDA_TOPICOS;
+}
+
+/** A ajuda de um assunto; assunto desconhecido mostra a lista. */
+export function ajudaDoTopico(topico: string): string {
+  const chave = topico.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const t = AJUDA_TOPICOS[APELIDOS[chave] ?? chave];
+  if (t) return [t.titulo, "", ...t.linhas].join("\n");
+  return [
+    `🔍 Não tenho ajuda sobre "${topico.trim()}". Os assuntos:`,
+    "",
+    "`ajuda dia` · `ajuda letras` · `ajuda rascunhos`",
+    "`ajuda compromissos` · `ajuda pessoas` · `ajuda grupos`",
+    "`ajuda ofertas` · `ajuda memória` · `ajuda envio`",
+  ].join("\n");
+}
+
+const AJUDA_TUDO = [
+  "📖 *Todos os comandos*",
+  "",
+  "📋 *Seu dia*",
+  "`resumo` · `raio-x` · `grupos` · `caderno` (o que estou acompanhando) · `esquece caderno`",
+  "",
+  "🔤 *Pelas letras*",
+  "`resolvi B` já resolveu por fora",
+  "`adia B sábado` (amanhã, 3 dias, 25/10)",
+  "`ignora B` não precisava, e eu aprendo",
+  "`responde B <o quê>` · `cobra B`",
+  "",
+  "✉️ *Rascunhos*",
+  "`ok 12` · `ajusta 12 <o quê>` · `descarta 12` · `veta 12`",
+  "",
+  "📌 *Compromissos*",
+  "`confirma 3` · `feito 3` · `ignora 3`",
+  "`errado 3 <o quê>` corrige, e eu aprendo",
+  "",
+  "🙋 *Pessoas*",
+  "`cobra Ana` pede o que ela ficou de mandar",
+  "`fora Ana` tira do Teo · `volta Ana` põe de volta",
+  "",
+  "👥 *Grupos*",
+  "`acompanha Obra` leio sempre · `solta Obra`",
+  "`promo Ofertas` só comparo ofertas · `promo telegram <grupo>`",
+  "",
+  "🛒 *Ofertas*",
+  "`interesse monitor 27 até 900` · `interesses` · `esquece interesse 2`",
+  "",
+  "🧠 *O que eu sei*",
+  "`perfil` · `regra nunca marco antes das 9` · `esquece 4` · `estuda`",
+  "",
+  "🚦 *Envio automático*",
+  "`autonomia` quem tem qual nível",
+  "`autonomia Ana 2` 0 só a pedido · 1 propõe · 2 envia se você não vetar · 3 envia o simples",
+  "`pausa` · `retoma`",
+  "",
+  "💰 `custo` quanto a IA gastou",
+].join("\n");
 
 export async function tratarComando(deps: DepsControle, texto: string): Promise<void> {
   const c = lerComando(texto);
@@ -212,20 +425,22 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
     case "enviar":
       return enviarRascunho(deps, c.id);
     case "descartar": {
-      const r = await rascunhoDoComando(deps, c.id);
+      const r = await rascunhoDoComando(deps, c.id, (id) => `descarta ${id}`);
       if (!r) return;
-      if (!(await repo.decidirRascunho(deps.db, r.id, "descartado"))) return deps.avisar(`O #${r.id} já tinha sido decidido.`);
-      return deps.avisar(`Rascunho #${r.id} descartado.`);
+      if (!(await repo.decidirRascunho(deps.db, r.id, "descartado"))) return deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
+      return deps.avisar(`🗑️ Rascunho #${r.id} descartado.`);
     }
     case "ajustar": {
-      const r = await rascunhoDoComando(deps, c.id);
+      const r = await rascunhoDoComando(deps, c.id, (id) => `ajusta ${id} <o quê>`);
       if (!r) return;
+      // "ajusta 12" sem dizer o quê: pergunta, em vez de reescrever às cegas.
+      if (!c.instrucao) return deps.avisar(`✏️ O que ajusto no #${r.id}? \`ajusta ${r.id} <o quê>\` (ex.: \`ajusta ${r.id} mais curto\`)`);
       // Sai do envio automático antes de chamar o modelo, que leva segundos: o prazo de
       // veto não pode vencer no meio e mandar o texto antigo. Conta contra a taxa de acerto.
       const ainda = await deps.db.query("UPDATE rascunhos SET ajustado = TRUE, enviar_em = NULL WHERE id = $1 AND status = 'aguardando'", [r.id]);
-      if (!ainda.rowCount) return deps.avisar(`O #${r.id} já tinha sido decidido.`);
+      if (!ainda.rowCount) return deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
       const novo = await escreverRascunho(deps, r.chat_jid, `${r.pedido}\nAjuste: ${c.instrucao}`, r.texto);
-      if (!(await repo.atualizarRascunho(deps.db, r.id, novo))) return deps.avisar(`O #${r.id} foi decidido enquanto eu ajustava.`);
+      if (!(await repo.atualizarRascunho(deps.db, r.id, novo))) return deps.avisar(`ℹ️ O #${r.id} foi decidido enquanto eu ajustava.`);
       // O pedido guarda os ajustes: o "ajusta" seguinte e as lições partem deles.
       await deps.db.query("UPDATE rascunhos SET pedido = $2 WHERE id = $1", [r.id, `${r.pedido}\nAjuste: ${c.instrucao}`]);
       const contato = await repo.lerContato(deps.db, r.chat_jid);
@@ -233,9 +448,9 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
     }
     case "compromisso": {
       const ok = await repo.mudarCompromisso(deps.db, c.id, c.acao);
-      if (!ok) return deps.avisar(`Não achei o compromisso #${c.id}.`);
+      if (!ok) return deps.avisar(`🔍 Não achei o compromisso #${c.id}.`);
       const extra = c.acao === "confirmado" ? await levarParaAgenda(deps, c.id) : "";
-      return deps.avisar(`Compromisso #${c.id}: ${c.acao}.${extra}`);
+      return deps.avisar(`✅ Compromisso #${c.id}: *${c.acao}*.${extra}`);
     }
     case "cobrar":
       return cobrar(deps, c.nome);
@@ -245,10 +460,10 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       await gravarEstado(deps.db, "autonomia:pausada", "1");
       // O que estava para sair sozinho volta a esperar ok.
       await deps.db.query("UPDATE rascunhos SET enviar_em = NULL WHERE status = 'aguardando' AND enviar_em IS NOT NULL");
-      return deps.avisar("Pausado: nada sai sem o seu ok. Rascunhos agendados voltaram a esperar. (retoma religa)");
+      return deps.avisar("⏸️ *Pausado.* Nada sai sem o seu ok; os rascunhos agendados voltaram a esperar.\nPara religar: `retoma`");
     case "retoma":
       await gravarEstado(deps.db, "autonomia:pausada", "0");
-      return deps.avisar("Retomado: a autonomia de cada contato volta a valer.");
+      return deps.avisar("▶️ *Retomado.* A autonomia de cada contato volta a valer.");
     case "excluir":
     case "incluir":
       return alternarChat(deps, c.nome, c.tipo === "excluir");
@@ -260,12 +475,12 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       return acompanharPeloNome(deps, c.nome, c.sim);
     case "interesse": {
       const id = await adicionarInteresse(deps.db, c.termos, c.preco_max);
-      return deps.avisar(`Anotado: ${descreverInteresse({ id, termos: c.termos, preco_max: c.preco_max })}. Aviso quando sair nos grupos de promoção.`);
+      return deps.avisar(`🛒 Anotado: ${descreverInteresse({ id, termos: c.termos, preco_max: c.preco_max })}.\nAviso quando sair nos grupos de promoção.`);
     }
     case "interesses":
       return deps.avisar(textoDosInteresses(await listarInteresses(deps.db), await repo.gruposDePromo(deps.db), await ultimasOfertas(deps.db)));
     case "esquecerInteresse":
-      return deps.avisar((await removerInteresse(deps.db, c.id)) ? `Interesse #${c.id} apagado.` : `Não há interesse #${c.id}.`);
+      return deps.avisar((await removerInteresse(deps.db, c.id)) ? `🗑️ Interesse #${c.id} apagado.` : `🔍 Não há interesse #${c.id}.`);
     case "resumo": {
       if (deps.enviarResumo) return deps.enviarResumo();
       const r = await montarResumo(deps);
@@ -275,36 +490,49 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
     case "item":
       return agirNoItem(deps, c);
     case "errado":
-      if (!c.texto) return deps.avisar(`Diga o que está errado: errado ${c.id} <o quê>.`);
+      if (!c.texto) return deps.avisar(`✏️ Diga o que está errado: \`errado ${c.id} <o quê>\``);
       return deps.avisar(await corrigirLeitura(deps, { compromisso: c.id }, c.texto));
     case "custo":
       return deps.avisar(await relatorioDeCusto(deps.db));
     case "caderno": {
       if (c.limpar) {
         await limparCaderno(deps.db);
-        return deps.avisar("Caderno zerado. Suas regras e o seu perfil continuam.");
+        return deps.avisar("🧹 *Caderno zerado.* Suas regras e o seu perfil continuam.");
       }
       const caderno = await lerCaderno(deps.db);
-      return deps.avisar(caderno ? `*O que estou acompanhando*\n${caderno}` : "O caderno está vazio.");
+      return deps.avisar(caderno ? `📓 *O que estou acompanhando*\n${caderno}` : "📓 O caderno está vazio.");
     }
     case "perfil":
       return deps.avisar(await mostrarPerfil(deps));
     case "regra": {
       const id = await repo.acrescentarPerfil(deps.db, "regra", c.texto);
-      return deps.avisar(id ? `Regra #${id} anotada. Vale para tudo que eu escrever.` : "Essa regra já estava anotada.");
+      return deps.avisar(id ? `✅ Regra #${id} anotada. Vale para tudo que eu escrever.` : "ℹ️ Essa regra já estava anotada.");
     }
     case "esquecer": {
       const ok = await repo.desativarPerfil(deps.db, c.id);
-      return deps.avisar(ok ? `Esqueci o #${c.id}.` : `Não achei regra ou lição #${c.id}.`);
+      return deps.avisar(ok ? `🗑️ Esqueci o #${c.id}.` : `🔍 Não achei regra ou lição #${c.id}.`);
     }
+    case "grupos":
+      return deps.avisar(deps.resumoDosGrupos ? await deps.resumoDosGrupos() : "👥 O resumo dos grupos não está ligado aqui.");
+    case "raiox":
+      return deps.avisar((await raioXParaEnviar(deps.db)).texto);
     case "estudar": {
-      await deps.avisar("Estudando as conversas, leva alguns minutos…");
-      return deps.avisar(`Pronto: ${await estudar(deps, { fichas: 40, forcarPerfil: true })}.`);
+      // Solo e Duo: quem estuda é o agente da pessoa (estudo.ts); a IA nossa não roda aqui.
+      if (deps.franquia?.desviar || deps.franquia?.pacote) {
+        const l = linksDoAgente(promptDoEstudo());
+        return deps.avisar(`🧠 Quem estuda as suas conversas é o seu agente de IA. Toque para abrir já com o pedido:\n\n• Claude: ${l.claude}\n• ChatGPT: ${l.chatgpt}`);
+      }
+      await deps.avisar("🧠 Estudando as conversas, leva alguns minutos…");
+      return deps.avisar(`✅ Pronto: ${await estudar(deps, { fichas: 40, forcarPerfil: true })}.`);
     }
     case "ajuda":
-      return deps.avisar(AJUDA);
-    case "pedido":
+      return deps.avisar(c.tudo ? AJUDA_TUDO : c.topico ? ajudaDoTopico(c.topico) : ajudaCurta(Boolean(deps.franquia?.desviar)));
+    case "pedido": {
+      // "resolvi a": a minúscula só é letra se esse item existe na pauta de agora.
+      const minusculo = itemMinusculo(c.texto);
+      if (minusculo && (await lerPauta(deps.db)).some((x) => x.letra === minusculo.letra)) return agirNoItem(deps, minusculo);
       return atenderPedido(deps, c.texto);
+    }
   }
 }
 
@@ -324,22 +552,28 @@ async function mostrarPerfil(deps: DepsControle): Promise<string> {
  * a autonomia cria rascunhos sozinha, e um "ok" pensado para a prévia que o dono leu
  * não pode mandar outro que chegou segundos antes.
  */
-async function rascunhoDoComando(deps: DepsControle, id?: number): Promise<repo.Rascunho | null> {
+async function rascunhoDoComando(
+  deps: DepsControle,
+  id?: number,
+  // O comando sugerido na lista é o mesmo que o dono deu: sugerir `ok N` a quem pediu para
+  // descartar faria a mensagem sair.
+  sugestao: (id: number) => string = (n) => `ok ${n}`,
+): Promise<repo.Rascunho | null> {
   if (id !== undefined) {
     const r = await repo.lerRascunho(deps.db, id);
     if (r?.status === "aguardando") return r;
-    await deps.avisar("Não há rascunho aguardando com esse número.");
+    await deps.avisar("🔍 Não há rascunho aguardando com esse número.");
     return null;
   }
   const abertos = await repo.rascunhosAguardando(deps.db, 6);
   if (abertos.length === 1) return abertos[0];
   await deps.avisar(
     abertos.length
-      ? `Há ${abertos.length > 5 ? "mais de 5" : abertos.length} rascunhos aguardando: diga o número (${abertos
+      ? `✉️ Há ${abertos.length > 5 ? "mais de 5" : abertos.length} rascunhos aguardando. Diga qual: (${abertos
           .slice(0, 5)
-          .map((r) => `#${r.id}`)
-          .join(", ")}).`
-      : "Não há rascunho aguardando.",
+          .map((r) => `\`${sugestao(r.id)}\``)
+          .join(" · ")})`
+      : "✉️ Não há rascunho aguardando.",
   );
   return null;
 }
@@ -348,11 +582,11 @@ async function enviarRascunho(deps: DepsControle, id?: number): Promise<void> {
   const r = await rascunhoDoComando(deps, id);
   if (!r) return;
   if (/\[preencher:/i.test(r.texto)) {
-    return deps.avisar(`O rascunho #${r.id} ainda tem [preencher: …]. Ajuste antes de enviar.`);
+    return deps.avisar(`✏️ O rascunho #${r.id} ainda tem [preencher: …]. Ajuste antes: \`ajusta ${r.id} <o quê>\``);
   }
   if (!(await executarEnvio(deps, r))) {
     const agora = await repo.lerRascunho(deps.db, r.id);
-    if (agora?.status !== "aguardando") await deps.avisar(`O #${r.id} já tinha sido decidido.`);
+    if (agora?.status !== "aguardando") await deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
   }
 }
 
@@ -387,6 +621,8 @@ async function gravarNaConversa(
     },
     anexo ? `[arquivo: ${anexo.nome}]${reservado.texto ? ` ${reservado.texto}` : ""}` : reservado.texto,
     true,
+    // O dono pode ter dado `fora` enquanto a mensagem saía: chat excluído não grava nada.
+    { seNaoExcluido: true },
   );
   await repo.donoRespondeu(deps.db, reservado.chat_jid);
 }
@@ -400,64 +636,92 @@ export async function executarEnvio(
   r: repo.Rascunho,
   sufixo = "",
   auto?: repo.EnvioAutomatico,
+  /** Preenchido quando não deu para saber se saiu (timeout): quem chamou não oferece `ok N`. */
+  estado?: { talvezSaiu?: boolean },
 ): Promise<boolean> {
   // Disparo em massa não sai, nem com o ok do dono (anti_disparo.ts). O rascunho é
-  // descartado para não ficar voltando na lista.
-  const disparo = await motivoDeDisparo(deps.db, r.chat_jid, r.texto, r.id);
-  if (disparo) {
-    await deps.db.query("UPDATE rascunhos SET status = 'descartado', decidido_em = now() WHERE id = $1 AND status = 'aguardando'", [r.id]);
-    await deps.avisar(`Não enviei o #${r.id}. ${disparo}`);
-    return false;
-  }
+  // descartado para não ficar voltando na lista. A conferência e a reserva vão juntas, numa
+  // transação com trava: dois envios em paralelo não leem a mesma contagem.
   // Reserva antes de enviar, e envia o texto que a reserva devolveu (o atual, não o
   // lido antes): um segundo "ok", um veto ou um ajuste no meio não escapam.
-  const reservado = await repo.reservarEnvio(deps.db, r.id, auto);
+  const passo = await conferirEReservar(
+    deps.db,
+    async (q) => {
+      const motivo = await motivoDeDisparo(q, r.chat_jid, r.texto, r.id);
+      if (motivo) await q.query("UPDATE rascunhos SET status = 'descartado', decidido_em = now() WHERE id = $1 AND status = 'aguardando'", [r.id]);
+      return motivo;
+    },
+    (q) => repo.reservarEnvio(q, r.id, auto),
+  );
+  if ("disparo" in passo) {
+    await deps.avisar(`🛑 Não enviei o #${r.id}. ${passo.disparo}`);
+    return false;
+  }
+  const reservado = passo.reservado;
   if (!reservado) {
     // Barrado pelo teto por hora: o dono fica sabendo (pela autonomia, só registra).
     const limite = limiteDeEnvioPorHora();
     if (!auto && (await repo.enviosNaUltimaHora(deps.db)) >= limite) {
-      await deps.avisar(`Limite de ${limite} envios por hora para proteger o seu número. O #${r.id} continua aguardando; mande ok ${r.id} daqui a pouco.`);
+      await deps.avisar(`⏳ Limite de ${limite} envios por hora, para proteger o seu número. O #${r.id} continua aguardando: mande \`ok ${r.id}\` daqui a pouco.`);
     }
     return false;
   }
+  let anexo: repo.Anexo | null = null;
+  let mensagemId: string | null;
+  // O try cobre só o envio: só ele, se falhar, pode devolver o rascunho a "aguardando".
   try {
-    const anexo = reservado.anexo_id ? await repo.lerAnexo(deps.db, reservado.anexo_id) : null;
+    anexo = reservado.anexo_id ? await repo.lerAnexo(deps.db, reservado.anexo_id) : null;
     // Anexo apagado (passou dos 30 dias) não vira só texto sem o dono saber.
     if (reservado.anexo_id && !anexo) throw new Error("o anexo não existe mais; prepare de novo");
+    const a = anexo;
     // Um envio por vez, com intervalo variável (teto_envio.ts): nada de rajada.
-    const mensagemId = await naFilaDeEnvio(() =>
-      anexo ? deps.evolution.enviarArquivo(reservado.chat_jid, anexo, reservado.texto) : deps.evolution.enviarTexto(reservado.chat_jid, reservado.texto),
+    mensagemId = await naFilaDeEnvio(() =>
+      a ? deps.evolution.enviarArquivo(reservado.chat_jid, a, reservado.texto) : deps.evolution.enviarTexto(reservado.chat_jid, reservado.texto),
     );
-    // O id separa esta mensagem das que ele escreveu à mão: só as dele ensinam estilo.
-    if (mensagemId) await deps.db.query("UPDATE rascunhos SET mensagem_id = $2 WHERE id = $1", [r.id, mensagemId]);
-    // Canal não vira conversa: o que se publica nele fica só no rascunho enviado.
-    if (!reservado.canal) await gravarNaConversa(deps, r.id, reservado, mensagemId, anexo);
-    // O arquivo já está no WhatsApp: no Teo ele só existia para sair (a VM tem pouco disco).
-    if (reservado.anexo_id) await deps.db.query("DELETE FROM anexos WHERE id = $1", [reservado.anexo_id]).catch(() => undefined);
   } catch (err) {
     await deps.db.query("UPDATE rascunhos SET status = 'aguardando', decidido_em = NULL, enviar_em = NULL WHERE id = $1", [r.id]);
     // Sem resposta a tempo, a mensagem pode ter saído: o dono confere antes de repetir.
     const talvez = err instanceof Error && err.name === "TimeoutError";
+    if (estado) estado.talvezSaiu = talvez;
     await deps.avisar(
       talvez
-        ? `O WhatsApp não respondeu a tempo no #${r.id}: a mensagem pode ter saído. Confira a conversa antes de mandar ok ${r.id} de novo.`
-        : `Não consegui enviar o #${r.id}: ${String(err).slice(0, 200)}`,
+        ? `⚠️ O WhatsApp não respondeu a tempo no #${r.id}: a mensagem pode ter saído. Confira a conversa antes de mandar \`ok ${r.id}\` de novo.`
+        : `⚠️ Não consegui enviar o #${r.id}: ${String(err).slice(0, 200)}`,
     );
     return false;
   }
-  const contato = await repo.lerContato(deps.db, reservado.chat_jid);
+  // A mensagem já saiu: daqui em diante é contabilidade. Uma falha aqui só é registrada; voltar
+  // o rascunho a "aguardando" deixaria um segundo `ok` mandar a mesma mensagem de novo.
+  try {
+    // O id separa esta mensagem das que ele escreveu à mão: só as dele ensinam estilo.
+    if (mensagemId) await deps.db.query("UPDATE rascunhos SET mensagem_id = $2 WHERE id = $1", [r.id, mensagemId]);
+    // Canal não vira conversa: o que se publica nele fica só no rascunho enviado.
+    if (!reservado.canal) await gravarNaConversa(deps, r.id, reservado, mensagemId, anexo);
+  } catch (err) {
+    console.warn(`envio #${r.id}: saiu, mas não consegui registrar na conversa: ${String(err).slice(0, 200)}`);
+  }
+  // O arquivo já está no WhatsApp: no Teo ele só existia para sair (a VM tem pouco disco).
+  if (reservado.anexo_id) await deps.db.query("DELETE FROM anexos WHERE id = $1", [reservado.anexo_id]).catch(() => undefined);
+  const contato = await repo.lerContato(deps.db, reservado.chat_jid).catch(() => null);
   const destino = contato ? repo.nomeDe(contato) : reservado.chat_jid;
   // Saiu mensagem: a conversa fica vigiada e a resposta vira aviso na hora (`vigia.ts`).
   if (contato && !contato.grupo && !reservado.canal) {
     await vigiarConversa(deps.db, contato.jid, { origem: "envio", horas: HORAS_VIGIA_ENVIO }).catch(() => undefined);
   }
-  await deps.avisar(`${reservado.canal ? `Publicado no canal ${destino}` : `Enviado para ${destino}`} ✅${sufixo}`);
+  await deps.avisar(`✅ ${reservado.canal ? `Publicado no canal *${destino}*` : `Enviado para *${destino}*`}${sufixo}`);
   return true;
 }
 
-/** Compromisso confirmado, com data e do dono, vira evento na agenda (1 hora). */
+/**
+ * Compromisso confirmado, com data e do dono, vira evento na agenda do Google. Com hora marcada,
+ * 1 hora no horário. Prazo sem hora (meia-noite) vira "📌 Prazo" das 8h às 8h30 do dia, para
+ * conferir (como a rotina do Douglas). Antes de criar, confere se o evento já está lá. A véspera
+ * avisa no grupo (`vespera` em proativo.ts).
+ */
 async function levarParaAgenda(deps: DepsControle, id: number): Promise<string> {
-  if (!deps.google || !deps.sincronizarAgenda) return "";
+  // A agenda do Google, ou a do Outlook quando é ela que está ligada (com permissão de escrita).
+  const outlook = !deps.google && deps.microsoft && escreveNaAgenda(deps.microsoftEscopos) ? deps.microsoft : null;
+  if ((!deps.google && !outlook) || !deps.sincronizarAgenda) return "";
   const r = await deps.db.query<{ descricao: string; quando: Date | null; responsavel: string; evento_id: string | null; contato: string }>(
     `SELECT k.descricao, k.quando, k.responsavel, k.evento_id, ${repo.NOME_SQL} AS contato
      FROM compromissos k JOIN contatos c ON c.jid = k.chat_jid WHERE k.id = $1`,
@@ -466,15 +730,28 @@ async function levarParaAgenda(deps: DepsControle, id: number): Promise<string> 
   const k = r.rows[0];
   if (!k?.quando || k.evento_id || k.responsavel === "contato") return "";
   try {
-    const inicio = new Date(k.quando);
-    const eventoId = await deps.google.criarEvento({
-      titulo: `${k.descricao} (${k.contato})`,
+    const quando = new Date(k.quando);
+    const prazo = relogio(quando, deps.fuso).hora === "00:00";
+    const inicio = prazo ? new Date(quando.getTime() + 8 * 3600_000) : quando;
+    const titulo = prazo ? `📌 Prazo: ${k.descricao} (${k.contato})` : `${k.descricao} (${k.contato})`;
+    // Já está na agenda (lançado à mão, ou por uma confirmação anterior): não cria outro.
+    const de = new Date(inicio.getTime() - 12 * 3600_000);
+    const ate = new Date(inicio.getTime() + 12 * 3600_000);
+    const doDia = outlook ? await eventosOutlook(outlook, de, ate).catch(() => []) : await deps.google!.eventos(de, ate).catch(() => []);
+    const igual = doDia.find((e) => e.titulo?.trim().toLowerCase() === titulo.toLowerCase());
+    if (igual) {
+      await deps.db.query("UPDATE compromissos SET evento_id = $2 WHERE id = $1", [id, igual.id]);
+      return " Já estava na agenda.";
+    }
+    const evento = {
+      titulo,
       inicio,
-      fim: new Date(inicio.getTime() + 3600_000),
-      descricao: `Anotado pelo assistente a partir da conversa com ${k.contato}.`,
-    });
+      fim: new Date(inicio.getTime() + (prazo ? 30 : 60) * 60_000),
+      descricao: `Anotado pelo Teo a partir da conversa com ${k.contato}.${prazo ? " Confira o prazo na origem." : ""}`,
+    };
+    const eventoId = outlook ? await criarEventoOutlook(outlook, evento) : await deps.google!.criarEvento(evento);
     await deps.db.query("UPDATE compromissos SET evento_id = $2 WHERE id = $1", [id, eventoId]);
-    return " Coloquei na agenda.";
+    return prazo ? " 📅 Coloquei na agenda (8h do dia, para conferir) e aviso na véspera." : " 📅 Coloquei na agenda.";
   } catch {
     return " (Não consegui pôr na agenda.)";
   }
@@ -483,13 +760,13 @@ async function levarParaAgenda(deps: DepsControle, id: number): Promise<string> 
 async function acharUm(deps: DepsControle, nome: string): Promise<repo.Contato | null> {
   const achados = (await repo.buscarContatos(deps.db, nome, 5)).filter((c) => !c.excluido);
   if (!achados.length) {
-    await deps.avisar(`Não achei "${nome}".`);
+    await deps.avisar(`🔍 Não achei "${nome}".`);
     return null;
   }
   const exato = achados.filter((c) => repo.nomeDe(c).toLowerCase() === nome.toLowerCase());
   const alvo = exato.length === 1 ? exato[0] : achados.length === 1 ? achados[0] : null;
   if (!alvo) {
-    await deps.avisar(`Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}${c.grupo ? " (grupo)" : ""}`).join("\n")}`);
+    await deps.avisar(`🔍 Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}${c.grupo ? " (grupo)" : ""}`).join("\n")}`);
   }
   return alvo;
 }
@@ -500,19 +777,26 @@ async function agirNoItem(deps: DepsControle, c: Extract<Comando, { tipo: "item"
   // Sem resumo recente, a letra não aponta para nada: o agente lê a frase inteira.
   if (!pauta.length) return atenderPedido(deps, c.texto);
   const item = pauta.find((x) => x.letra === c.letra);
-  if (!item) return deps.avisar(`Não há item ${c.letra} no último resumo (${pauta.map((x) => x.letra).join(", ")}).`);
+  if (!item) return deps.avisar(`🔤 Não tem item ${c.letra} agora. Letras de agora: ${pauta.map((x) => x.letra).join(", ") || "nenhuma"}.`);
 
   if (c.acao === "resolvi" || c.acao === "adia" || c.acao === "ignora") {
-    return deps.avisar(await cuidarDoItem(depsDaPauta(deps), item, c.acao, c.resto));
+    const feito = await cuidarDoItem(depsDaPauta(deps), item, c.acao, c.resto);
+    // O raio-x, os avisos e o relatório reescrevem a pauta e a letra muda de dono: a
+    // confirmação diz de quem era, para o dono perceber se a letra já não era a que ele leu.
+    return deps.avisar(feito.includes(item.titulo) ? feito : `${feito}\n_(${item.letra} = ${item.titulo})_`);
   }
   if (item.tipo === "email") {
     return atenderPedido(deps, `Deixe no Gmail um rascunho de resposta ao e-mail "${item.titulo}" (id ${item.emailId}). ${c.resto}`);
   }
-  if (!item.jid) return deps.avisar(`O ${item.letra} não é uma conversa para ${c.acao === "cobra" ? "cobrar" : "responder"}.`);
+  if (!item.jid) return deps.avisar(`🔤 O ${item.letra} não é uma conversa para ${c.acao === "cobra" ? "cobrar" : "responder"}.`);
   const contato = await repo.lerContato(deps.db, item.jid);
-  if (!contato || contato.excluido) return deps.avisar("Essa conversa não está mais no assistente.");
+  if (!contato || contato.excluido) return deps.avisar("🔍 Essa conversa não está mais no Teo.");
   if (c.acao === "cobra") return cobrarContato(deps, contato);
-  await proporResposta(deps, contato.jid, c.resto || `Responder ao que está pendente: ${contato.situacao || "a última mensagem"}.`);
+  // Orçamento sem resposta (orcamentos.ts): o pedido é um lembrete gentil, não uma resposta.
+  const pedido = item.tipo === "orcamento" || item.titulo.endsWith("(orçamento)")
+    ? "Lembrar com gentileza do orçamento ou proposta que o dono mandou e ficou sem resposta: perguntar se ficou alguma dúvida ou se pode ajudar a decidir, sem soar insistente e sem mudar valor nem prazo."
+    : `Responder ao que está pendente: ${contato.situacao || "a última mensagem"}.`;
+  await proporResposta(deps, contato.jid, c.resto || pedido);
 }
 
 export function depsDaPauta(deps: DepsControle): DepsPauta {
@@ -538,10 +822,10 @@ async function cobrarContato(deps: DepsControle, c: repo.Contato): Promise<void>
 async function mudarAutonomia(deps: DepsControle, nome: string, nivel: number): Promise<void> {
   const c = await acharUm(deps, nome);
   if (!c) return;
-  if (c.grupo && nivel > 0) return deps.avisar("Em grupo eu não respondo sozinho: quem responde em grupo é você.");
+  if (c.grupo && nivel > 0) return deps.avisar("👥 Em grupo eu não respondo sozinho: quem responde em grupo é você.");
   await repo.definirAutonomia(deps.db, c.jid, nivel);
   const aviso = nivel >= 1 ? " Dinheiro, preço, contrato, prazo e assunto delicado sempre esperam o seu ok." : "";
-  return deps.avisar(`${repo.nomeDe(c)}: nível ${nivel} (${NIVEIS[nivel]}).${aviso}`);
+  return deps.avisar(`🚦 *${repo.nomeDe(c)}*: nível ${nivel} (${NIVEIS[nivel]}).${aviso}`);
 }
 
 async function relatorioAutonomia(deps: DepsControle): Promise<string> {
@@ -574,50 +858,52 @@ export function sugerirSubir(x: { decididos: number; sem_ajuste: number; autonom
 /** "acompanha <grupo>" e "solta <grupo>": só grupo, e só um. */
 async function acompanharPeloNome(deps: DepsControle, nome: string, sim: boolean): Promise<void> {
   const achados = (await repo.buscarContatos(deps.db, nome, 5)).filter((c) => c.grupo && !c.excluido);
-  if (!achados.length) return deps.avisar(`Não achei grupo "${nome}".`);
+  if (!achados.length) return deps.avisar(`🔍 Não achei grupo "${nome}".`);
   const exato = achados.filter((c) => repo.nomeDe(c).toLowerCase() === nome.toLowerCase());
   const alvo = exato.length === 1 ? exato[0] : achados.length === 1 ? achados[0] : null;
-  if (!alvo) return deps.avisar(`Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}`).join("\n")}`);
+  if (!alvo) return deps.avisar(`🔍 Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}`).join("\n")}`);
   await repo.acompanharGrupo(deps.db, alvo.jid, sim);
   return deps.avisar(
     sim
-      ? `Acompanhando ${repo.nomeDe(alvo)}: leio tudo o que chegar (não só quando citam você) e descrevo as fotos.`
-      : `${repo.nomeDe(alvo)} volta ao normal: só leio quando citam você.`,
+      ? `👀 *Acompanhando ${repo.nomeDe(alvo)}*: leio tudo o que chegar, não só quando citam você, e descrevo as fotos.`
+      : `↩️ *${repo.nomeDe(alvo)}* volta ao normal: só leio quando citam você.`,
   );
 }
 
 /** "promo <grupo>": só grupo, e só um. Apaga o que havia, como o `fora`. */
 async function marcarGrupoDePromo(deps: DepsControle, nome: string): Promise<void> {
   const achados = (await repo.buscarContatos(deps.db, nome, 5)).filter((c) => c.grupo);
-  if (!achados.length) return deps.avisar(`Não achei grupo "${nome}".`);
+  if (!achados.length) return deps.avisar(`🔍 Não achei grupo "${nome}".`);
   const exato = achados.filter((c) => repo.nomeDe(c).toLowerCase() === nome.toLowerCase());
   const alvo = exato.length === 1 ? exato[0] : achados.length === 1 ? achados[0] : null;
-  if (!alvo) return deps.avisar(`Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}`).join("\n")}`);
+  if (!alvo) return deps.avisar(`🔍 Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}`).join("\n")}`);
   await repo.marcarPromo(deps.db, alvo.jid);
-  return deps.avisar(`${repo.nomeDe(alvo)} virou grupo de promoção: não guardo mais as mensagens, só comparo as ofertas com os seus interesses.`);
+  return deps.avisar(`🛒 *${repo.nomeDe(alvo)}* virou grupo de promoção: não guardo mais as mensagens, só comparo as ofertas com os seus interesses.`);
 }
 
 async function alternarChat(deps: DepsControle, nome: string, excluir: boolean): Promise<void> {
   const achados = await repo.buscarContatos(deps.db, nome, 5);
-  if (!achados.length) return deps.avisar(`Não achei "${nome}".`);
+  if (!achados.length) return deps.avisar(`🔍 Não achei "${nome}".`);
   const exato = achados.filter((c) => repo.nomeDe(c).toLowerCase() === nome.toLowerCase());
   const alvo = exato.length === 1 ? exato[0] : achados.length === 1 ? achados[0] : null;
   if (!alvo) {
     const lista = achados.map((c) => `• ${repo.nomeDe(c)}${c.grupo ? " (grupo)" : ""}`).join("\n");
-    return deps.avisar(`Achei mais de um. Mande o nome exato:\n${lista}`);
+    return deps.avisar(`🔍 Achei mais de um. Mande o nome exato:\n${lista}`);
   }
   await repo.excluirChat(deps.db, alvo.jid, excluir);
   return deps.avisar(
     excluir
-      ? `${repo.nomeDe(alvo)} saiu do assistente, e o que eu tinha guardado foi apagado.`
-      : `${repo.nomeDe(alvo)} voltou para o assistente (a partir de agora).`,
+      ? `🚫 *${repo.nomeDe(alvo)}* saiu do Teo, e o que eu tinha guardado foi apagado.\nPara voltar: \`volta ${repo.nomeDe(alvo)}\``
+      : `↩️ *${repo.nomeDe(alvo)}* voltou para o Teo (a partir de agora).`,
   );
 }
 
-function sistemaAgente(dono: string, perfil: string, extras: string[]): string {
+export function sistemaAgente(dono: string, perfil: string, extras: string[]): string {
   return `Você é o assistente pessoal de ${dono}. Você conversa com ele no chat dele consigo mesmo no WhatsApp e tem acesso às conversas dele pelas ferramentas.
 - Responda curto, em português, no estilo de WhatsApp (*negrito* para destacar). Sem preâmbulo.
-- Para falar de alguém, ache o contato com buscar_contato e leia a conversa antes de responder. Diga de onde tirou a informação (data da mensagem).
+- Pesquise antes de responder; nunca responda só pelo que lembra. Para "quem espera", "o que está pendente" ou um resumo, comece por pendencias. Para falar de alguém, ache o contato com buscar_contato e leia a conversa com ler_conversa: o suficiente para ter o assunto inteiro, não só a última mensagem. Em perguntas sobre várias pessoas, leia a conversa de cada uma que importa (até 6).
+- Responda com o que leu: o que foi dito, por quem e quando (data da mensagem). Com mais de uma pessoa, um tópico por pessoa.
+- Para escrever uma mensagem a alguém, leia antes as últimas mensagens com essa pessoa e escreva no tom em que ${dono} costuma falar com ela.
 - Você nunca envia mensagem de WhatsApp a ninguém. Para responder um contato, use propor_resposta: ele recebe o rascunho e decide.
 - Se ele disser como prefere as coisas ("nunca marco antes das 9", "com cliente sempre formal"), guarde com registrar_regra.
 - Mensagem curta ("sim", "pode", "esse", "o segundo", "faz isso") responde ao que está na CONVERSA RECENTE e no CADERNO: resolva por eles e aja. Só pergunte se de fato houver duas leituras.
@@ -628,12 +914,25 @@ function sistemaAgente(dono: string, perfil: string, extras: string[]): string {
 
 /** Pedido em linguagem livre: vai para o Claude com as ferramentas de consulta. */
 async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
-  // Solo e Duo: passou da franquia do dia, nem chama o modelo; vai para o agente da pessoa.
+  // Solo e Duo: o cérebro é o agente da pessoa (Lucas, 29/11/2026: "99% pelo MCP, a gente não
+  // pode ter gasto com isso"). Pergunta livre vira o link que abre o agente já com ela; nenhum
+  // modelo nosso é chamado, nem o caderno.
+  if (deps.franquia?.desviar) return deps.avisar(mensagemDoAgente(texto, "plano") + (await conviteDoPacote(deps.db, deps.fuso).catch(() => "")));
+  // Completo: acabou o uso (do dia ou da semana), nem chama o modelo.
   if (deps.franquia) {
-    const { cabe } = await contarPergunta(deps.db, deps.fuso, deps.franquia.porDia);
-    if (!cabe) return deps.avisar(mensagemDoAgente(texto, "franquia", deps.franquia.porDia));
+    const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites);
+    if (s.esgotado)
+      // Com o pacote (Solo e Duo), passou do uso, volta ao agente da pessoa; no Completo, espera.
+      return deps.avisar(
+        deps.franquia.desviar || deps.franquia.pacote ? mensagemDoAgente(texto, "franquia", quandoVolta(s, deps.fuso)) : mensagemDeUsoEsgotado(s, deps.fuso),
+      );
   }
-  await deps.avisar(await responderPedido(deps, texto));
+  const resposta = await responderPedido(deps, texto);
+  // A resposta que cruzou os 80% ganha o aviso no fim, uma vez por janela.
+  const aviso = deps.franquia
+    ? await avisoDeOitenta(deps.db, await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites), deps.fuso).catch(() => "")
+    : "";
+  await deps.avisar(resposta + aviso);
   // Depois de responder: o dono não espera por isto.
   void atualizarCaderno(deps).catch(() => undefined);
 }
@@ -643,6 +942,13 @@ async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
  * WhatsApp: o chat usa via `atenderPedido`, e o painel mostra a resposta na tela.
  */
 export async function responderPedido(deps: DepsControle, texto: string): Promise<string> {
+  // Solo e Duo: também pelo painel, a pergunta vai ao agente da pessoa, sem modelo nosso.
+  if (deps.franquia?.desviar) return mensagemDoAgente(texto, "plano");
+  // O limite de uso vale também pela tela (que chama esta função direto, sem `atenderPedido`).
+  if (deps.franquia) {
+    const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites);
+    if (s.esgotado) return deps.franquia.pacote ? mensagemDoAgente(texto, "franquia", quandoVolta(s, deps.fuso)) : mensagemDeUsoEsgotado(s, deps.fuso);
+  }
   const perfil = repo.perfilEmTexto(await repo.lerPerfil(deps.db));
   const extras: string[] = [];
   const ferramentas: any[] = criarFerramentas(deps);
@@ -678,21 +984,37 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
       "Você tem o KoreOS dele (gestão do escritório: projetos, tarefas, clientes, financeiro, pranchas). Consulte à vontade; antes de criar, alterar ou excluir algo lá, confirme com ele.",
     );
   }
-  if (deps.franquia) extras.push(INSTRUCAO_DESVIO);
-  const resposta = await deps.ia.agente({
-    funcao: koreos ? "agente+koreos" : "agente",
-    // Pergunta livre pelo WhatsApp: modelo leve (decisão de 28/11/2026). O raciocínio pesado é
-    // do agente de IA que a pessoa liga pelo MCP, no plano dela.
-    peso: "leve",
-    sistema: sistemaAgente(deps.dono, perfil, extras),
-    conteudo: [`Agora: ${agoraPorExtenso(new Date(), deps.fuso)}`, contexto, `PEDIDO AGORA:\n${texto}`].filter(Boolean).join("\n\n"),
-    ferramentas,
-    mcp: koreos ? { nome: "koreos", ...koreos } : undefined,
-  });
-  // O agente leve viu que o pedido é do agente da pessoa: vira o link que abre já com a pergunta.
+  const conteudo = [`Agora: ${agoraPorExtenso(new Date(), deps.fuso)}`, contexto, `PEDIDO AGORA:\n${texto}`].filter(Boolean).join("\n\n");
+  const perguntar = (peso: "leve" | "normal", comDesvio: boolean) =>
+    deps.ia.agente({
+      funcao: koreos ? "agente+koreos" : "agente",
+      // Pergunta livre pelo WhatsApp: modelo leve (decisão de 28/11/2026). O raciocínio pesado é
+      // do agente de IA que a pessoa liga pelo MCP (Solo e Duo) ou do modelo forte (Completo).
+      peso,
+      sistema: sistemaAgente(deps.dono, perfil, comDesvio ? [...extras, INSTRUCAO_DESVIO] : extras),
+      conteudo,
+      ferramentas,
+      mcp: koreos ? { nome: "koreos", ...koreos } : undefined,
+    });
+  // Completo: tudo no leve. No benchmark cego de 29/11/2026 (Lucas, 10 perguntas reais), o Haiku
+  // com este prompt teve 4,2 nas difíceis contra 4,0 do Sonnet, a 1/22 do custo. O forte só
+  // entra quando a pessoa pede que pense com calma.
+  if (deps.franquia && !deps.franquia.desviar) {
+    // O pacote do Solo e do Duo fica no leve: o "pensa com calma" é do Completo.
+    return (await perguntar(pedeCapricho(texto) && !deps.franquia.pacote ? "normal" : "leve", false)) || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
+  }
+  const resposta = await perguntar("leve", Boolean(deps.franquia));
+  // Solo e Duo: o leve viu que o pedido é pesado e devolve o link que abre o agente da pessoa
+  // já com a pergunta.
   const desviado = deps.franquia && resposta ? pedidoDesviado(resposta) : null;
-  if (desviado) return mensagemDoAgente(desviado, "complexo", deps.franquia!.porDia);
+  if (desviado) return mensagemDoAgente(desviado, "complexo");
   return resposta || "Não consegui concluir isso. Tente pedir de outro jeito ou em partes.";
+}
+
+/** "Pensa com calma", "capricha", "analisa a fundo": a pessoa pede o modelo forte. */
+export function pedeCapricho(texto: string): boolean {
+  const t = texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return /\b(pensa com calma|pense com calma|capricha|caprichado|analisa a fundo|analise a fundo|detalhadamente|pensa bem nisso|pense bem nisso)\b/.test(t);
 }
 
 /**
@@ -787,6 +1109,33 @@ export function criarFerramentas(deps: DepsControle) {
           .join("\n");
       },
     }),
+    // A mesma visão da ferramenta `pendencias` do MCP: sem ela, "quem espera resposta" obrigava o
+    // modelo a ler conversa por conversa (benchmark de 29/11/2026: todos os modelos erravam).
+    betaZodTool({
+      name: "pendencias",
+      description: "O que está em aberto no WhatsApp: quem espera resposta do dono (com a situação de cada conversa), o que o dono espera dos outros e os compromissos anotados.",
+      inputSchema: z.object({}),
+      run: async () => {
+        const [esperam, compromissos, aguardo] = await Promise.all([
+          repo.esperandoResposta(db, 0, 30),
+          repo.compromissosAbertos(db),
+          repo.aguardandoDeles(db),
+        ]);
+        const quando = (d: Date | null) => (d ? dataCurta(new Date(d), fuso) : "sem data");
+        return [
+          "Esperam resposta do dono:",
+          ...(esperam.length ? esperam.map((e) => `- ${e.nome} (desde ${quando(e.quando)}): ${e.situacao || e.ultima}`) : ["- ninguém"]),
+          "",
+          "O dono espera deles:",
+          ...(aguardo.length ? aguardo.map((c) => `- ${repo.nomeDe(c)} (desde ${quando(c.aguardando_desde)}): ${c.aguardando}`) : ["- nada"]),
+          "",
+          "Compromissos em aberto:",
+          ...(compromissos.length
+            ? compromissos.map((k) => `- #${k.id} [${k.status}] ${quando(k.quando)} — ${k.descricao} (${k.contato_nome ?? "?"}, responsável: ${k.responsavel})`)
+            : ["- nenhum"]),
+        ].join("\n");
+      },
+    }),
     betaZodTool({
       name: "registrar_compromisso",
       description: "Anota um compromisso que o dono pediu para lembrar.",
@@ -799,11 +1148,12 @@ export function criarFerramentas(deps: DepsControle) {
       run: async ({ jid, descricao, quando, responsavel }) => {
         const contato = await conversaDoAgente(db, jid);
         if (!contato) return "Conversa não encontrada: ache o jid com buscar_contato.";
-        const d = quando ? new Date(quando) : null;
+        // Sem offset no texto, a hora é do relógio do dono, não do container (UTC).
+        const d = quando ? instanteNoFuso(quando, fuso) : null;
         const id = await repo.criarCompromisso(db, {
           chatJid: contato.jid,
           descricao,
-          quando: d && !Number.isNaN(d.getTime()) ? d : null,
+          quando: d,
           responsavel,
         });
         if (!id) return "Esse compromisso já estava anotado.";

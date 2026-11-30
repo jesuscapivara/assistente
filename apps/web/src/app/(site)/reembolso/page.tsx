@@ -18,7 +18,7 @@ export const metadata: Metadata = {
  * dos Termos (componentes/site/termos.ts) no mesmo pacote.
  */
 
-const ATUALIZADO = "28 de novembro de 2026";
+const ATUALIZADO = "29 de novembro de 2026";
 
 function Email() {
   return <a href={`mailto:${EMAIL_CONTATO}`}>{EMAIL_CONTATO}</a>;
@@ -39,8 +39,9 @@ const SECOES: SecaoLegal[] = [
         </p>
         <h3>Como cancelar</h3>
         <p>
-          Em <strong>Ajustes → Assinatura → Cancelar assinatura</strong>, e confirme. Dentro da garantia, a assinatura é encerrada na
-          hora, junto com o acesso. Cancelar não apaga os seus dados: para apagar, exclua a conta em Ajustes.
+          Em <strong>Ajustes → Assinatura → Cancelar assinatura</strong>, e confirme. Dentro da garantia, você escolhe: só cancelar e
+          seguir usando até o fim do período já pago, ou pedir o reembolso, e aí o Teo para na hora. Cancelar não apaga os seus dados:
+          para apagar, exclua a conta em Ajustes.
         </p>
       </>
     ),
@@ -48,10 +49,18 @@ const SECOES: SecaoLegal[] = [
   {
     titulo: "2. Depois dos 7 dias",
     conteudo: (
-      <p>
-        O Teo não tem fidelidade. Depois da garantia, você cancela quando quiser, pelo mesmo caminho: a renovação é encerrada, nada mais
-        é cobrado e o Teo segue funcionando até o fim do mês já pago, sem devolução proporcional.
-      </p>
+      <>
+        <p>
+          O Teo não tem fidelidade. Depois da garantia, você cancela quando quiser, pelo mesmo caminho: a renovação é encerrada, nada mais
+          é cobrado e o Teo segue funcionando até o fim do período já pago (o mês, no plano mensal, ou o ano, no anual), sem devolução
+          proporcional.
+        </p>
+        <p>
+          Período grátis do programa de indicação: quem entra pelo link de alguém ganha 30 dias grátis e só paga ao fim deles; a garantia de{" "}
+          {DIAS_GARANTIA} dias conta a partir desse primeiro pagamento. O mês grátis de quem indicou só é dado depois que a pessoa indicada paga
+          pela primeira vez e passa a garantia.
+        </p>
+      </>
     ),
   },
   {
@@ -187,7 +196,7 @@ export default function Reembolso() {
             <strong>Última atualização:</strong> {ATUALIZADO}
           </p>
           <p>
-            <strong>Aplicável a:</strong> a assinatura do KoreOS Teo (R$ {PRECO_MENSAL},00 por mês), contratada em teo.koreos.pro
+            <strong>Aplicável a:</strong> a assinatura do KoreOS Teo (planos Solo, a partir de R$ {PRECO_MENSAL},00 por mês, e Completo; mensal ou anual), contratada em teo.koreos.pro
           </p>
           <p>
             O faturamento e os reembolsos são feitos por <strong>{EMPRESA.razao}</strong> (CNPJ {EMPRESA.cnpj}), {EMPRESA.endereco}. Os

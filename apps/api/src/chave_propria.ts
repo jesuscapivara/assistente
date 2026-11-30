@@ -7,11 +7,12 @@
  *   para o agente dele: com a própria chave, o Teo responde tudo ali mesmo, como no Completo;
  * - o teto diário de gasto com IA (teto_ia.ts).
  *
- * A chave fica cifrada no cofre (cofre.ts) na tabela `chaves_ia` (migrations-produto/030) e só sai
+ * A chave fica cifrada no cofre (cofre.ts) na tabela `chaves_ia` (migrations-produto/040) e só sai
  * decifrada para o ambiente do processo da pessoa. Nunca vai para log nem para a tela: a tela
  * mostra os 4 últimos caracteres.
  */
 import { cadastroPermitido } from "./auth.js";
+import { limitesDo, type Limites, type PlanoDoUso } from "./franquia.js";
 
 /** CHAVE_PROPRIA_PERMITIDA: e-mails ou @dominio separados por vírgula (como CADASTRO_PERMITIDO); `*` = todos. */
 export function listaDePermitidos(texto: string | undefined): string[] {
@@ -57,12 +58,40 @@ export async function validarChaveAnthropic(
 }
 
 /**
- * A franquia de perguntas do processo: Solo e Duo no produto têm; plano Completo, assistente de
- * um dono só e quem paga a própria IA não.
+ * O limite de uso das perguntas do processo (franquia.ts). Fora do produto (assistente de um dono
+ * só), nenhum. Com a chave própria, o gasto é da pessoa, e com o uso livre (instância sem cobrança,
+ * TEO_USO_LIVRE, como o Fólio) a IA é da própria instância: nos dois, responde como no Completo (o
+ * Teo responde tudo, "pensa com calma" no forte), sem limite que corte nem aviso de 80%.
  */
-export function franquiaDoProcesso(o: { produto: boolean; plano: string; chavePropria: boolean; porDia: number }): { porDia: number } | null {
-  if (!o.produto || o.plano === "completo" || o.chavePropria) return null;
-  return { porDia: o.porDia };
+export function franquiaDoProcesso(o: {
+  produto: boolean;
+  plano: PlanoDoUso;
+  chavePropria: boolean;
+  usoLivre?: boolean;
+  multiplicador?: number;
+  pacote?: boolean;
+}): { limites: Limites; desviar: boolean; pacote: boolean } | null {
+  if (!o.produto) return null;
+  if (o.chavePropria || o.usoLivre) return { limites: SEM_LIMITE, desviar: false, pacote: false };
+  const pacote = o.plano !== "completo" && Boolean(o.pacote);
+  return {
+    limites: limitesDo(o.plano, o.multiplicador ?? 1, pacote),
+    // Solo e Duo sem o pacote: tudo vai ao agente da pessoa. Com o pacote, o Teo responde até o limite.
+    desviar: o.plano !== "completo" && !pacote,
+    pacote,
+  };
+}
+
+/** Uso sem teto: a porcentagem fica sempre em 0 (gasto / Infinity). */
+export const SEM_LIMITE: Limites = { diaUsd: Number.POSITIVE_INFINITY, semanaUsd: Number.POSITIVE_INFINITY };
+
+/**
+ * Planos Solo e Duo sem chave própria: o cérebro é o agente da pessoa, e a IA nossa só faz o
+ * fundo, no modelo leve e com a leitura em lote. Completo, assistente de um dono só e quem paga a
+ * própria IA ficam no modelo de sempre.
+ */
+export function planoEnxutoDoProcesso(o: { produto: boolean; plano: PlanoDoUso; chavePropria: boolean }): boolean {
+  return o.produto && o.plano !== "completo" && !o.chavePropria;
 }
 
 /** O teto diário de IA do processo (0 = sem teto). Com a chave própria, o gasto não é da plataforma. */

@@ -1,3 +1,4 @@
+import { IndiqueEGanhe } from "@/componentes/indicacao/Indicacao";
 import { BriefcaseBusiness, MessageCircleHeart } from "lucide-react";
 import { LadrilhoIcone } from "@/componentes/marca/Logos";
 import { redirect } from "next/navigation";
@@ -13,6 +14,7 @@ import { EmailEncaminhado } from "./EmailEncaminhado";
 import { EscolhaDoPerfil, type DadosPerfil } from "@/componentes/perfil/EscolhaDoPerfil";
 import { ChaveAnthropic, type DadosChave } from "@/componentes/perfil/ChaveAnthropic";
 import { MARCA } from "@/lib/marca";
+import { UsoDoTeo } from "./UsoDoTeo";
 
 export const dynamic = "force-dynamic";
 
@@ -80,12 +82,16 @@ export default async function PaginaAjustes() {
             </PanelBody>
           </Panel>
           <EmailEncaminhado />
-          <Assinatura />
+          <UsoDoTeo />
+          <IndiqueEGanhe />
+          <div id="assinatura" className="scroll-mt-20 lg:col-span-2">
+            <Assinatura />
+          </div>
           <Panel>
             <PanelHeader>
               <div>
                 <PanelTitle>Seus dados</PanelTitle>
-                <PanelSubtitle>Tudo o que o {MARCA.nome} guarda, em um arquivo aberto (JSON). Para sair, baixe e depois exclua a conta.</PanelSubtitle>
+                <PanelSubtitle>Baixe um arquivo com tudo o que o {MARCA.nome} guarda sobre você. Para sair, baixe e depois exclua a conta.</PanelSubtitle>
               </div>
             </PanelHeader>
             <PanelBody>

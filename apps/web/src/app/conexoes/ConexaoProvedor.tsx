@@ -56,15 +56,23 @@ export function ConexaoProvedor(p: {
   const contas = s.contas?.length ? s.contas : s.ligado ? [{ conta: s.conta, escopos: s.escopos, desde: s.desde ?? "", padrao: true }] : [];
   const ligar = `/api/teo/conexoes/${p.provedor}/ligar?volta=${p.volta ?? "conexoes"}`;
 
+  const [erro, setErro] = useState("");
+
   async function acao(caminho: "desligar" | "padrao", conta: string | null) {
+    if (caminho === "desligar" && !window.confirm(`Desligar ${conta || `a conta ${p.nome}`}? O Teo deixa de ver a agenda e os arquivos dela.`)) return;
+    setErro("");
     setOcupado(`${caminho}:${conta}`);
-    await fetch(`/api/teo/conexoes/${p.provedor}/${caminho}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ conta: conta ?? "" }),
-    });
-    setOcupado("");
-    router.refresh();
+    try {
+      const r = await fetch(`/api/teo/conexoes/${p.provedor}/${caminho}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conta: conta ?? "" }),
+      }).catch(() => null);
+      if (!r?.ok) setErro(caminho === "desligar" ? "Não consegui desligar a conta agora. Tente de novo em instantes." : "Não consegui trocar a conta padrão agora. Tente de novo.");
+    } finally {
+      setOcupado("");
+      router.refresh();
+    }
   }
 
   return (
@@ -89,6 +97,7 @@ export function ConexaoProvedor(p: {
           </div>
 
           {p.aviso ? <Aviso tipo={p.aviso.startsWith("Conexão feita") ? "ok" : "erro"}>{p.aviso}</Aviso> : null}
+          {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
 
           {contas.length ? (
             <ul className="m-0 flex list-none flex-col gap-2 p-0">

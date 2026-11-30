@@ -65,10 +65,16 @@ const Esquema = z.object({
   MICROSOFT_CONTAS: z.string().optional(),
   // O grupo "🤖 Teo" desta pessoa (o produto passa, `frota.ts`).
   TEO_GRUPO_JID: z.string().optional(),
-  // Plano no KoreOS Teo (o produto passa). Solo e Duo: franquia de perguntas livres por dia no
-  // WhatsApp e desvio do que é complexo para o agente da pessoa (franquia.ts). Completo: sem limite.
+  // Plano no KoreOS Teo (o produto passa): o limite de uso das perguntas no WhatsApp, em % do
+  // custo (franquia.ts). Solo e Duo desviam o complexo para o agente da pessoa; Completo responde.
   TEO_PLANO: z.enum(["solo", "duo", "completo"]).default("solo"),
-  TEO_PERGUNTAS_DIA: z.coerce.number().int().min(1).max(500).default(15),
+  // Multiplica o limite (o "Uso em dobro" do Completo passa 2).
+  TEO_USO_MULTIPLICADOR: z.coerce.number().min(0.1).max(10).default(1),
+  // Pacote "Teo responde no WhatsApp" no Solo e no Duo (o produto passa "1").
+  TEO_PACOTE_IA: z
+    .string()
+    .default("0")
+    .transform((v) => v === "1"),
   // Perfil da profissão (perfis.ts; o produto passa, já com o PERFIL_FIXO aplicado). geral = como sempre.
   TEO_PERFIL: z.string().default("geral"),
   // Horário em que dá para marcar coisas ("09-18"), para sugerir horários livres.
@@ -139,6 +145,12 @@ const Esquema = z.object({
     .default("07:30"),
   // Espera a conversa "assentar" antes de extrair: rajadas de mensagens viram uma chamada só.
   EXTRACAO_QUIETO_MIN: z.coerce.number().int().min(0).default(3),
+  // Dias sem resposta depois de um orçamento ou proposta do dono, para avisar (orcamentos.ts).
+  ORCAMENTO_APOS_DIAS: z.coerce.number().int().min(1).max(30).default(3),
+  // Planos Solo e Duo do KoreOS Teo: conversa comum lida em lote, depois de 30 min de silêncio e
+  // no máximo 90 min depois da primeira mensagem (Lucas, 29/11/2026: gastar o mínimo de IA).
+  EXTRACAO_LOTE_QUIETO_MIN: z.coerce.number().int().min(0).default(30),
+  EXTRACAO_LOTE_MAX_MIN: z.coerce.number().int().min(1).default(90),
   EXTRACAO_INTERVALO_SEG: z.coerce.number().int().min(10).default(60),
   // Retenção do texto bruto. A memória resumida por pessoa fica.
   RETENCAO_DIAS: z.coerce.number().int().min(30).default(365),

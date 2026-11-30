@@ -7,6 +7,7 @@ import { Button, Checkbox, Input, PasswordInput, PasswordRequirements, passwordM
 import { Aviso, TelaDeAcesso } from "@/componentes/TelaDeAcesso";
 import { authCliente, mensagemDeErro } from "@/lib/auth-cliente";
 import { MARCA } from "@/lib/marca";
+import { avisarLogin } from "@/lib/sinaisDoLogin";
 
 export default function Cadastro() {
   const router = useRouter();
@@ -27,7 +28,12 @@ export default function Cadastro() {
     setEnviando(true);
     const { error } = await authCliente.signUp.email({ name: nome.trim(), email: email.trim(), password: senha });
     setEnviando(false);
-    if (error) return setErro(mensagemDeErro(error));
+    // o Teo da entrada escuta: treme e sua no erro, é fatiado ao entrar
+    if (error) {
+      avisarLogin("erro");
+      return setErro(mensagemDeErro(error));
+    }
+    avisarLogin("entrando");
     router.replace("/inicio");
     router.refresh();
   }
