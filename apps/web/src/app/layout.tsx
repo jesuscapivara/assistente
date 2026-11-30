@@ -17,8 +17,16 @@ export const metadata: Metadata = {
   title: NOME,
   description: "Seu assistente no WhatsApp",
   robots: { index: false },
-  // Na tela inicial do iPhone o ícone vem daqui; no Android, do manifesto.
-  icons: { apple: "/apple-icone.png" },
+  // Na tela inicial do iPhone o ícone vem daqui; no Android, do manifesto. O ícone da aba precisa
+  // estar declarado aqui também: com `icons` preenchido, o Next não injeta o app/icon.svg sozinho
+  // (a aba ficava sem favicon). O PNG é a reserva para navegador que não lê SVG.
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icone-192.png", type: "image/png", sizes: "192x192" },
+    ],
+    apple: "/apple-icone.png",
+  },
   appleWebApp: { capable: true, title: "Teo", statusBarStyle: "black-translucent" },
 };
 
