@@ -2,7 +2,8 @@ import { avisarResumoDosGrupos, respostaDoComandoGrupos, type DepsResumoGrupos }
 import { avisarOrcamentos } from "./orcamentos.js";
 import { primeiroRaioX } from "./raio_x.js";
 import { estudarEscolhidas, situacaoDoEstudo, type Escolha } from "./estudo.js";
-import { limitesDo } from "./franquia.js";
+import { limitesDosDireitos } from "./franquia.js";
+import { direitosDe, type Direitos } from "./planos.js";
 import { iniciarAgenda, type TarefaDiaria } from "./agenda.js";
 import { enviarAgendados, responderSozinho } from "./autonomia.js";
 import { desenharCartao, planoDoCartao } from "./cartao.js";
@@ -61,7 +62,18 @@ const tetoIa = cfg.IA_TETO_DIARIO_USD > 0 ? criarTetoDeIa({ db, teto: cfg.IA_TET
  * no modelo leve (o retrato e os rascunhos também; benchmark de 29/11/2026: o Haiku com bom
  * prompt chega perto do Sonnet a 1/25 do custo).
  */
-const planoEnxuto = process.env.TEO_PRODUTO === "1" && cfg.TEO_PLANO !== "completo";
+// Os direitos vêm do produto (TEO_DIREITOS: plano, pacote e o ajuste da conta no admin); sem eles,
+// saem do plano e do pacote.
+const direitos: Direitos = (() => {
+  try {
+    const d = process.env.TEO_DIREITOS ? (JSON.parse(process.env.TEO_DIREITOS) as Direitos) : null;
+    if (d && Array.isArray(d.recursos) && d.limites) return d;
+  } catch {
+    /* cai no plano */
+  }
+  return direitosDe(cfg.TEO_PLANO, cfg.TEO_PACOTE_IA);
+})();
+const planoEnxuto = process.env.TEO_PRODUTO === "1" && !direitos.recursos.includes("cerebro_completo");
 
 const iaBase = criarIa({
   modelo: planoEnxuto ? cfg.MODELO_LEVE : cfg.MODELO,
@@ -283,10 +295,11 @@ const depsControle: DepsControle = {
     process.env.TEO_PRODUTO !== "1"
       ? null
       : {
-          limites: limitesDo(cfg.TEO_PLANO, cfg.TEO_USO_MULTIPLICADOR, cfg.TEO_PACOTE_IA),
-          // Solo e Duo sem o pacote: tudo vai ao agente da pessoa. Com o pacote, o Teo responde até o limite.
-          desviar: cfg.TEO_PLANO !== "completo" && !cfg.TEO_PACOTE_IA,
-          pacote: cfg.TEO_PLANO !== "completo" && cfg.TEO_PACOTE_IA,
+          limites: limitesDosDireitos(direitos, cfg.TEO_USO_MULTIPLICADOR),
+          // Sem "Teo responde": tudo vai ao agente da pessoa. Com ele e sem o cérebro completo (o pacote),
+          // o Teo responde até o limite e, esgotado, manda ao agente.
+          desviar: !direitos.recursos.includes("teo_responde"),
+          pacote: direitos.recursos.includes("teo_responde") && !direitos.recursos.includes("cerebro_completo"),
         },
   enviarResumo,
   evolution,

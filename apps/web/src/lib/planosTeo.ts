@@ -11,6 +11,15 @@ export interface PlanoDoCatalogo {
   disponivel: boolean;
   mensal_centavos: number;
   anual_centavos: number;
+  /** Promoção do admin (a API manda; null sem promoção). O plano continua o mesmo, só o preço muda. */
+  promocao?: { mensal_centavos: number | null; anual_centavos: number | null; rotulo: string | null } | null;
+}
+
+/** O preço que vale hoje: o promocional, se houver. */
+export function precoComPromocao(p: PlanoDoCatalogo, ciclo: Ciclo): number {
+  const promo = ciclo === "anual" ? p.promocao?.anual_centavos : p.promocao?.mensal_centavos;
+  const cheio = ciclo === "anual" ? p.anual_centavos : p.mensal_centavos;
+  return promo && promo < cheio ? promo : cheio;
 }
 
 /** Igual ao da API: o site usa antes de a pessoa entrar. */
@@ -42,7 +51,11 @@ export const reais = (centavos: number, casas = 0) =>
   (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: casas, maximumFractionDigits: casas });
 
 /** O que aparece grande no card: no anual, quanto sai por mês. */
-export function precoNoCard(p: PlanoDoCatalogo, ciclo: Ciclo): { grande: string; pequeno: string } {
-  if (ciclo === "mensal") return { grande: reais(p.mensal_centavos), pequeno: "/mês" };
-  return { grande: reais(Math.round(p.anual_centavos / 12), 2), pequeno: `/mês · ${reais(p.anual_centavos)} por ano` };
+export function precoNoCard(p: PlanoDoCatalogo, ciclo: Ciclo): { grande: string; pequeno: string; riscado: string | null; rotulo: string | null } {
+  const v = precoComPromocao(p, ciclo);
+  const cheio = ciclo === "anual" ? p.anual_centavos : p.mensal_centavos;
+  const promo = v < cheio;
+  const rotulo = promo ? (p.promocao?.rotulo ?? "Promoção") : null;
+  if (ciclo === "mensal") return { grande: reais(v), pequeno: "/mês", riscado: promo ? reais(cheio) : null, rotulo };
+  return { grande: reais(Math.round(v / 12), 2), pequeno: `/mês · ${reais(v)} por ano`, riscado: promo ? reais(Math.round(cheio / 12), 2) : null, rotulo };
 }

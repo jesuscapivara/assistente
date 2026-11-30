@@ -6,7 +6,8 @@
  * roda o `index.ts` com o ambiente dela (ver `assistentes.ts`).
  */
 import { numeroEmOutraConta, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "./indicacao.js";
-import { limitesDo, situacaoDoUso } from "./franquia.js";
+import { limitesDosDireitos, situacaoDoUso } from "./franquia.js";
+import { ehPlano, ehRecurso, RECURSOS, recursosDoCatalogo, type AjusteDeDireitos } from "./planos.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
@@ -983,7 +984,8 @@ app.get("/api/teo/uso", async (req, reply) => {
   if (!a) return;
   reply.header("Cache-Control", "no-store");
   const { plano, pacote_ia } = await cobranca.situacao(a.user_id);
-  const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limitesDo(plano, 1, pacote_ia))).catch(() => null);
+  const direitos = await cobranca.direitos(a.user_id);
+  const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limitesDosDireitos(direitos))).catch(() => null);
   return s ? { plano, pacote_ia, ...s } : { plano, pacote_ia, pct_dia: 0, pct_semana: 0, renova_dia: null, renova_semana: null, esgotado: null };
 });
 
@@ -1207,6 +1209,7 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
       cartao: (b.cartao ?? undefined) as PedidoDeAssinatura["cartao"],
       titular: (b.titular ?? undefined) as PedidoDeAssinatura["titular"],
       remoteIp: ip || undefined,
+      cupom: typeof b.cupom === "string" ? b.cupom : undefined,
     },
   );
   reply.header("Cache-Control", "no-store");
@@ -1218,6 +1221,21 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   }
   req.log.info({ usuario: user.id, forma: r.forma, situacao: r.situacao }, "checkout do Teo");
   return r;
+});
+
+// Confere o cupom antes de pagar: o valor com desconto e por quanto tempo (o checkout confere de novo).
+const conferidasDeCupom = new Map<string, number[]>();
+app.get<{ Querystring: { codigo?: string; plano?: string; ciclo?: string; forma?: string } }>("/api/teo/cupom", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
+  // Sem isto, dava para descobrir códigos por tentativa.
+  const agora = Date.now();
+  const recentes = (conferidasDeCupom.get(user.id) ?? []).filter((t) => agora - t < 600_000);
+  if (recentes.length >= 15) return reply.code(429).send({ code: "MUITAS_TENTATIVAS", message: "Muitas tentativas. Tente de novo em alguns minutos." });
+  conferidasDeCupom.set(user.id, [...recentes, agora]);
+  reply.header("Cache-Control", "no-store");
+  const r = await cobranca.conferirCupom(user.id, req.query.codigo, req.query.plano, req.query.ciclo, req.query.forma);
+  return r.ok ? r : reply.code(400).send({ code: r.code, message: r.message });
 });
 
 app.post<{ Body: { motivo?: unknown; reembolso?: unknown } }>("/api/teo/assinatura/cancelar", async (req, reply) => {
@@ -1293,6 +1311,11 @@ async function reiniciarNoPlanoNovo(usuarioId: string): Promise<void> {
 
 // Admin do KoreOS (aba Teo), servidor a servidor com TEO_ADMIN_TOKEN: a chave fica no servidor
 // do admin (Vercel), nunca no navegador. Chave errada responde 404 (não anuncia a rota).
+/** Quem fez a mudança no admin (o admin manda o e-mail no cabeçalho; só para o registro). */
+function quemNoAdmin(req: { headers: Record<string, unknown> }): string {
+  return String(req.headers["x-admin-email"] ?? "admin").slice(0, 120);
+}
+
 function adminConfere(req: { headers: Record<string, unknown> }): boolean {
   const esperado = Buffer.from(cfg.TEO_ADMIN_TOKEN ?? "");
   const recebido = Buffer.from(String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
@@ -1308,6 +1331,70 @@ app.post<{ Params: { pagamento: string } }>("/api/teo/admin/devolucoes/:pagament
   if (!adminConfere(req)) return reply.code(404).send();
   const ok = await cobranca.marcarDevolvido(req.params.pagamento);
   return ok ? { ok: true } : reply.code(404).send({ code: "NAO_ACHEI", message: "Não há devolução manual pendente com esse id." });
+});
+
+// Preço, promoção, cupom e direitos (como no admin do KoreOS): o preço cheio e os recursos de cada
+// plano são do código; a promoção, os cupons e o ajuste de cada conta, do admin.
+app.get("/api/teo/admin/catalogo", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  reply.header("Cache-Control", "no-store");
+  return { promocoes: await cobranca.precos.listarPromocoes(), recursos: RECURSOS, planos: recursosDoCatalogo() };
+});
+app.put<{ Params: { plano: string }; Body: Record<string, unknown> }>("/api/teo/admin/promocoes/:plano", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  if (!ehPlano(req.params.plano)) return reply.code(400).send({ code: "PLANO_INVALIDO", message: "Plano inválido." });
+  const r = await cobranca.precos.salvarPromocao(req.params.plano, req.body ?? {}, quemNoAdmin(req));
+  if (!r.ok) return reply.code(400).send({ code: "PROMOCAO_INVALIDA", message: r.erro });
+  req.log.info({ plano: req.params.plano, quem: quemNoAdmin(req) }, "promoção do Teo salva");
+  return { promocoes: await cobranca.precos.listarPromocoes() };
+});
+app.get("/api/teo/admin/cupons", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  reply.header("Cache-Control", "no-store");
+  return { cupons: await cobranca.precos.listarCupons() };
+});
+app.post<{ Body: Record<string, unknown> }>("/api/teo/admin/cupons", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const r = await cobranca.precos.criarCupom(req.body ?? {}, quemNoAdmin(req));
+  if (!r.ok) return reply.code(400).send({ code: "CUPOM_INVALIDO", message: r.erro });
+  req.log.info({ codigo: r.cupom.codigo, quem: quemNoAdmin(req) }, "cupom do Teo criado");
+  return { cupom: r.cupom };
+});
+app.patch<{ Params: { codigo: string }; Body: Record<string, unknown> }>("/api/teo/admin/cupons/:codigo", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const r = await cobranca.precos.alterarCupom(req.params.codigo, req.body ?? {});
+  if (!r.ok) return reply.code(r.status ?? 400).send({ code: "CUPOM_INVALIDO", message: r.erro });
+  req.log.info({ codigo: r.cupom.codigo, quem: quemNoAdmin(req) }, "cupom do Teo alterado");
+  return { cupom: r.cupom };
+});
+app.get<{ Params: { usuario: string } }>("/api/teo/admin/assinantes/:usuario/direitos", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  reply.header("Cache-Control", "no-store");
+  const existe = await db.query('SELECT 1 FROM "user" WHERE id = $1', [req.params.usuario]);
+  if (!existe.rowCount) return reply.code(404).send({ code: "SEM_CONTA", message: "Conta não encontrada." });
+  return { direitos: await cobranca.direitos(req.params.usuario), ajuste: await cobranca.ajusteDeDireitos(req.params.usuario), recursos: RECURSOS };
+});
+app.put<{ Params: { usuario: string }; Body: { recursos?: unknown; limites?: unknown; nota?: unknown } }>("/api/teo/admin/assinantes/:usuario/direitos", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const existe = await db.query('SELECT 1 FROM "user" WHERE id = $1', [req.params.usuario]);
+  if (!existe.rowCount) return reply.code(404).send({ code: "SEM_CONTA", message: "Conta não encontrada." });
+  // Só o que existe: recurso true/false (ausente segue o plano) e limite em dólares de 0 a 50 (ausente segue o plano).
+  const recursos: NonNullable<AjusteDeDireitos["recursos"]> = {};
+  for (const [k, v] of Object.entries((req.body?.recursos ?? {}) as Record<string, unknown>)) if (ehRecurso(k) && typeof v === "boolean") recursos[k] = v;
+  const limites: NonNullable<AjusteDeDireitos["limites"]> = {};
+  for (const k of ["iaDiaUsd", "iaSemanaUsd"] as const) {
+    const v = (req.body?.limites as Record<string, unknown> | undefined)?.[k];
+    if (v === undefined || v === null || v === "") continue;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 50) return reply.code(400).send({ code: "LIMITE_INVALIDO", message: "Limite de IA: de 0 a 50 dólares." });
+    limites[k] = n;
+  }
+  const nota = req.body?.nota ? String(req.body.nota).slice(0, 200) : null;
+  const direitos = await cobranca.ajustarDireitos(req.params.usuario, { recursos, limites }, nota, quemNoAdmin(req));
+  req.log.info({ usuario: req.params.usuario, quem: quemNoAdmin(req) }, "direitos do Teo ajustados pelo admin");
+  // O assistente rodando reinicia para pegar os direitos novos (cérebro e franquia).
+  await reiniciarNoPlanoNovo(req.params.usuario);
+  return { direitos };
 });
 
 app.get("/api/teo/admin/assinantes", async (req, reply) => {

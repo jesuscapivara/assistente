@@ -99,7 +99,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     refundados.clear();
     naReferencia = [];
     await db.query(`TRUNCATE "user" CASCADE`);
-    await db.query("TRUNCATE asaas_eventos, estornos, pagamentos_aplicados, garantias_usadas");
+    await db.query("TRUNCATE asaas_eventos, estornos, pagamentos_aplicados, garantias_usadas, promocoes, cupons_reservas, cupons, cupons_usados, direitos_conta");
     await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u1', 'Ana', 'ana@x.com', true)`);
   });
 
@@ -108,7 +108,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(await c.situacao("u1")).toMatchObject({ acesso: false, status: "aguardando", garantia_ate: null });
     expect(await c.assinar(ana, pix)).toMatchObject({ ok: true, forma: "PIX", situacao: "aguardando", pix: { imagem: "QR", copiaECola: "PIXCOPIA" } });
     const assinatura = pedidos.find((p) => p.url.endsWith("/subscriptions"))!.corpo;
-    expect(assinatura).toMatchObject({ customer: "cus_1", billingType: "PIX", value: 39, cycle: "MONTHLY", externalReference: "teo|u1" });
+    expect(assinatura).toMatchObject({ customer: "cus_1", billingType: "PIX", value: 39, cycle: "MONTHLY", externalReference: "teo|u1|solo|mensal" });
     expect(assinatura.nextDueDate).toBe(new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10));
 
     expect(await pagar(c, "evt_1")).toMatchObject({ usuario: "u1", acesso: true });
@@ -691,5 +691,44 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await c.webhook({ id: "evt_c3", event: "PAYMENT_CHARGEBACK_DISPUTE", payment: pg });
     await c.webhook({ id: "evt_c4", event: "PAYMENT_AWAITING_CHARGEBACK_REVERSAL", payment: pg });
     expect(await c.temAcesso("u1")).toBe(true);
+  });
+  it("preços do admin: a promoção baixa o valor, o cupom desconta por cima e o plano vem da referência", async () => {
+    const c = cobranca();
+    await db.query("INSERT INTO promocoes (plano, ativo, mensal_centavos) VALUES ('completo', true, 9900)");
+    await db.query("INSERT INTO cupons (codigo, tipo, valor, duracao) VALUES ('METADE', 'percentual', 50, 'primeira')");
+    expect(await c.assinar(ana, { ...pix, plano: "completo", ciclo: "mensal", cupom: "metade" })).toMatchObject({ ok: true });
+    const corpo = pedidos.find((p) => p.metodo === "POST" && p.url.endsWith("/subscriptions"))!.corpo;
+    expect(corpo).toMatchObject({ value: 49.5, externalReference: "teo|u1|completo|mensal" });
+    // R$ 49,50 no Completo: o plano é o da referência, nunca o do valor.
+    await c.webhook({ id: "evt_p1", event: "PAYMENT_CONFIRMED", payment: { id: "pay_p1", subscription: "sub_1", externalReference: "teo|u1|completo|mensal", dueDate: "2026-12-12", value: 49.5 } });
+    expect(await c.situacao("u1")).toMatchObject({ plano: "completo" });
+    // Só a 1ª cobrança tinha desconto: a assinatura volta ao valor cheio (com a promoção) e o uso conta.
+    expect(pedidos.some((p) => p.metodo === "POST" && p.url.endsWith("/subscriptions/sub_1") && p.corpo?.value === 99)).toBe(true);
+    expect((await db.query("SELECT usos FROM cupons WHERE codigo = 'METADE'")).rows[0].usos).toBe(1);
+    // A mesma pessoa não usa de novo.
+    expect(await c.conferirCupom("u1", "METADE", "completo", "mensal", "PIX")).toMatchObject({ ok: false, code: "CUPOM_JA_USADO" });
+  });
+
+  it("cupom: vencido, de outro plano e esgotado não passam; o mínimo do Asaas segura o valor", async () => {
+    const c = cobranca();
+    await db.query("INSERT INTO cupons (codigo, tipo, valor, valido_ate) VALUES ('VELHO', 'valor', 1000, now() - interval '1 day')");
+    await db.query("INSERT INTO cupons (codigo, tipo, valor, planos) VALUES ('SOCOMPLETO', 'percentual', 10, '{completo}')");
+    await db.query("INSERT INTO cupons (codigo, tipo, valor, limite_usos, usos) VALUES ('ACABOU', 'percentual', 10, 1, 1)");
+    await db.query("INSERT INTO cupons (codigo, tipo, valor) VALUES ('QUASETUDO', 'percentual', 99)");
+    expect(await c.conferirCupom("u1", "VELHO", "solo", "mensal", "PIX")).toMatchObject({ ok: false, code: "CUPOM_VENCIDO" });
+    expect(await c.conferirCupom("u1", "SOCOMPLETO", "solo", "mensal", "PIX")).toMatchObject({ ok: false, code: "CUPOM_OUTRO_PLANO" });
+    expect(await c.conferirCupom("u1", "ACABOU", "solo", "mensal", "PIX")).toMatchObject({ ok: false, code: "CUPOM_ESGOTADO" });
+    expect(await c.conferirCupom("u1", "QUASETUDO", "solo", "mensal", "PIX")).toMatchObject({ ok: true, valor_centavos: 1000 });
+    expect(await c.conferirCupom("u1", "QUASETUDO", "solo", "mensal", "CREDIT_CARD")).toMatchObject({ ok: true, valor_centavos: 500 });
+  });
+
+  it("direitos: o plano libera os recursos e o ajuste do admin liga, desliga e muda o limite", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    expect((await c.direitos("u1")).recursos).toEqual([]);
+    const d = await c.ajustarDireitos("u1", { recursos: { teo_responde: true }, limites: { iaDiaUsd: 1 } }, "cortesia", "teste");
+    expect(d.recursos).toContain("teo_responde");
+    expect(d.limites).toMatchObject({ iaDiaUsd: 1, iaSemanaUsd: 0.2 });
+    expect((await c.situacao("u1")).recursos).toContain("teo_responde");
   });
 });

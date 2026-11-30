@@ -92,8 +92,12 @@ export function EscolherPlano({
                 <p className="m-0 text-xs text-[var(--color-text-tertiary)]">{t.paraQuem}</p>
                 <p className="m-0 text-lg font-semibold text-[var(--color-text-primary)]">{p.nome}</p>
                 <p className="m-0 mt-1 flex flex-wrap items-baseline gap-x-1">
+                  {preco.riscado ? <span className="text-sm text-[var(--color-text-tertiary)] line-through">{preco.riscado}</span> : null}
                   <span className="text-2xl font-light tracking-tight text-[var(--color-text-primary)]">{preco.grande}</span>
                   <span className="text-xs text-[var(--color-text-tertiary)]">{preco.pequeno}</span>
+                  {preco.rotulo ? (
+                    <span className="rounded-full bg-[var(--state-ok-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--state-ok-text)]">🏷️ {preco.rotulo}</span>
+                  ) : null}
                 </p>
               </div>
               <ul className="m-0 list-none space-y-1.5 p-0">

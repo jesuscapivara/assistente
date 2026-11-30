@@ -15,7 +15,7 @@ import { CancelarModal } from "@/componentes/cobranca/CancelarModal";
 import { EscolherPlano, type Escolha } from "@/componentes/cobranca/EscolherPlano";
 import { PacoteIa } from "@/componentes/cobranca/PacoteIa";
 import { CHAVE_PLANO_ESCOLHIDO } from "@/componentes/site/Plano";
-import { CATALOGO_PADRAO, precoNoCard, TEXTO_DO_PLANO, type PlanoDoCatalogo } from "@/lib/planosTeo";
+import { CATALOGO_PADRAO, precoComPromocao, precoNoCard, TEXTO_DO_PLANO, type PlanoDoCatalogo } from "@/lib/planosTeo";
 
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -212,7 +212,7 @@ export function Assinatura() {
   // O checkout cobra o plano e, se ficou ligado (Solo e Duo), o pacote: o valor na tela é o cobrado.
   const pacoteNoCheckout =
     (s.pacote_guardado ?? s.pacote_ia) && escolha.plano !== "completo" && s.pacote ? (escolha.ciclo === "anual" ? s.pacote.anual_centavos : s.pacote.mensal_centavos) : 0;
-  const precoEscolhido = (escolha.ciclo === "anual" ? doEscolhido.anual_centavos : doEscolhido.mensal_centavos) + pacoteNoCheckout;
+  const precoEscolhido = precoComPromocao(doEscolhido, escolha.ciclo) + pacoteNoCheckout;
   const naGarantia = Boolean(s.garantia_ate && new Date(s.garantia_ate) > new Date());
   const forma = s.forma ? NOME_DA_FORMA[s.forma] : "";
   const selo = s.isento ? (

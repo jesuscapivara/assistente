@@ -9,6 +9,7 @@
  * para ele por um link que já abre com ela, sem modelo nosso. Completo: o Teo responde tudo,
  * até o limite; passou, avisa quando volta.
  */
+import { direitosDe, LIMITES_COM_PACOTE, LIMITES_DO_PLANO, type Direitos } from "./planos.js";
 import { custoDe } from "./consumo.js";
 import { gravarEstado, lerEstado, type Db } from "./db.js";
 
@@ -20,23 +21,23 @@ export interface Limites {
   semanaUsd: number;
 }
 
-/**
- * Base do benchmark de 29/11/2026: Haiku com o prompt do Teo custa ~US$ 0,002 numa pergunta
- * simples e ~US$ 0,004 numa difícil; "pensa com calma" (Sonnet) ~US$ 0,10. No Completo, o dia
- * dá ~70 perguntas difíceis e a semana segura o pior caso em ~US$ 5 por mês.
- */
+/** Os tetos vêm dos direitos do plano (planos.ts: LIMITES_DO_PLANO e o ajuste da conta). */
 export const LIMITES: Record<PlanoDoUso, Limites> = {
-  solo: { diaUsd: 0.05, semanaUsd: 0.2 },
-  duo: { diaUsd: 0.05, semanaUsd: 0.2 },
-  completo: { diaUsd: 0.3, semanaUsd: 1.2 },
+  solo: { diaUsd: LIMITES_DO_PLANO.solo.iaDiaUsd, semanaUsd: LIMITES_DO_PLANO.solo.iaSemanaUsd },
+  duo: { diaUsd: LIMITES_DO_PLANO.duo.iaDiaUsd, semanaUsd: LIMITES_DO_PLANO.duo.iaSemanaUsd },
+  completo: { diaUsd: LIMITES_DO_PLANO.completo.iaDiaUsd, semanaUsd: LIMITES_DO_PLANO.completo.iaSemanaUsd },
 };
 
 /** Pacote "Teo responde no WhatsApp" (Solo e Duo, planos.ts): 1/3 do uso do Completo. */
-export const LIMITES_DO_PACOTE: Limites = { diaUsd: 0.1, semanaUsd: 0.4 };
+export const LIMITES_DO_PACOTE: Limites = { diaUsd: LIMITES_COM_PACOTE.iaDiaUsd, semanaUsd: LIMITES_COM_PACOTE.iaSemanaUsd };
 
 export function limitesDo(plano: PlanoDoUso, multiplicador = 1, pacote = false): Limites {
-  const l = pacote && plano !== "completo" ? LIMITES_DO_PACOTE : (LIMITES[plano] ?? LIMITES.solo);
-  return { diaUsd: l.diaUsd * multiplicador, semanaUsd: l.semanaUsd * multiplicador };
+  return limitesDosDireitos(direitosDe(plano, pacote), multiplicador);
+}
+
+/** Os tetos de uma conta pelos direitos dela (plano, pacote e ajuste do admin). */
+export function limitesDosDireitos(d: Direitos, multiplicador = 1): Limites {
+  return { diaUsd: d.limites.iaDiaUsd * multiplicador, semanaUsd: d.limites.iaSemanaUsd * multiplicador };
 }
 
 /** Meia-noite (do fuso do dono) do dia de `agora`, como instante. */

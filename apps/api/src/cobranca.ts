@@ -3,7 +3,8 @@ import { cadastroPermitido } from "./auth.js";
 import type { Db } from "./db.js";
 import { digitosNacionais, validarCelularBr } from "./telefone_br.js";
 import { diasUteisEntre } from "./formato.js";
-import { catalogo, ehCiclo, ehPlano, PACOTE_IA, PLANOS, precoCentavos, precoDoPacote, receitaMensalComPacote, temPacote, valorDaAssinatura, type Ciclo, type Plano } from "./planos.js";
+import { catalogo, direitosDe, ehCiclo, ehPlano, PACOTE_IA, PLANOS, precoCentavos, precoDoPacote, receitaMensalComPacote, temPacote, valorDaAssinatura, type AjusteDeDireitos, type Ciclo, type Direitos, type Plano } from "./planos.js";
+import { aplicarDesconto, cobrancasComDesconto, criarPrecos, normalizarCodigo, textoDaDuracao, type Cupom, type Precos } from "./precos.js";
 
 /**
  * Cobrança do KoreOS Teo (28/11/2026, decisão do Lucas: mensal fixo, Asaas do KoreOS, sem
@@ -69,8 +70,14 @@ export interface Situacao {
   /** Pacote "Teo responde no WhatsApp" ligado (Solo e Duo; no Completo já vem incluído). */
   pacote_ia: boolean;
   pacote: { nome: string; mensal_centavos: number; anual_centavos: number };
-  /** Os planos à venda, com o preço mensal e o anual (10 mensais). */
-  planos: ReturnType<typeof catalogo>;
+  /** Os planos à venda, com o preço mensal e o anual (10 mensais) e a promoção do admin. */
+  planos: ReturnType<Precos["catalogoComPromocao"]>;
+  /** O que a assinatura cobra hoje (com promoção e cupom); null antes do checkout. */
+  valor_atual_centavos: number | null;
+  /** O cupom em uso (o desconto e por quanto tempo). */
+  cupom: { codigo: string; texto: string } | null;
+  /** O que o plano libera (planos.ts: direitosDe, com o ajuste da conta). */
+  recursos: Direitos["recursos"];
 }
 
 export type FormaAsaas = "CREDIT_CARD" | "PIX" | "BOLETO";
@@ -89,6 +96,20 @@ export interface PedidoDeAssinatura {
   cartao?: { nome?: string; numero?: string; mes?: string; ano?: string; cvv?: string };
   titular?: { cep?: string; numero?: string; celular?: string };
   remoteIp?: string;
+  /** Código do cupom (precos.ts): o desconto entra no valor; o plano continua o escolhido. */
+  cupom?: string;
+}
+
+/** O cupom guardado na assinatura: conta as cobranças com desconto e devolve o valor cheio no fim. */
+interface CupomDaAssinatura {
+  codigo: string;
+  assinatura_id: string;
+  /** O valor sem o cupom (com a promoção do dia do checkout), que volta quando o desconto acaba. */
+  cheio: number;
+  /** Quantas cobranças levam desconto (null: todas). */
+  cobrancas: number | null;
+  contados: string[];
+  encerrado?: boolean;
 }
 
 /** O que a tela mostra da primeira cobrança (mesmo formato do checkout do KoreOS). */
@@ -243,7 +264,17 @@ const ESTORNAVEL = new Set(["CREDIT_CARD", "PIX"]);
  * dois dias, e depois encerra"; Pix e boleto levam um tempo). O Teo avisa no grupo antes de parar.
  */
 export const TOLERANCIA_DIAS = 2;
-export const REFERENCIA = (usuarioId: string) => `teo|${usuarioId}`;
+/**
+ * Referência no Asaas. Na assinatura vai o plano e o ciclo (`teo|usuario|plano|ciclo`, como o
+ * `tenantId|plano|intervalo` do KoreOS): o plano que o pagamento libera vem dela, nunca do valor
+ * (desconto e cupom). No cliente, só a conta.
+ */
+export const REFERENCIA = (usuarioId: string, plano?: Plano, ciclo?: Ciclo) => (plano && ciclo ? `teo|${usuarioId}|${plano}|${ciclo}` : `teo|${usuarioId}`);
+export function lerReferencia(ref: unknown): { usuario: string; plano: Plano | null; ciclo: Ciclo | null } | null {
+  const p = String(ref ?? "").split("|");
+  if (p[0] !== "teo" || !p[1]) return null;
+  return { usuario: p[1], plano: ehPlano(p[2]) ? p[2] : null, ciclo: ehCiclo(p[3]) ? p[3] : null };
+}
 
 export function soDigitos(doc: string): string | null {
   const d = doc.replace(/\D/g, "");
@@ -253,6 +284,8 @@ export function soDigitos(doc: string): string | null {
 export function criarCobranca(o: OpcoesCobranca) {
   const { db } = o;
   const f = o.fetcher ?? fetch;
+  // Promoção e cupom do admin (precos.ts); o preço cheio é o do código.
+  const precos = criarPrecos(db);
 
   async function asaas<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
     if (!o.apiKey) throw new Error("cobrança não configurada");
@@ -290,6 +323,8 @@ export function criarCobranca(o: OpcoesCobranca) {
 
   /** Garante a linha da pessoa: convidado do beta nasce isento; os outros, aguardando o primeiro pagamento. */
   async function linha(usuarioId: string) {
+    // As promoções valem nos cálculos que vêm depois (lidas de novo a cada 30 s).
+    await precos.atualizar();
     const ler = async () =>
       (
         await db.query<{
@@ -317,10 +352,12 @@ export function criarCobranca(o: OpcoesCobranca) {
           garantia_usada_em: Date | null;
           encerrada_por_atraso: string | null;
           plano_pedido_desde: Date | null;
+          cupom: CupomDaAssinatura | null;
+          valor_centavos: number | null;
         }>(
           `SELECT isento, status, teste_ate, pago_ate, fatura_url, cliente_id, assinatura_id, primeiro_pagamento_em,
                   documento, forma, titular, checkout_incerto_em, plano, ciclo, pacote_ia, plano_pedido, ciclo_pedido, troca_pendente, ultima_troca,
-                  garantia_desde, garantia_assinatura, garantia_usada_em, encerrada_por_atraso, plano_pedido_desde
+                  garantia_desde, garantia_assinatura, garantia_usada_em, encerrada_por_atraso, plano_pedido_desde, cupom, valor_centavos
              FROM assinaturas WHERE usuario_id = $1`,
           [
             usuarioId,
@@ -413,9 +450,9 @@ export function criarCobranca(o: OpcoesCobranca) {
   async function assinaturaPelaReferencia(clienteId: string, usuarioId: string, excluir: string | null = null) {
     const r = await asaas<{ data?: { id: string; status: string; externalReference?: string; value?: number; cycle?: string; billingType?: string }[] }>(
       "GET",
-      `/subscriptions?customer=${encodeURIComponent(clienteId)}&externalReference=${encodeURIComponent(REFERENCIA(usuarioId))}&limit=10`,
+      `/subscriptions?customer=${encodeURIComponent(clienteId)}&limit=20`,
     );
-    return (r.data ?? []).find((a) => a.status === "ACTIVE" && a.externalReference === REFERENCIA(usuarioId) && a.id !== excluir) ?? null;
+    return (r.data ?? []).find((a) => a.status === "ACTIVE" && lerReferencia(a.externalReference)?.usuario === usuarioId && a.id !== excluir) ?? null;
   }
 
   /**
@@ -433,8 +470,10 @@ export function criarCobranca(o: OpcoesCobranca) {
     pacote: boolean,
     agora = new Date(),
   ): { cobrar: number; novoPagoAte: Date | null } {
-    const atual = valorDaAssinatura(l.plano, l.ciclo, l.pacote_ia);
-    const novo = valorDaAssinatura(plano, ciclo, pacote);
+    // O que a pessoa paga hoje (com promoção e cupom) é o crédito; o novo é o preço do dia, sem cupom
+    // (a troca encerra o cupom).
+    const atual = l.valor_centavos ?? precos.valor(l.plano, l.ciclo, l.pacote_ia);
+    const novo = precos.valor(plano, ciclo, pacote);
     const fim = l.pago_ate ? new Date(l.pago_ate) : null;
     const restante = fim ? Math.max(0, fim.getTime() - agora.getTime()) : 0;
     // Quantos ciclos faltam: o ciclo em curso pela duração real dele (mês de 28 a 31 dias, senão o
@@ -531,9 +570,12 @@ export function criarCobranca(o: OpcoesCobranca) {
     registro?: UltimaTroca,
   ) {
     const pacote = temPacote(t.plano, t.pacote);
+    const valorNovo = precos.valor(t.plano, t.ciclo, pacote);
     if (assinaturaId) {
       await asaas("POST", `/subscriptions/${assinaturaId}`, {
-        value: valorDaAssinatura(t.plano, t.ciclo, pacote) / 100,
+        value: valorNovo / 100,
+        // A referência leva o plano novo (o pagamento seguinte libera este plano, não o do checkout).
+        externalReference: REFERENCIA(usuarioId, t.plano, t.ciclo),
         cycle: t.ciclo === "anual" ? "YEARLY" : "MONTHLY",
         description: `KoreOS Teo ${PLANOS[t.plano].nome}${pacote ? ` + ${PACOTE_IA.nome}` : ""}, assinatura ${t.ciclo}`,
         updatePendingPayments: true,
@@ -542,11 +584,37 @@ export function criarCobranca(o: OpcoesCobranca) {
     }
     await db.query(
       `UPDATE assinaturas SET plano = $2, ciclo = $3, pacote_ia = $4, pago_ate = COALESCE($5, pago_ate),
-         plano_pedido = NULL, ciclo_pedido = NULL, troca_pendente = NULL, ultima_troca = COALESCE($6::jsonb, ultima_troca), atualizado_em = now()
+         plano_pedido = NULL, ciclo_pedido = NULL, troca_pendente = NULL, ultima_troca = COALESCE($6::jsonb, ultima_troca),
+         -- A troca encerra o cupom: o Asaas passa a cobrar o preço do plano novo.
+         cupom = CASE WHEN $8 THEN NULL ELSE cupom END, valor_centavos = CASE WHEN $8 THEN $7 ELSE valor_centavos END, atualizado_em = now()
        WHERE usuario_id = $1`,
-      [usuarioId, t.plano, t.ciclo, pacote, t.novoPagoAte, registro ? JSON.stringify(registro) : null],
+      [usuarioId, t.plano, t.ciclo, pacote, t.novoPagoAte, registro ? JSON.stringify(registro) : null, valorNovo, Boolean(assinaturaId)],
     );
     if (registro) await marcarAplicado(registro.pagamento_id, usuarioId, assinaturaId);
+  }
+
+  /** As chaves do cupom: a conta e o CPF/CNPJ (em hash), para não usar duas vezes. */
+  const chavesDoCupom = (usuarioId: string, documento: string | null) => [`u:${usuarioId}`, ...(documento ? [resumo(`doc:${documento}`)] : [])];
+
+  /**
+   * Uma cobrança paga com o cupom: a primeira conta o uso; quando acabam as cobranças com desconto, a
+   * assinatura volta ao valor cheio no Asaas (como o `encerrarCupomSeAcabou` do KoreOS). Se o Asaas
+   * recusar, a equipe ajusta à mão.
+   */
+  async function contarCobrancaDoCupom(usuario: string, assinaturaId: string, pagamentoId: string, documento: string | null) {
+    const c = (await db.query<{ cupom: CupomDaAssinatura | null }>("SELECT cupom FROM assinaturas WHERE usuario_id = $1", [usuario])).rows[0]?.cupom;
+    if (!c || c.assinatura_id !== assinaturaId || c.encerrado || c.contados.includes(pagamentoId)) return;
+    const contados = [...c.contados, pagamentoId];
+    if (contados.length === 1) await precos.registrarUso(c.codigo, usuario, chavesDoCupom(usuario, documento));
+    const acabou = c.cobrancas !== null && contados.length >= c.cobrancas;
+    await db.query("UPDATE assinaturas SET cupom = $2::jsonb WHERE usuario_id = $1", [usuario, JSON.stringify({ ...c, contados, encerrado: acabou })]);
+    if (!acabou) return;
+    try {
+      await asaas("POST", `/subscriptions/${assinaturaId}`, { value: c.cheio / 100, updatePendingPayments: true });
+      await db.query("UPDATE assinaturas SET valor_centavos = $2 WHERE usuario_id = $1", [usuario, c.cheio]);
+    } catch (err) {
+      await alertar(`⚠️ Teo: o cupom ${c.codigo} da conta ${usuario} acabou, mas o Asaas não voltou a assinatura ${assinaturaId} para R$ ${c.cheio / 100} (${String(err).slice(0, 120)}). Ajustar à mão.`);
+    }
   }
 
   /** As chaves que identificam a pessoa fora da conta (CPF/CNPJ e WhatsApp): a garantia usada fica nelas. */
@@ -588,6 +656,12 @@ export function criarCobranca(o: OpcoesCobranca) {
     await alertar(
       `⚠️ Teo: chargeback na cobrança ${pagamento?.id ?? "?"} (R$ ${pagamento?.value ?? "?"}) da conta ${usuario}. Acesso cortado.${apagou ? "" : ` O Asaas não apagou a assinatura ${assinaturaId}: apagar à mão.`}`,
     );
+  }
+
+  /** Os direitos da conta: o plano e o pacote de agora com o ajuste guardado pelo admin. */
+  async function direitosDaConta(usuarioId: string, l: { plano: Plano; pacote_ia: boolean; isento: boolean }): Promise<Direitos> {
+    const a = (await db.query<{ recursos: AjusteDeDireitos["recursos"]; limites: AjusteDeDireitos["limites"] }>("SELECT recursos, limites FROM direitos_conta WHERE usuario_id = $1", [usuarioId]).catch(() => null))?.rows[0];
+    return direitosDe(l.plano, l.pacote_ia, a ?? null);
   }
 
   /** Uma mudança por vez por pessoa (checkout, troca, cancelamento): a mesma trava. */
@@ -698,6 +772,7 @@ export function criarCobranca(o: OpcoesCobranca) {
     vencimento: string,
     pagamentoId?: string,
     valor?: number,
+    doRef?: { plano: Plano | null; ciclo: Ciclo | null } | null,
   ): Promise<{ aplicou: boolean; planoMudou: boolean }> {
     if (assinaturaId)
       await db.query(
@@ -723,6 +798,13 @@ export function criarCobranca(o: OpcoesCobranca) {
       return { aplicou: false, planoMudou: false };
     }
     if (encerrada) await alertar(`ℹ️ Teo: o pagamento ${pagamentoId ?? "?"} da conta ${usuario} caiu depois do encerramento (atraso ou chargeback). O período pago vale; não há renovação.`);
+    // O plano que esta assinatura vende está na referência dela: vale quando há um checkout esperando o
+    // pagamento (a troca e o admin limpam o pedido, e a renovação não muda o plano da conta).
+    if (atual && doRef?.plano && doRef.ciclo && l.plano_pedido && (doRef.plano !== l.plano_pedido || doRef.ciclo !== l.ciclo_pedido)) {
+      await db.query("UPDATE assinaturas SET plano_pedido = $2, ciclo_pedido = $3 WHERE usuario_id = $1", [usuario, doRef.plano, doRef.ciclo]);
+      l.plano_pedido = doRef.plano;
+      l.ciclo_pedido = doRef.ciclo;
+    }
     const garantiaPossivel = atual && l.garantia_assinatura !== assinaturaId ? await podeTerGarantia(usuario, l.documento) : false;
     const ciclo = atual ? (l.ciclo_pedido ?? l.ciclo) : l.ciclo;
     const ate = somarMeses(new Date(`${vencimento}T12:00:00Z`), ciclo === "anual" ? 12 : 1);
@@ -773,6 +855,9 @@ export function criarCobranca(o: OpcoesCobranca) {
       }
     }
     if (pagamentoId) await marcarAplicado(pagamentoId, usuario, assinaturaId);
+    if (atual && pagamentoId) await contarCobrancaDoCupom(usuario, assinaturaId, pagamentoId, l.documento).catch(async (err) => {
+      await alertar(`⚠️ Teo: não consegui contar o cupom do pagamento ${pagamentoId} da conta ${usuario} (${String(err).slice(0, 120)}). Conferir o valor da assinatura no Asaas.`);
+    });
     if (r.rows[0]?.primeiro && o.aoPrimeiroPagamento) await o.aoPrimeiroPagamento(usuario).catch(() => undefined);
     return { aplicou: true, planoMudou: Boolean(r.rows[0]?.mudou) };
   }
@@ -859,6 +944,19 @@ export function criarCobranca(o: OpcoesCobranca) {
     if (l.documento && doc !== l.documento)
       return { ok: false, status: 409, code: "DOCUMENTO_DIFERENTE", message: "Esta conta já tem outro CPF ou CNPJ. Para mudar, fale com o suporte." };
 
+    // O valor: o preço do plano com a promoção do dia (precos.ts) e, por cima, o cupom. O plano é o
+    // escolhido, sempre (vai na referência da assinatura).
+    const cheio = precos.valor(plano, ciclo, l.pacote_ia);
+    let cupom: Cupom | null = null;
+    if (pedido.cupom && normalizarCodigo(pedido.cupom)) {
+      const v = await precos.cupomPara(pedido.cupom, plano, ciclo, chavesDoCupom(u.id, doc));
+      if (!v.ok) return { ok: false, status: 400, code: v.code, message: v.message };
+      cupom = v.cupom;
+    }
+    const valorCobrado = cupom ? aplicarDesconto(cheio, cupom, pedido.forma) : cheio;
+    const cupomGuardado = (assinaturaId: string): CupomDaAssinatura | null =>
+      cupom ? { codigo: cupom.codigo, assinatura_id: assinaturaId, cheio, cobrancas: cobrancasComDesconto(cupom), contados: [] } : null;
+
     // Cartão: o que a tela não pediu sai do que já foi informado da outra vez.
     let cartao: Extract<ReturnType<typeof validarCartaoETitular>, { ok: true }> | null = null;
     if (pedido.forma === "CREDIT_CARD") {
@@ -878,7 +976,8 @@ export function criarCobranca(o: OpcoesCobranca) {
     if (l.assinatura_id && l.status !== "cancelada") {
       const atual = await dadosDaPrimeiraCobranca(l.assinatura_id, l.forma ?? pedido.forma);
       if (atual?.situacao === "pago") return { ok: true, ...atual };
-      const mesmoPlano = (l.plano_pedido ?? l.plano) === plano && (l.ciclo_pedido ?? l.ciclo) === ciclo;
+      // Mesmo plano e o mesmo valor (um cupom novo, ou uma promoção que mudou, pede outra assinatura).
+      const mesmoPlano = (l.plano_pedido ?? l.plano) === plano && (l.ciclo_pedido ?? l.ciclo) === ciclo && (l.valor_centavos ?? valorCobrado) === valorCobrado;
       if (atual && mesmoPlano && l.forma === pedido.forma && pedido.forma !== "CREDIT_CARD") return { ok: true, ...atual };
       // A antiga só sai depois de a nova ser criada (cartão recusado não deixa a pessoa sem nenhuma).
       antiga = l.assinatura_id;
@@ -909,7 +1008,7 @@ export function criarCobranca(o: OpcoesCobranca) {
     let assinatura: { id: string } | null = l.checkout_incerto_em ? await assinaturaPelaReferencia(cliente, u.id, antiga).catch(() => null) : null;
     // A tentativa sem resposta pode ter sido de outro plano, ciclo ou forma: aí ela sai e a nova é
     // criada (senão quem pagou o Completo anual ficaria com o Solo mensal, ou o contrário).
-    const valorEsperado = valorDaAssinatura(plano, ciclo, l.pacote_ia) / 100;
+    const valorEsperado = valorCobrado / 100;
     const r0 = assinatura as { id: string; value?: number; cycle?: string; billingType?: string } | null;
     if (r0 && (r0.value !== valorEsperado || r0.cycle !== (ciclo === "anual" ? "YEARLY" : "MONTHLY") || r0.billingType !== pedido.forma)) {
       await asaas("DELETE", `/subscriptions/${r0.id}`).catch((err) => {
@@ -919,6 +1018,9 @@ export function criarCobranca(o: OpcoesCobranca) {
     }
 
     if (!assinatura) {
+      // Com limite de usos, o cupom fica reservado antes de criar (duas compras juntas não passam do limite).
+      if (cupom && !(await precos.reservar(cupom, u.id)))
+        return { ok: false, status: 409, code: "CUPOM_ESGOTADO", message: "Este cupom acabou de esgotar." };
       // A marca entra antes do POST: se o Asaas criar e a resposta se perder, a próxima confere.
       // O plano desta tentativa fica à parte (`pedido_incerto`), preso a ela: só vira o pedido quando a
       // assinatura nova existe (resposta do Asaas ou adoção pelo webhook). O pedido da assinatura que
@@ -927,15 +1029,15 @@ export function criarCobranca(o: OpcoesCobranca) {
       const corpo = {
         customer: cliente,
         billingType: pedido.forma,
-        value: valorDaAssinatura(plano, ciclo, l.pacote_ia) / 100,
+        value: valorCobrado / 100,
         // Com dias grátis (indicação) ou período já pago (quem cancelou e voltou), a primeira cobrança
         // vence no fim deles, para não cobrar duas vezes o mesmo período; sem nenhum, hoje.
         nextDueDate: diaEmSp(
           new Date(Math.max(agora.getTime(), l.teste_ate ? new Date(l.teste_ate).getTime() : 0, l.pago_ate ? new Date(l.pago_ate).getTime() : 0)),
         ),
         cycle: ciclo === "anual" ? "YEARLY" : "MONTHLY",
-        description: `KoreOS Teo ${PLANOS[plano].nome}${temPacote(plano, l.pacote_ia) ? ` + ${PACOTE_IA.nome}` : ""}, assinatura ${ciclo}`,
-        externalReference: REFERENCIA(u.id),
+        description: `KoreOS Teo ${PLANOS[plano].nome}${temPacote(plano, l.pacote_ia) ? ` + ${PACOTE_IA.nome}` : ""}, assinatura ${ciclo}${cupom ? ` · cupom ${cupom.codigo}` : ""}`,
+        externalReference: REFERENCIA(u.id, plano, ciclo),
       };
       try {
         assinatura = await asaas<{ id: string }>(
@@ -954,6 +1056,7 @@ export function criarCobranca(o: OpcoesCobranca) {
         if (!semCerteza(err)) {
           // Recusado: nada foi criado; a tentativa sai e o pedido da assinatura atual segue como estava.
           await db.query("UPDATE assinaturas SET checkout_incerto_em = NULL, pedido_incerto = NULL WHERE usuario_id = $1", [u.id]);
+          if (cupom) await precos.liberarReserva(cupom.codigo, u.id);
           if (cartao) return { ok: false, status: 422, code: "CARTAO_RECUSADO", message: `Cartão não aprovado: ${(err as AsaasErro).descricao}` };
           throw err;
         }
@@ -966,10 +1069,10 @@ export function criarCobranca(o: OpcoesCobranca) {
     // depois de pagar"): nem quem tem dias grátis ganha o plano antes do webhook confirmar.
     await db.query(
       `UPDATE assinaturas SET assinatura_id = $2, forma = $3, checkout_incerto_em = NULL, pedido_incerto = NULL,
-         titular = COALESCE($4::jsonb, titular), plano_pedido = $5, ciclo_pedido = $6,
+         titular = COALESCE($4::jsonb, titular), plano_pedido = $5, ciclo_pedido = $6, cupom = $7::jsonb, valor_centavos = $8,
          status = CASE WHEN status IN ('teste', 'ativa', 'atrasada') THEN status ELSE 'aguardando' END, atualizado_em = now()
        WHERE usuario_id = $1`,
-      [u.id, assinatura.id, pedido.forma, cartao ? JSON.stringify(cartao.guardar) : null, plano, ciclo],
+      [u.id, assinatura.id, pedido.forma, cartao ? JSON.stringify(cartao.guardar) : null, plano, ciclo, JSON.stringify(cupomGuardado(assinatura.id)), valorCobrado],
     );
     // A nova existe: agora a antiga sai (404 é a que já não existia). Se o Asaas recusar, a equipe apaga.
     if (antiga && antiga !== assinatura.id)
@@ -992,13 +1095,16 @@ export function criarCobranca(o: OpcoesCobranca) {
         teste_ate: l.teste_ate,
         pago_ate: l.pago_ate,
         fatura_url: l.status === "ativa" || l.status === "cancelada" ? null : l.fatura_url,
-        preco_centavos: valorDaAssinatura(l.plano, l.ciclo, l.pacote_ia),
+        preco_centavos: precos.valor(l.plano, l.ciclo, l.pacote_ia),
+        valor_atual_centavos: l.assinatura_id ? l.valor_centavos : null,
+        cupom: l.cupom && !l.cupom.encerrado && l.cupom.assinatura_id === l.assinatura_id ? { codigo: l.cupom.codigo, texto: textoDaDuracao({ duracao: l.cupom.cobrancas === null ? "sempre" : "cobrancas", cobrancas: l.cupom.cobrancas }, l.ciclo) } : null,
+        recursos: (await direitosDaConta(usuarioId, l)).recursos,
         cobranca_ligada: o.ligada,
         plano: l.plano,
         ciclo: l.ciclo,
         pacote_ia: temPacote(l.plano, l.pacote_ia),
         pacote: { nome: PACOTE_IA.nome, mensal_centavos: precoDoPacote("mensal"), anual_centavos: precoDoPacote("anual") },
-        planos: catalogo(),
+        planos: precos.catalogoComPromocao(),
         garantia_ate: garantiaAte(l),
         // O pacote guardado (pode estar ligado num plano que não o usa): o checkout cobra se o plano escolhido o aceitar.
         pacote_guardado: l.pacote_ia,
@@ -1023,6 +1129,45 @@ export function criarCobranca(o: OpcoesCobranca) {
 
     async temAcesso(usuarioId: string): Promise<boolean> {
       return temAcesso(await linha(usuarioId));
+    },
+
+    /** Promoções e cupons (precos.ts), para as rotas do admin e o checkout. */
+    precos,
+
+    /** O que a conta pode usar: o plano, o pacote e o ajuste do admin (planos.ts: direitosDe). */
+    async direitos(usuarioId: string): Promise<Direitos> {
+      return direitosDaConta(usuarioId, await linha(usuarioId));
+    },
+
+    /** O ajuste da conta, como está guardado (para o admin editar). */
+    async ajusteDeDireitos(usuarioId: string) {
+      const r = await db.query<{ recursos: AjusteDeDireitos["recursos"]; limites: AjusteDeDireitos["limites"]; nota: string | null; atualizado_por: string | null; atualizado_em: Date }>(
+        "SELECT recursos, limites, nota, atualizado_por, atualizado_em FROM direitos_conta WHERE usuario_id = $1",
+        [usuarioId],
+      );
+      return r.rows[0] ?? null;
+    },
+
+    /** Grava o ajuste da conta (recurso true/false/ausente; limite em dólares ou ausente). */
+    async ajustarDireitos(usuarioId: string, ajuste: AjusteDeDireitos, nota: string | null, quem: string): Promise<Direitos> {
+      await db.query(
+        `INSERT INTO direitos_conta (usuario_id, recursos, limites, nota, atualizado_por, atualizado_em) VALUES ($1, $2::jsonb, $3::jsonb, $4, $5, now())
+         ON CONFLICT (usuario_id) DO UPDATE SET recursos = $2::jsonb, limites = $3::jsonb, nota = $4, atualizado_por = $5, atualizado_em = now()`,
+        [usuarioId, JSON.stringify(ajuste.recursos ?? {}), JSON.stringify(ajuste.limites ?? {}), nota, quem],
+      );
+      return direitosDaConta(usuarioId, await linha(usuarioId));
+    },
+
+    /** Confere o cupom na tela, antes de pagar: o valor com desconto e por quanto tempo. */
+    async conferirCupom(usuarioId: string, codigo: unknown, plano: unknown, ciclo: unknown, forma: unknown) {
+      const l = await linha(usuarioId);
+      const pl = ehPlano(plano) ? plano : l.plano;
+      const ci = ehCiclo(ciclo) ? ciclo : l.ciclo;
+      const fo = FORMAS.has(forma as FormaAsaas) ? (forma as FormaAsaas) : "PIX";
+      const v = await precos.cupomPara(codigo, pl, ci, chavesDoCupom(usuarioId, l.documento));
+      if (!v.ok) return v;
+      const cheio = precos.valor(pl, ci, l.pacote_ia);
+      return { ok: true as const, codigo: v.cupom.codigo, cheio_centavos: cheio, valor_centavos: aplicarDesconto(cheio, v.cupom, fo), texto: textoDaDuracao(v.cupom, ci) };
     },
 
     /**
@@ -1300,7 +1445,8 @@ export function criarCobranca(o: OpcoesCobranca) {
       const ref = String(pagamento?.externalReference ?? evento.subscription?.externalReference ?? "");
       const assinaturaId = String(pagamento?.subscription ?? evento.subscription?.id ?? "");
       const ajuste = ref.startsWith(REF_AJUSTE);
-      let usuario = ref.startsWith("teo|") ? ref.slice(4) : ajuste ? ref.slice(REF_AJUSTE.length) : "";
+      const doRef = lerReferencia(ref);
+      let usuario = doRef?.usuario ?? (ajuste ? ref.slice(REF_AJUSTE.length) : "");
       if (!usuario && assinaturaId) {
         const r = await db.query<{ usuario_id: string }>("SELECT usuario_id FROM assinaturas WHERE assinatura_id = $1", [assinaturaId]);
         usuario = r.rows[0]?.usuario_id ?? "";
@@ -1386,7 +1532,7 @@ export function criarCobranca(o: OpcoesCobranca) {
             await alertar(`✅ Teo: disputa do chargeback ${pagamento.id} (R$ ${pagamento.value}) ganha. A conta ${usuario} tem acesso até ${diaEmSp(ate)}, sem renovação.`);
           } else if (pagou) {
             if (!pagamento?.dueDate) return null;
-            const r = await aplicarPagamento(usuario, assinaturaId, pagamento.dueDate, pagamento.id, Number(pagamento.value));
+            const r = await aplicarPagamento(usuario, assinaturaId, pagamento.dueDate, pagamento.id, Number(pagamento.value), doRef);
             if (!r.aplicou) return null;
             planoMudou = r.planoMudou;
           } else if (devolveu) {
@@ -1476,16 +1622,16 @@ export function criarCobranca(o: OpcoesCobranca) {
         [agora],
       );
       for (const a of abertas.rows) {
-        const pagas: { id: string; dueDate?: string; value?: number }[] = [];
+        const pagas: { id: string; dueDate?: string; value?: number; externalReference?: string }[] = [];
         for (const st of ["RECEIVED", "CONFIRMED"]) {
-          const r = await asaas<{ data?: { id: string; dueDate?: string; value?: number }[] }>("GET", `/subscriptions/${a.assinatura_id}/payments?status=${st}&limit=100`).catch(() => ({ data: [] }));
+          const r = await asaas<{ data?: { id: string; dueDate?: string; value?: number; externalReference?: string }[] }>("GET", `/subscriptions/${a.assinatura_id}/payments?status=${st}&limit=100`).catch(() => ({ data: [] }));
           pagas.push(...(r.data ?? []));
         }
         for (const p of pagas) {
           if (!p.dueDate) continue;
           const cobre = somarMeses(new Date(`${p.dueDate}T12:00:00Z`), a.ciclo === "anual" ? 12 : 1);
           if (a.pago_ate && new Date(a.pago_ate) >= cobre) continue;
-          const r = await aplicarPagamento(a.usuario_id, a.assinatura_id, p.dueDate, p.id, p.value).catch(() => null);
+          const r = await aplicarPagamento(a.usuario_id, a.assinatura_id, p.dueDate, p.id, p.value, lerReferencia(p.externalReference)).catch(() => null);
           if (r?.aplicou) mudaram.add(a.usuario_id);
         }
       }
@@ -1643,7 +1789,7 @@ export function criarCobranca(o: OpcoesCobranca) {
       return {
         cobranca_ligada: o.ligada,
         preco_centavos: precoCentavos("solo", "mensal"),
-        planos: catalogo(),
+        planos: precos.catalogoComPromocao(),
         garantia_dias: o.garantiaDias,
         resumo: {
           contas: contas.length,

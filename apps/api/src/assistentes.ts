@@ -8,6 +8,7 @@
  * outra pessoa. O produto (`produto.ts`) guarda a tabela `assistentes`, sobe e vigia os
  * processos e faz o pareamento do WhatsApp.
  */
+import { direitosDe, type AjusteDeDireitos, type Direitos } from "./planos.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -298,6 +299,7 @@ export function ambienteDoAssistente(
   conexoes: Conexao[] = [],
   plano: "solo" | "duo" | "completo" = "solo",
   pacote = false,
+  direitos?: Direitos,
 ): Record<string, string> {
   const google = conexoes.find((c) => c.provedor === "google");
   const microsoft = conexoes.find((c) => c.provedor === "microsoft");
@@ -336,6 +338,9 @@ export function ambienteDoAssistente(
     TEO_PLANO: plano,
     // Pacote "Teo responde no WhatsApp" (planos.ts): no Solo e no Duo, o Teo responde no grupo.
     TEO_PACOTE_IA: pacote ? "1" : "0",
+    // Os direitos (planos.ts: recursos e limites, com o ajuste da conta feito no admin): o processo
+    // decide por eles, não pelo nome do plano.
+    TEO_DIREITOS: JSON.stringify(direitos ?? direitosDe(plano, pacote)),
     // Avisos vão para a central do produto (Telegram do Teo, notificação do site, WhatsApp do
     // KoreOS), no mesmo container; sem canal ligado, o assistente usa o chat consigo mesmo.
     TEO_AVISOS_URL: `http://127.0.0.1:${base.PORT || 3100}/interno/avisos/${a.id}`,
@@ -365,11 +370,14 @@ export function ambienteDoAssistente(
   };
 }
 
-/** O plano da assinatura da pessoa; sem linha (ou sem a tabela, nos testes), Solo. */
-async function planoDoUsuario(db: Db, usuarioId: string): Promise<{ plano: "solo" | "duo" | "completo"; pacote: boolean }> {
+/** O plano da assinatura da pessoa e os direitos (com o ajuste do admin); sem linha (ou sem a tabela, nos testes), Solo. */
+async function planoDoUsuario(db: Db, usuarioId: string): Promise<{ plano: "solo" | "duo" | "completo"; pacote: boolean; direitos: Direitos }> {
   const r = await db.query<{ plano: string; pacote_ia: boolean }>("SELECT plano, pacote_ia FROM assinaturas WHERE usuario_id = $1", [usuarioId]).catch(() => null);
   const p = r?.rows[0]?.plano;
-  return { plano: p === "duo" || p === "completo" ? p : "solo", pacote: Boolean(r?.rows[0]?.pacote_ia) };
+  const plano = p === "duo" || p === "completo" ? p : "solo";
+  const pacote = Boolean(r?.rows[0]?.pacote_ia);
+  const aj = await db.query<AjusteDeDireitos>("SELECT recursos, limites FROM direitos_conta WHERE usuario_id = $1", [usuarioId]).catch(() => null);
+  return { plano, pacote, direitos: direitosDe(plano, pacote, aj?.rows[0] ?? null) };
 }
 
 export function criarSupervisor(o: OpcoesSupervisor) {
@@ -384,7 +392,7 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     if ((atual && !atual.parar) || iniciando.has(a.id)) return;
     iniciando.add(a.id);
     let conexoes: Conexao[];
-    let plano: { plano: "solo" | "duo" | "completo"; pacote: boolean } = { plano: "solo", pacote: false };
+    let plano: { plano: "solo" | "duo" | "completo"; pacote: boolean; direitos?: Direitos } = { plano: "solo", pacote: false };
     try {
       conexoes = await conexoesDe(o.db, a.id);
       plano = await planoDoUsuario(o.db, a.user_id);
@@ -393,7 +401,7 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     }
     if (processos.has(a.id)) return;
     const [cmd, ...args] = o.comando ?? [process.execPath, entrada];
-    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes, plano.plano, plano.pacote), stdio: ["ignore", "pipe", "pipe"] });
+    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes, plano.plano, plano.pacote, plano.direitos), stdio: ["ignore", "pipe", "pipe"] });
     const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0 };
     processos.set(a.id, reg);
     // O log do assistente sai no log do produto, marcado com o id (nunca o número).
