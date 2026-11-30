@@ -108,7 +108,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
       { id: "pay_boleto", status: "RECEIVED", billingType: "BOLETO", value: 39 },
       { id: "pay_futura", status: "PENDING", billingType: "UNDEFINED", value: 39 },
     ];
-    const r = await c.cancelar("u1");
+    const r = await c.cancelar("u1", undefined, { reembolso: true });
     expect(r).toEqual({ garantia: true, estornadas: ["pay_cartao"], manual: [{ id: "pay_boleto", valor: 39 }] });
     expect(pedidos.some((p) => p.metodo === "DELETE" && p.url.endsWith("/subscriptions/sub_1"))).toBe(true);
     expect(pedidos.some((p) => p.url.endsWith("/payments/pay_cartao/refund"))).toBe(true);
@@ -121,7 +121,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await pagar(c, "evt_3");
     await db.query("UPDATE assinaturas SET primeiro_pagamento_em = now() - interval '10 days', pago_ate = now() + interval '20 days' WHERE usuario_id = 'u1'");
     pagas = [{ id: "pay_cartao", status: "CONFIRMED", billingType: "CREDIT_CARD", value: 39 }];
-    expect(await c.cancelar("u1")).toEqual({ garantia: false, estornadas: [], manual: [] });
+    expect(await c.cancelar("u1", undefined, { reembolso: true })).toEqual({ garantia: false, estornadas: [], manual: [] });
     expect(pedidos.some((p) => p.url.includes("/refund"))).toBe(false);
     expect(await c.temAcesso("u1")).toBe(true);
   });
@@ -364,7 +364,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await pagar(c, "evt_g");
     pagas = [{ id: "pay_m", status: "RECEIVED", billingType: "PIX", value: 39 }];
     ajustesPagos = [{ id: "pay_aj", status: "CONFIRMED", billingType: "CREDIT_CARD", value: 50 }];
-    const r = await c.cancelar("u1");
+    const r = await c.cancelar("u1", undefined, { reembolso: true });
     expect(r.estornadas.sort()).toEqual(["pay_aj", "pay_m"]);
   });
 
@@ -399,9 +399,9 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await c.assinar(ana, pix);
     await pagar(c, "evt_dc");
     pagas = [{ id: "pay_m", status: "RECEIVED", billingType: "BOLETO", value: 39 }];
-    const r1 = await c.cancelar("u1", "ana@x.com");
+    const r1 = await c.cancelar("u1", "ana@x.com", { reembolso: true });
     expect(r1.manual).toEqual([{ id: "pay_m", valor: 39 }]);
-    expect(await c.cancelar("u1", "ana@x.com")).toEqual({ garantia: false, estornadas: [], manual: [] });
+    expect(await c.cancelar("u1", "ana@x.com", { reembolso: true })).toEqual({ garantia: false, estornadas: [], manual: [] });
     expect((await db.query("SELECT situacao FROM estornos WHERE pagamento_id = 'pay_m'")).rows[0].situacao).toBe("manual");
     expect((await c.situacao("u1")).plano).toBe("solo");
   });
@@ -422,5 +422,15 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await db.query("UPDATE assinaturas SET status = 'atrasada', pago_ate = now() - interval '20 days' WHERE usuario_id = 'u1'");
     await c2.conciliar();
     expect(await c.situacao("u1")).toMatchObject({ status: "cancelada", acesso: false });
+  });
+  it("na garantia, quem não pede o reembolso só cancela e usa até o fim do período", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_sr");
+    pagas = [{ id: "pay_m", status: "RECEIVED", billingType: "PIX", value: 39 }];
+    pedidos = [];
+    expect(await c.cancelar("u1", "ana@x.com")).toEqual({ garantia: false, estornadas: [], manual: [] });
+    expect(pedidos.some((p) => p.url.includes("/refund"))).toBe(false);
+    expect(await c.situacao("u1")).toMatchObject({ status: "cancelada", acesso: true });
   });
 });

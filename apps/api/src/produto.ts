@@ -30,7 +30,7 @@ import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
-import { AsaasErro, criarCobranca, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
+import { AsaasErro, criarCobranca, TOLERANCIA_DIAS, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
 import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
 import { criarFrota } from "./frota.js";
 import { MODELO_TRANSCRICAO_NUVEM, transcrever } from "./transcricao.js";
@@ -265,7 +265,7 @@ app.post<{ Body: { confirmacao?: string } }>("/api/teo/conta/excluir", async (re
   // Antes de apagar: a assinatura do Asaas é encerrada, senão o cartão seguiria sendo cobrado
   // de uma conta que não existe mais. Se o Asaas não confirmar, a conta fica e a pessoa tenta de novo.
   try {
-    const c = await cobranca.cancelar(user.id, user.email);
+    const c = await cobranca.cancelar(user.id, user.email, { reembolso: true });
     // Boleto (ou estorno recusado) na garantia: a equipe devolve por Pix. A conta some logo depois,
     // então o aviso leva o e-mail e as cobranças.
     if (c.manual.length) {
@@ -1080,6 +1080,33 @@ async function conciliarCobranca() {
   }
 }
 setInterval(() => void conciliarCobranca(), 15 * 60_000).unref();
+
+// O Teo avisa no grupo antes de parar (Lucas, 29/11/2026): quem cancelou, nos 3 últimos dias do
+// período; quem não pagou, durante os 2 dias de tolerância, com o dia em que para. Um aviso por dia,
+// pela central (o grupo 🤖 Teo primeiro): ela é do produto e entrega mesmo com o assistente parado.
+async function avisarFimDoAcesso() {
+  if (!cobrancaLigada) return;
+  const r = await db.query<{ usuario_id: string; status: string; pago_ate: Date; fatura_url: string | null; assistente: string }>(
+    `SELECT a.usuario_id, a.status, a.pago_ate, a.fatura_url, s.id AS assistente
+       FROM assinaturas a JOIN assistentes s ON s.user_id = a.usuario_id
+      WHERE NOT a.isento AND a.pago_ate IS NOT NULL AND s.estado = 'conectado'
+        AND a.pago_ate + make_interval(days => $1::int) > now()
+        AND (a.status IN ('cancelada', 'atrasada') AND a.pago_ate < now() + interval '3 days' OR a.status <> 'cancelada' AND a.pago_ate < now())
+        AND (a.aviso_fim_em IS NULL OR a.aviso_fim_em < (now() AT TIME ZONE 'America/Sao_Paulo')::date)`,
+    [TOLERANCIA_DIAS],
+  );
+  const dia = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit" });
+  for (const x of r.rows) {
+    const ajustes = `${cfg.URL_PUBLICA.replace(/\/+$/, "")}/ajustes`;
+    const texto =
+      x.status === "cancelada"
+        ? `📅 A sua assinatura do Teo termina ${dia(new Date(x.pago_ate))}. Depois disso eu paro de ler e de avisar. Se quiser continuar: ${ajustes}`
+        : `⚠️ O pagamento do Teo não caiu. Eu paro ${dia(new Date(new Date(x.pago_ate).getTime() + TOLERANCIA_DIAS * 86400_000))}. Para eu seguir ligado, pague aqui: ${x.fatura_url ?? ajustes}`;
+    const canais = await central.entregar(x.assistente, { texto }).catch(() => [] as string[]);
+    if (canais.length) await db.query("UPDATE assinaturas SET aviso_fim_em = (now() AT TIME ZONE 'America/Sao_Paulo')::date WHERE usuario_id = $1", [x.usuario_id]);
+  }
+}
+setInterval(() => void avisarFimDoAcesso().catch((err) => app.log.warn({ err: String(err).slice(0, 200) }, "aviso de fim do acesso falhou")), 60 * 60_000).unref();
 setTimeout(() => void recompensarIndicacoes(), 60_000).unref();
 
 // Indique e ganhe: o link e os números de quem indica, e o registro de quem chegou pelo link.
@@ -1158,13 +1185,14 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   return r;
 });
 
-app.post<{ Body: { motivo?: unknown } }>("/api/teo/assinatura/cancelar", async (req, reply) => {
+app.post<{ Body: { motivo?: unknown; reembolso?: unknown } }>("/api/teo/assinatura/cancelar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   let r: Awaited<ReturnType<typeof cobranca.cancelar>>;
   try {
-    r = await cobranca.cancelar(user.id, user.email);
+    // Reembolso só se a pessoa escolheu (e se ainda está nos dias da garantia).
+    r = await cobranca.cancelar(user.id, user.email, { reembolso: req.body?.reembolso === true });
   } catch (err) {
     if (err instanceof TrocaEmAndamento) return reply.code(409).send({ erro: err.message });
     req.log.warn({ err: String(err).slice(0, 200) }, "cancelamento falhou");

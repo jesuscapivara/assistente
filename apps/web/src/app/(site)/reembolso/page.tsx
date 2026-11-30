@@ -37,8 +37,9 @@ const SECOES: SecaoLegal[] = [
         </p>
         <h3>Como cancelar</h3>
         <p>
-          Em <strong>Ajustes → Assinatura → Cancelar assinatura</strong>, e confirme. Dentro da garantia, a assinatura é encerrada na
-          hora, junto com o acesso. Cancelar não apaga os seus dados: para apagar, exclua a conta em Ajustes.
+          Em <strong>Ajustes → Assinatura → Cancelar assinatura</strong>, e confirme. Dentro da garantia, você escolhe: só cancelar e
+          seguir usando até o fim do período já pago, ou pedir o reembolso, e aí o Teo para na hora. Cancelar não apaga os seus dados:
+          para apagar, exclua a conta em Ajustes.
         </p>
       </>
     ),

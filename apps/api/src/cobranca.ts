@@ -131,8 +131,8 @@ const DIA = 86400_000;
 const DURACAO: Record<Ciclo, number> = { mensal: (365.25 / 12) * DIA, anual: 365.25 * DIA };
 /** Referência da cobrança avulsa da diferença de uma troca. */
 const REF_AJUSTE = "teo-ajuste|";
-/** Dias de atraso (depois do fim do período pago) até a assinatura ser encerrada. */
-const INADIMPLENCIA_DIAS = 15;
+/** Dias de atraso (depois do fim do período pago) até a assinatura ser encerrada: os mesmos da tolerância (TOLERANCIA_DIAS). */
+const INADIMPLENCIA_DIAS = 2;
 /** Eventos que devolvem o dinheiro (estorno, chargeback, recebimento em dinheiro desfeito). */
 const ESTORNO = new Set(["PAYMENT_REFUNDED", "PAYMENT_CHARGEBACK_REQUESTED", "PAYMENT_CHARGEBACK_DISPUTE", "PAYMENT_RECEIVED_IN_CASH_UNDONE"]);
 
@@ -209,8 +209,11 @@ const PAGO = new Set(["CONFIRMED", "RECEIVED"]);
 const ABERTA = new Set(["PENDING", "OVERDUE", "AWAITING_RISK_ANALYSIS"]);
 const ESTORNAVEL = new Set(["CREDIT_CARD", "PIX"]);
 
-/** Dias de tolerância depois do vencimento, antes de cortar (Pix e boleto levam um tempo). */
-const TOLERANCIA_DIAS = 3;
+/**
+ * Dias de tolerância depois do fim do período pago, antes de cortar (Lucas, 29/11/2026: "no máximo
+ * dois dias, e depois encerra"; Pix e boleto levam um tempo). O Teo avisa no grupo antes de parar.
+ */
+export const TOLERANCIA_DIAS = 2;
 export const REFERENCIA = (usuarioId: string) => `teo|${usuarioId}`;
 
 export function soDigitos(doc: string): string | null {
@@ -893,20 +896,21 @@ export function criarCobranca(o: OpcoesCobranca) {
     },
 
     /**
-     * Cancela. Dentro da garantia: encerra a assinatura, corta o acesso, volta ao Solo e devolve tudo
-     * o que foi pago (mensalidades e diferenças de troca): cartão e Pix pelo Asaas; boleto vira
+     * Cancela. Sempre encerra a renovação, e o acesso (e o pacote) seguem até o fim do período pago.
+     * Dentro da garantia, a pessoa pode escolher o reembolso (Lucas, 29/11/2026: "dar a opção de só
+     * cancelar e usar até o fim ou pedir reembolso"): aí o acesso é cortado, volta ao Solo e tudo o
+     * que foi pago volta (mensalidades e diferenças de troca): cartão e Pix pelo Asaas; boleto vira
      * devolução manual por Pix. Cada devolução é registrada em `estornos` ANTES de apagar a assinatura,
-     * e o laço tenta de novo o que não saiu. Fora da garantia: só encerra a renovação; o acesso (e o
-     * pacote) seguem até o fim do período pago. Uma vez só (dois cliques não devolvem em dobro).
+     * e o laço tenta de novo o que não saiu. Uma vez só (dois cliques não devolvem em dobro).
      */
-    async cancelar(usuarioId: string, email?: string): Promise<ResultadoCancelamento> {
+    async cancelar(usuarioId: string, email?: string, opcoes: { reembolso?: boolean } = {}): Promise<ResultadoCancelamento> {
       await linha(usuarioId);
       if (!(await travar(usuarioId))) throw new TrocaEmAndamento();
       try {
         const l = await linha(usuarioId);
         if (l.status === "cancelada" && !l.assinatura_id) return { garantia: false, estornadas: [], manual: [] };
         const desde = l.primeiro_pagamento_em ? new Date(l.primeiro_pagamento_em) : null;
-        const garantia = Boolean(desde && Date.now() - desde.getTime() <= o.garantiaDias * DIA);
+        const garantia = Boolean(opcoes.reembolso && desde && Date.now() - desde.getTime() <= o.garantiaDias * DIA);
         type Paga = { id: string; status: string; billingType: string; value: number };
         let pagas: Paga[] = [];
         if (garantia && l.assinatura_id) {

@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * Cancelar a assinatura do Teo, no mesmo formato do KoreOS (`CancelSubscriptionModal.jsx`): antes
- * de confirmar, diz até quando fica o acesso e se há reembolso. Dentro da garantia, o Teo para na
- * hora e o valor volta; fora dela, segue até o fim do período pago e nada mais é cobrado.
+ * Cancelar a assinatura do Teo. Quem cancela usa até o fim do período pago e nada mais é cobrado.
+ * Nos primeiros dias (a garantia), a pessoa escolhe (Lucas, 29/11/2026): só cancelar e seguir usando
+ * até o fim do período, ou parar na hora e receber o dinheiro de volta.
  */
 import { useState, type FormEvent } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, CalendarCheck, Undo2 } from "lucide-react";
 import { Alert, Button, Modal, ModalBody, ModalFooter, ModalHeader } from "ui";
 
 type Props = {
@@ -21,24 +21,11 @@ type Props = {
 
 export function CancelarModal({ open, onClose, naGarantia, garantiaDias, pagoAte, onCancelado }: Props) {
   const [motivo, setMotivo] = useState("");
+  const [reembolso, setReembolso] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-
-  const resumo = naGarantia ? (
-    <>
-      Você está dentro dos {garantiaDias} dias de garantia. A assinatura será cancelada <strong>imediatamente</strong>.
-    </>
-  ) : (
-    <>A renovação do Teo será cancelada.</>
-  );
-  const acesso = naGarantia
-    ? "O Teo para de ler e avisar na hora. A sua memória fica guardada se você voltar."
-    : pagoAte
-      ? `Você mantém o Teo até ${pagoAte}. Não haverá novas cobranças depois dessa data.`
-      : "Você mantém o Teo até o fim do período já pago. Não haverá novas cobranças depois dele.";
-  const reembolso = naGarantia
-    ? "O valor volta inteiro: no cartão e no Pix, o estorno é automático pelo Asaas; no boleto, a equipe pede a sua chave Pix por e-mail e devolve em até 5 dias úteis."
-    : "Sem reembolso do período já pago, conforme os termos de uso.";
+  const devolve = naGarantia && reembolso;
+  const ate = pagoAte ? `até ${pagoAte}` : "até o fim do período já pago";
 
   const confirmar = async (e: FormEvent) => {
     e.preventDefault();
@@ -48,7 +35,7 @@ export function CancelarModal({ open, onClose, naGarantia, garantiaDias, pagoAte
       const r = await fetch("/api/teo/assinatura/cancelar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ motivo: motivo.trim().slice(0, 500) }),
+        body: JSON.stringify({ motivo: motivo.trim().slice(0, 500), reembolso: devolve }),
       });
       const j = (await r.json().catch(() => null)) as { garantia?: boolean; manual?: unknown[]; erro?: string } | null;
       if (!r.ok) throw new Error(j?.erro || "Não foi possível cancelar agora.");
@@ -61,6 +48,24 @@ export function CancelarModal({ open, onClose, naGarantia, garantiaDias, pagoAte
     }
   };
 
+  const opcao = (ativo: boolean, Icone: typeof CalendarCheck, titulo: string, texto: string, escolher: () => void) => (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={ativo}
+      onClick={escolher}
+      className={`flex w-full gap-3 rounded-xl border-2 p-3 text-left transition-colors ${
+        ativo ? "border-[var(--color-primary)] bg-[var(--color-surface-hover)]" : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
+      }`}
+    >
+      <Icone size={20} className="mt-0.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden />
+      <span>
+        <strong className="block text-sm text-[var(--color-text-primary)]">{titulo}</strong>
+        <span className="text-[13px] text-[var(--color-text-secondary)]">{texto}</span>
+      </span>
+    </button>
+  );
+
   return (
     <Modal open={open} onClose={onClose} size="md" closeOnOverlayClick={!enviando}>
       <ModalHeader onClose={onClose} descricao="O motivo é opcional, mas ajuda a melhorar o Teo.">
@@ -68,17 +73,35 @@ export function CancelarModal({ open, onClose, naGarantia, garantiaDias, pagoAte
       </ModalHeader>
       <form onSubmit={confirmar}>
         <ModalBody className="space-y-4">
+          {naGarantia ? (
+            <div role="radiogroup" aria-label="Como cancelar" className="space-y-2">
+              <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+                Você está nos {garantiaDias} primeiros dias da assinatura. Escolha como prefere:
+              </p>
+              {opcao(!reembolso, CalendarCheck, "📅 Cancelar e usar até o fim", `O Teo segue ${ate}. Depois disso, nada mais é cobrado.`, () => setReembolso(false))}
+              {opcao(
+                reembolso,
+                Undo2,
+                "↩️ Parar agora e receber o dinheiro de volta",
+                "O Teo para na hora e o valor volta inteiro. A sua memória fica guardada se você voltar.",
+                () => setReembolso(true),
+              )}
+            </div>
+          ) : null}
           <div className="flex gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-hover)] p-4 text-sm text-[var(--color-text-secondary)]">
             <AlertTriangle size={18} className="mt-0.5 shrink-0 text-[var(--kore-warning)]" />
             <div className="space-y-2">
-              <p className="m-0">{resumo}</p>
               <div>
                 <strong className="block text-[var(--color-text-primary)]">Acesso</strong>
-                <span>{acesso}</span>
+                <span>{devolve ? "O Teo para de ler e avisar na hora." : `Você mantém o Teo ${ate}. Não haverá novas cobranças.`}</span>
               </div>
               <div>
                 <strong className="block text-[var(--color-text-primary)]">Reembolso</strong>
-                <span>{reembolso}</span>
+                <span>
+                  {devolve
+                    ? "O valor volta inteiro: no cartão e no Pix, o estorno é automático pelo Asaas; no boleto, a equipe pede a sua chave Pix por e-mail e devolve em até 5 dias úteis."
+                    : "Sem reembolso do período já pago, que você continua usando."}
+                </span>
               </div>
             </div>
           </div>
@@ -100,7 +123,7 @@ export function CancelarModal({ open, onClose, naGarantia, garantiaDias, pagoAte
             Voltar
           </Button>
           <Button type="submit" variant="danger" size="sm" loading={enviando} disabled={enviando}>
-            Confirmar cancelamento
+            {devolve ? "Cancelar e pedir o reembolso" : "Confirmar cancelamento"}
           </Button>
         </ModalFooter>
       </form>

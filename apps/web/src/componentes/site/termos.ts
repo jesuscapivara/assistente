@@ -122,9 +122,11 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
     titulo: `11. Garantia de ${DIAS_GARANTIA} Dias e Cancelamento`,
     texto: `11.1 Garantia de ${DIAS_GARANTIA} (sete) dias: cancelando nos ${DIAS_GARANTIA} primeiros dias depois do primeiro pagamento, devolvemos tudo o que você pagou, sem pergunta. A garantia inclui o direito de arrependimento do art. 49 do Código de Defesa do Consumidor e não o reduz.
 
-11.2 Dentro da garantia, o Teo para na hora, e a devolução segue a forma de pagamento: no cartão e no Pix, o estorno é feito pelo Asaas; no boleto, que não aceita estorno, devolvemos por Pix.
+11.2 Dentro da garantia, você escolhe: só cancelar e seguir usando o Teo até o fim do período já pago, ou pedir o reembolso. Com o reembolso, o Teo para na hora, e a devolução segue a forma de pagamento: no cartão e no Pix, o estorno é feito pelo Asaas; no boleto, que não aceita estorno, devolvemos por Pix.
 
 11.3 Depois dos ${DIAS_GARANTIA} dias, você cancela quando quiser: a renovação é encerrada e o Teo segue até o fim do período já pago, sem devolução proporcional.
+
+11.3.1 Se um pagamento não cair, o Teo segue por até 2 (dois) dias depois do fim do período pago, avisa no grupo do Teo antes de parar e, passado esse prazo, a assinatura é encerrada; para voltar, basta assinar de novo.
 
 11.4 O cancelamento é feito em Ajustes → Assinatura → Cancelar assinatura. Os detalhes estão na Política de Reembolso.
 
