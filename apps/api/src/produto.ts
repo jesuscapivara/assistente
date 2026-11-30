@@ -5,7 +5,7 @@
  * login (F1) e, desde a F2, um assistente por pessoa, cada um num processo próprio que
  * roda o `index.ts` com o ambiente dela (ver `assistentes.ts`).
  */
-import { recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "./indicacao.js";
+import { numeroEmOutraConta, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "./indicacao.js";
 import { limitesDo, situacaoDoUso } from "./franquia.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
@@ -198,8 +198,7 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
   const numero = normalizarNumero(req.body?.numero);
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
   // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
-  const doNumero = await registrarNumero(db, user.id, numero);
-  if (!doNumero.ok) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
+  if (await numeroEmOutraConta(db, user.id, numero)) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
 
   const a = await criarAssistente(db, cofre, user.id, user.name);
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
@@ -593,8 +592,7 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, re
   const numero = normalizarNumero(req.body?.numero);
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
   // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
-  const doNumero = await registrarNumero(db, user.id, numero);
-  if (!doNumero.ok) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
+  if (await numeroEmOutraConta(db, user.id, numero)) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
   const a = await criarAssistente(db, cofre, user.id, user.name);
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
   const token = cofre.decifrar(a.token_instancia);
@@ -1067,7 +1065,7 @@ async function recompensarIndicacoes() {
 setInterval(() => void recompensarIndicacoes(), 60 * 60_000).unref();
 
 // Conciliação com o Asaas (cobranca.conciliar): pagamento que o webhook perdeu, inadimplência de 15
-// dias, diferença de troca esquecida e devoluções da garantia que não saíram. A cada 15 min.
+// dias úteis, plano pedido que começa, diferença de troca pendente e devoluções da garantia. A cada 15 min.
 async function conciliarCobranca() {
   const mudaram = await cobranca.conciliar().catch((err) => {
     app.log.warn({ err: String(err).slice(0, 200) }, "conciliação com o Asaas falhou");
@@ -1091,7 +1089,7 @@ async function avisarFimDoAcesso() {
        FROM assinaturas a JOIN assistentes s ON s.user_id = a.usuario_id
       WHERE NOT a.isento AND a.pago_ate IS NOT NULL AND s.estado = 'conectado'
         AND a.pago_ate + make_interval(days => $1::int) > now()
-        AND (a.status IN ('cancelada', 'atrasada') AND a.pago_ate < now() + interval '3 days' OR a.status <> 'cancelada' AND a.pago_ate < now())
+        AND (a.status = 'cancelada' AND a.pago_ate < now() + interval '3 days' OR a.status = 'atrasada' OR a.status = 'ativa' AND a.pago_ate < now() - interval '12 hours')
         AND (a.aviso_fim_em IS NULL OR a.aviso_fim_em < (now() AT TIME ZONE 'America/Sao_Paulo')::date)`,
     [TOLERANCIA_DIAS],
   );
@@ -1157,6 +1155,19 @@ app.get<{ Querystring: { plano?: string; ciclo?: string; pacote?: string } }>("/
 
 // Checkout dentro do Teo (como o do KoreOS): cartão, Pix ou boleto. O corpo traz o cartão: ele
 // vai ao Asaas e não é gravado nem logado (o log do Fastify leva só método e caminho).
+/**
+ * Recusas de cartão por conta e por IP (em memória: reiniciar zera). Sem limite, o checkout servia para
+ * testar cartão roubado na conta do Asaas, que é a mesma do KoreOS (risco de bloqueio e de chargeback).
+ */
+const recusasDeCartao = new Map<string, number[]>();
+const LIMITE_RECUSAS_HORA = 5;
+function recusasRecentes(chave: string): number {
+  const agora = Date.now();
+  const lista = (recusasDeCartao.get(chave) ?? []).filter((t) => agora - t < 3600_000);
+  recusasDeCartao.set(chave, lista);
+  return lista.length;
+}
+
 app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
@@ -1164,6 +1175,13 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   if (!cfg.ASAAS_API_KEY) return reply.code(503).send({ code: "SEM_COBRANCA", message: "A cobrança ainda não está ligada." });
   const b = req.body ?? {};
   const ip = ipDoCliente(req) ?? "";
+  if (String(b.forma ?? "") === "CREDIT_CARD") {
+    // Cartão só com o e-mail confirmado (Pix e boleto não, que não servem para testar cartão).
+    if (!user.emailVerified)
+      return reply.code(403).send({ code: "EMAIL_NAO_CONFIRMADO", message: "Confirme o seu e-mail para pagar com cartão (mandamos um link). Pix e boleto já funcionam." });
+    if (recusasRecentes(`u:${user.id}`) >= LIMITE_RECUSAS_HORA || (ip && recusasRecentes(`ip:${ip}`) >= LIMITE_RECUSAS_HORA))
+      return reply.code(429).send({ code: "MUITAS_RECUSAS", message: "Muitas tentativas com cartão recusado. Tente de novo em uma hora, ou pague por Pix." });
+  }
   const r = await cobranca.assinar(
     { id: user.id, nome: user.name, email: user.email },
     {
@@ -1178,6 +1196,7 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   );
   reply.header("Cache-Control", "no-store");
   if (!r.ok) {
+    if (r.code === "CARTAO_RECUSADO") for (const chave of [`u:${user.id}`, ip ? `ip:${ip}` : ""]) if (chave) recusasDeCartao.set(chave, [...(recusasDeCartao.get(chave) ?? []), Date.now()]);
     req.log.warn({ usuario: user.id, code: r.code }, "checkout do Teo recusado");
     return reply.code(r.status).send({ code: r.code, message: r.message });
   }
@@ -1539,8 +1558,10 @@ app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero
   if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
   const numero = normalizarNumero(req.body?.numero);
   const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [req.params.id])).rows[0];
-  if (!a || !numero || numero === a.numero) return { ok: true };
+  if (!a || !numero) return { ok: true };
   const r = await registrarNumero(db, a.user_id, numero);
+  // O mesmo número digitado: só fica comprovado (e passa a valer para a indicação).
+  if (r.ok && numero === a.numero) return { ok: true };
   if (!r.ok) {
     supervisor.parar(a.id);
     if (evolution) await evolution.sair(cofre.decifrar(a.token_instancia)).catch(() => null);

@@ -119,7 +119,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     const c = cobranca();
     await c.assinar(ana, pix);
     await pagar(c, "evt_3");
-    await db.query("UPDATE assinaturas SET primeiro_pagamento_em = now() - interval '10 days', pago_ate = now() + interval '20 days' WHERE usuario_id = 'u1'");
+    await db.query("UPDATE assinaturas SET primeiro_pagamento_em = now() - interval '10 days', garantia_desde = now() - interval '10 days', pago_ate = now() + interval '20 days' WHERE usuario_id = 'u1'");
     pagas = [{ id: "pay_cartao", status: "CONFIRMED", billingType: "CREDIT_CARD", value: 39 }];
     expect(await c.cancelar("u1", undefined, { reembolso: true })).toEqual({ garantia: false, estornadas: [], manual: [] });
     expect(pedidos.some((p) => p.url.includes("/refund"))).toBe(false);
@@ -319,7 +319,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
     await pagar(c, "evt_p1");
     // Atrasado, mas na tolerância: gera o checkout do Completo e ainda não paga.
-    await db.query("UPDATE assinaturas SET status = 'atrasada', assinatura_id = NULL WHERE usuario_id = 'u1'");
+    await db.query("UPDATE assinaturas SET status = 'atrasada', assinatura_id = NULL, pago_ate = now() - interval '1 day' WHERE usuario_id = 'u1'");
     await c.assinar(ana, { ...pix, plano: "completo", ciclo: "mensal" });
     expect((await c.situacao("u1")).plano).toBe("solo");
     expect(await pagar(c, "evt_p2")).toMatchObject({ acesso: true, planoMudou: true });
@@ -368,11 +368,16 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(r.estornadas.sort()).toEqual(["pay_aj", "pay_m"]);
   });
 
-  it("evento de conta excluída é ignorado (sem 500); estorno pelo painel corta o acesso", async () => {
+  it("evento de conta excluída é ignorado (sem 500); estorno tira um ciclo; chargeback encerra", async () => {
     const c = cobranca();
     await c.assinar(ana, pix);
     await pagar(c, "evt_e");
-    expect(await c.webhook({ id: "evt_estorno", event: "PAYMENT_REFUNDED", payment: { id: "pay_1", subscription: "sub_1", externalReference: "teo|u1", dueDate: new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10) } })).toMatchObject({ acesso: false });
+    const antes = new Date((await c.situacao("u1")).pago_ate!).getTime();
+    await c.webhook({ id: "evt_estorno", event: "PAYMENT_REFUNDED", payment: { id: "pay_1", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
+    const depois = new Date((await c.situacao("u1")).pago_ate!).getTime();
+    expect(Math.round((antes - depois) / 86400_000)).toBeGreaterThanOrEqual(28);
+    expect(await c.webhook({ id: "evt_cb", event: "PAYMENT_CHARGEBACK_REQUESTED", payment: { id: "pay_2", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } })).toMatchObject({ acesso: false });
+    expect((await c.situacao("u1")).status).toBe("cancelada");
     expect(await c.webhook({ id: "evt_fantasma", event: "PAYMENT_RECEIVED", payment: { subscription: "sub_x", externalReference: "teo|nao_existe", dueDate: "2026-12-12" } })).toBeNull();
   });
   it("crédito por dia: com 10 meses pagos, subir para o Completo cobra os 10 meses de diferença", async () => {
@@ -406,7 +411,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect((await c.situacao("u1")).plano).toBe("solo");
   });
 
-  it("conciliação: pagamento que o webhook perdeu libera; 15 dias de atraso encerram a assinatura", async () => {
+  it("conciliação: pagamento que o webhook perdeu libera; 2 dias úteis de atraso encerram a assinatura", async () => {
     const c = cobranca();
     await c.assinar(ana, pix);
     await db.query("UPDATE assinaturas SET atualizado_em = now() - interval '1 hour' WHERE usuario_id = 'u1'");
@@ -414,11 +419,15 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     const c2 = criarCobranca({
       db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", testeDias: 0, garantiaDias: 7, ligada: true,
       fetcher: (async (url: string, init?: RequestInit) =>
-        String(url).includes("payments?status=RECEIVED") ? Response.json({ data: [{ id: "pay_perdido", dueDate: "2026-11-29" }] }) : original(url, init)) as unknown as typeof fetch,
+        String(url).includes("payments?status=RECEIVED")
+          ? Response.json({ data: [{ id: "pay_perdido", dueDate: "2026-11-29" }] })
+          : String(url).includes("payments?status=OVERDUE")
+            ? Response.json({ data: [{ id: "pay_vencida", dueDate: "2026-11-02" }] })
+            : original(url, init)) as unknown as typeof fetch,
     });
     expect(await c2.conciliar()).toEqual(["u1"]);
     expect(await c.situacao("u1")).toMatchObject({ acesso: true, status: "ativa" });
-    // Atrasada há 20 dias: sai.
+    // A cobrança venceu há semanas: sai.
     await db.query("UPDATE assinaturas SET status = 'atrasada', pago_ate = now() - interval '20 days' WHERE usuario_id = 'u1'");
     await c2.conciliar();
     expect(await c.situacao("u1")).toMatchObject({ status: "cancelada", acesso: false });
@@ -432,5 +441,54 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(await c.cancelar("u1", "ana@x.com")).toEqual({ garantia: false, estornadas: [], manual: [] });
     expect(pedidos.some((p) => p.url.includes("/refund"))).toBe(false);
     expect(await c.situacao("u1")).toMatchObject({ status: "cancelada", acesso: true });
+  });
+  it("reembolso depois de \"só cancelar\", dentro dos 7 dias, e uma vez só", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_sc");
+    await c.cancelar("u1", "ana@x.com");
+    pagas = [{ id: "pay_m", status: "RECEIVED", billingType: "PIX", value: 39 }];
+    // Os pagamentos agora vêm por cliente e referência (de qualquer assinatura).
+    const orig = fetcher;
+    const c2 = criarCobranca({
+      db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", testeDias: 0, garantiaDias: 7, ligada: true,
+      fetcher: (async (url: string, init?: RequestInit) =>
+        String(url).includes("externalReference=teo%7Cu1") ? Response.json({ data: pagas }) : orig(url, init)) as unknown as typeof fetch,
+    });
+    const r = await c2.cancelar("u1", "ana@x.com", { reembolso: true });
+    expect(r).toMatchObject({ garantia: true, estornadas: ["pay_m"] });
+    expect(await c2.cancelar("u1", "ana@x.com", { reembolso: true })).toEqual({ garantia: false, estornadas: [], manual: [] });
+  });
+
+  it("pagamento de uma assinatura já substituída é estornado, não estende nada", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_at");
+    pedidos = [];
+    expect(await c.webhook({ id: "evt_velha", event: "PAYMENT_RECEIVED", payment: { id: "pay_velha", value: 39, subscription: "sub_velha", externalReference: "teo|u1", dueDate: "2026-12-12" } })).toBeNull();
+    expect(pedidos.some((p) => p.url.endsWith("/payments/pay_velha/refund"))).toBe(true);
+  });
+
+  it("diferença de troca paga depois de o período virar é estornada, e a troca não vale", async () => {
+    const c = cobranca();
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_v1");
+    await db.query("UPDATE assinaturas SET pago_ate = now() + interval '2 days' WHERE usuario_id = 'u1'");
+    ajuste = "PENDING";
+    await c.trocarPlano("u1", "completo", "mensal");
+    // A renovação cai antes de a diferença ser paga.
+    await db.query("UPDATE assinaturas SET pago_ate = now() + interval '32 days' WHERE usuario_id = 'u1'");
+    pedidos = [];
+    expect(await c.webhook({ id: "evt_aj_tarde", event: "PAYMENT_RECEIVED", payment: { id: "pay_aj", value: 6.57, externalReference: "teo-ajuste|u1" } })).toBeNull();
+    expect(pedidos.some((p) => p.url.endsWith("/payments/pay_aj/refund"))).toBe(true);
+    expect((await c.situacao("u1")).plano).toBe("solo");
+  });
+
+  it("quem cancelou não tem a tolerância de 2 dias: usa até o fim do período", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_tol");
+    await db.query("UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, pago_ate = now() - interval '1 hour' WHERE usuario_id = 'u1'");
+    expect(await c.temAcesso("u1")).toBe(false);
   });
 });

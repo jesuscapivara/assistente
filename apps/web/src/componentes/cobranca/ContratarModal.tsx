@@ -29,6 +29,7 @@ import {
 import { fetchAddressByCep, formatCepDisplay } from "@/lib/br/documentLookup";
 import { formatCpfOrCnpjInput, validarCpfOuCnpj } from "@/lib/br/cpfCnpjFormat";
 import { formatTelefoneInput } from "@/lib/br/telefoneFormat";
+import { authCliente } from "@/lib/auth-cliente";
 import { validarCelularBr } from "@/lib/br/telefoneBr";
 import { TEXTO_EM_ANDAMENTO, TEXTO_SEM_CONFIRMACAO, lerRespostaDoAsaas, postarComLimite } from "@/lib/billing/respostaDoAsaas";
 
@@ -149,6 +150,8 @@ export function ContratarModal({
   const [campos, setCampos] = useState(CAMPOS_VAZIOS);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  /** Cartão pede o e-mail confirmado: mostra o botão de reenviar o link. */
+  const [pedirConfirmacao, setPedirConfirmacao] = useState(false);
   const [resultado, setResultado] = useState<RespostaCheckout | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [tocados, setTocados] = useState<Record<string, boolean>>({});
@@ -309,6 +312,7 @@ export function ContratarModal({
       onPago();
       return;
     }
+    if (String(data?.code) === "EMAIL_NAO_CONFIRMADO") setPedirConfirmacao(true);
     setErro(leitura.tipo === "erro" ? leitura.mensagem : String(data?.message || "Não foi possível concluir agora. Tente de novo em instantes."));
   };
 
@@ -628,6 +632,21 @@ export function ContratarModal({
                   </Alert>
                 ) : null}
                 {erro ? <Alert variant="error">{erro}</Alert> : null}
+                {pedirConfirmacao ? (
+                  <button
+                    type="button"
+                    className="text-sm font-semibold text-[var(--color-primary)] underline"
+                    onClick={() =>
+                      void authCliente
+                        .getSession()
+                        .then((sessao) => authCliente.sendVerificationEmail({ email: sessao.data?.user.email ?? "", callbackURL: "/ajustes" }))
+                        .then(() => setErro("📧 Mandamos o link de confirmação. Confirme e volte para pagar com cartão."))
+                        .catch(() => setErro("Não consegui mandar o e-mail agora. Tente de novo em instantes."))
+                    }
+                  >
+                    📧 Reenviar o e-mail de confirmação
+                  </button>
+                ) : null}
                 <p className="m-0 flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)]">
                   <Lock size={12} aria-hidden />
                   Conexão criptografada. A cobrança aparece no extrato como Asaas.

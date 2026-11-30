@@ -31,6 +31,8 @@ interface Situacao {
   pago_ate: string | null;
   fatura_url: string | null;
   preco_centavos: number;
+  /** O pacote como está guardado (o checkout cobra quando o plano escolhido aceita). */
+  pacote_guardado?: boolean;
   cobranca_ligada: boolean;
   garantia_ate: string | null;
   garantia_dias: number;
@@ -166,7 +168,7 @@ export function Assinatura() {
   const doEscolhido = planos.find((p) => p.id === escolha.plano) ?? planos[0];
   // O checkout cobra o plano e, se ficou ligado (Solo e Duo), o pacote: o valor na tela é o cobrado.
   const pacoteNoCheckout =
-    s.pacote_ia && escolha.plano !== "completo" && s.pacote ? (escolha.ciclo === "anual" ? s.pacote.anual_centavos : s.pacote.mensal_centavos) : 0;
+    (s.pacote_guardado ?? s.pacote_ia) && escolha.plano !== "completo" && s.pacote ? (escolha.ciclo === "anual" ? s.pacote.anual_centavos : s.pacote.mensal_centavos) : 0;
   const precoEscolhido = (escolha.ciclo === "anual" ? doEscolhido.anual_centavos : doEscolhido.mensal_centavos) + pacoteNoCheckout;
   const naGarantia = Boolean(s.garantia_ate && new Date(s.garantia_ate) > new Date());
   const forma = s.forma ? NOME_DA_FORMA[s.forma] : "";
@@ -198,7 +200,11 @@ export function Assinatura() {
   const podePagar = !s.isento && (s.status !== "ativa" || !s.acesso);
   const podeTrocar = s.isento || (s.status === "ativa" && s.acesso);
   const temCobrancaAberta = Boolean(s.fatura_url) && (s.status === "aguardando" || s.status === "atrasada");
-  const precoAtual = precoNoCard(doAtual, atual.ciclo);
+  // O valor de verdade da assinatura (com o pacote, se ligado) vem da API.
+  const precoAtual =
+    atual.ciclo === "mensal"
+      ? { grande: reais(s.preco_centavos), pequeno: "/mês" }
+      : { grande: reais(Math.round(s.preco_centavos / 12)), pequeno: `/mês · ${reais(s.preco_centavos)} por ano` };
 
   return (
     <>

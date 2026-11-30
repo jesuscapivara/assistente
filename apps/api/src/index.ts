@@ -473,11 +473,13 @@ function conferirNumeroReal(payload: unknown) {
   const real = m.remetenteJid.split("@")[0].replace(/\D/g, "");
   // O 9º dígito do celular vem e vai entre o WhatsApp e o cadastro: mesmo DDI+DDD e mesmos 8 finais é o mesmo número.
   const mesmo = (x: string, y: string) => x.slice(0, 4) === y.slice(0, 4) && x.slice(-8) === y.slice(-8);
-  if (!real || mesmo(real, cfg.DONO_NUMERO)) return;
+  if (!real) return;
+  // Mesmo número: manda o digitado, para o produto marcar como comprovado; outro: manda o real.
+  const numero = mesmo(real, cfg.DONO_NUMERO) ? cfg.DONO_NUMERO : real;
   void fetch(cfg.TEO_AVISOS_URL.replace("/interno/avisos/", "/interno/numero-real/"), {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.MCP_TOKEN}` },
-    body: JSON.stringify({ numero: real }),
+    body: JSON.stringify({ numero }),
     signal: AbortSignal.timeout(30_000),
   }).catch(() => (numeroConferido = false));
 }

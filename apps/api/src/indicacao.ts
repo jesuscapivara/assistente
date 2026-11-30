@@ -81,12 +81,22 @@ export type ResultadoNumero = { ok: true; semIndicacao: boolean } | { ok: false;
  * Se já passou pelo Teo (conta excluída) ou já usou uma indicação, a indicação desta conta cai:
  * os dias grátis valem uma vez por número.
  */
+/**
+ * O número está conectado em outra conta? Só conta o conectado: o número só digitado (pareando) não
+ * prova nada, e travá-lo deixaria qualquer um reservar o número de outra pessoa.
+ */
+export async function numeroEmOutraConta(db: Db, usuarioId: string, numero: string): Promise<boolean> {
+  const r = await db.query("SELECT 1 FROM assistentes WHERE numero = $1 AND user_id <> $2 AND estado = 'conectado'", [numero, usuarioId]);
+  return Boolean(r.rowCount);
+}
+
+/**
+ * Registra o número que de fato conectou (o assistente o informa ao ver a primeira mensagem do dono:
+ * `/interno/numero-real`). Só aqui o número entra em `numeros_whatsapp`, e é ele que vale para a
+ * indicação: número só digitado não rende mês a ninguém.
+ */
 export async function registrarNumero(db: Db, usuarioId: string, numero: string): Promise<ResultadoNumero> {
-  const outra = await db.query(
-    "SELECT 1 FROM assistentes WHERE numero = $1 AND user_id <> $2 AND estado <> 'novo'",
-    [numero, usuarioId],
-  );
-  if (outra.rowCount) return { ok: false, motivo: "outra_conta" };
+  if (await numeroEmOutraConta(db, usuarioId, numero)) return { ok: false, motivo: "outra_conta" };
   const antes = (await db.query<{ usuario_id: string; indicacao_usada: boolean }>("SELECT usuario_id, indicacao_usada FROM numeros_whatsapp WHERE numero = $1", [numero])).rows[0];
   const indicado = (await db.query<{ recompensado_em: Date | null }>("SELECT recompensado_em FROM indicacoes WHERE indicado_id = $1", [usuarioId])).rows[0];
   let semIndicacao = false;
@@ -119,7 +129,9 @@ export async function recompensarVencidas(
 ): Promise<{ indicado: string; indicador: string }[]> {
   const r = await db.query<{ indicado_id: string }>(
     `SELECT i.indicado_id FROM indicacoes i JOIN assinaturas a ON a.usuario_id = i.indicado_id
-      WHERE i.recompensado_em IS NULL AND a.status = 'ativa' AND a.primeiro_pagamento_em IS NOT NULL
+      -- Pagou e passou a garantia sem pedir o reembolso (cancelar sem reembolso também vale: pagou).
+      WHERE i.recompensado_em IS NULL AND a.status IN ('ativa', 'cancelada') AND a.primeiro_pagamento_em IS NOT NULL
+        AND (a.garantia_usada_em IS NULL OR a.garantia_usada_em < a.primeiro_pagamento_em)
         -- Ainda pagando: estorno ou chargeback do indicado tiram o período (pago_ate) e o mês não sai.
         AND a.pago_ate > $1::timestamptz
         AND a.primeiro_pagamento_em <= $1::timestamptz - make_interval(days => $2::int)
