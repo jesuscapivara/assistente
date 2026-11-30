@@ -145,6 +145,15 @@ function resumo(valor: string): string {
   return createHmac("sha256", segredoDoHash).update(valor).digest("hex");
 }
 
+/** O plano, o ciclo e o pacote que custam exatamente esse valor (os valores não se repetem no catálogo). */
+function planoPeloValor(centavos: number): { plano: Plano; ciclo: Ciclo; pacote: boolean } | null {
+  for (const plano of Object.keys(PLANOS) as Plano[])
+    for (const ciclo of ["mensal", "anual"] as Ciclo[])
+      for (const pacote of plano === "completo" ? [false] : [false, true])
+        if (valorDaAssinatura(plano, ciclo, pacote) === centavos) return { plano, ciclo, pacote };
+  return null;
+}
+
 /** A data (AAAA-MM-DD) em São Paulo: o vencimento no Asaas é por dia, no fuso de Brasília. */
 const diaEmSp = (d: Date) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
 
@@ -156,7 +165,8 @@ const REF_AJUSTE = "teo-ajuste|";
 /** Dias de atraso (depois do fim do período pago) até a assinatura ser encerrada: os mesmos da tolerância (TOLERANCIA_DIAS). */
 const INADIMPLENCIA_DIAS = 2;
 /** Eventos que devolvem o dinheiro (estorno, chargeback, recebimento em dinheiro desfeito). */
-const ESTORNO = new Set(["PAYMENT_REFUNDED", "PAYMENT_CHARGEBACK_REQUESTED", "PAYMENT_CHARGEBACK_DISPUTE", "PAYMENT_RECEIVED_IN_CASH_UNDONE"]);
+// A disputa (PAYMENT_CHARGEBACK_DISPUTE) não entra: o chargeback (REQUESTED) já cortou o acesso, e ela só avisa.
+const ESTORNO = new Set(["PAYMENT_REFUNDED", "PAYMENT_CHARGEBACK_REQUESTED", "PAYMENT_RECEIVED_IN_CASH_UNDONE"]);
 
 /** O plano de antes de uma troca (para desfazer se a diferença for estornada). */
 interface PlanoDeAntes {
@@ -186,6 +196,14 @@ interface UltimaTroca {
   de: PlanoDeAntes;
 }
 
+/** Falha de rede ou tempo esgotado na chamada ao Asaas (o pedido pode ter chegado). */
+const ehErroDeRede = (err: unknown) =>
+  err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError" || err instanceof TypeError || /fetch|ECONN|ETIMEDOUT|socket|network/i.test(String(err.message)));
+/** A descrição do Asaas, curta e sem detalhes técnicos. */
+const mensagemDoAsaas = (d: string | undefined) => {
+  const t = String(d ?? "").replace(/\s+/g, " ").trim();
+  return t && t.length <= 200 ? t : "O Asaas recusou o pedido. Confira os dados e tente de novo.";
+};
 const semCerteza = (err: unknown) => !(err instanceof AsaasErro && err.status >= 400 && err.status < 500);
 
 const MENSAGEM_SEM_CONFIRMACAO =
@@ -342,7 +360,8 @@ export function criarCobranca(o: OpcoesCobranca) {
     if (!o.ligada || l.isento) return true;
     if (l.teste_ate && new Date(l.teste_ate) > agora) return true;
     // Quem cancelou usa até o fim do período, sem a tolerância (ela é para o pagamento que demora a cair).
-    const tolerancia = l.status === "cancelada" ? 0 : TOLERANCIA_DIAS;
+    // Nem para quem cancelou e gerou outro checkout sem pagar ("aguardando").
+    const tolerancia = l.status === "cancelada" || l.status === "aguardando" ? 0 : TOLERANCIA_DIAS;
     return Boolean(l.pago_ate && new Date(l.pago_ate).getTime() + tolerancia * DIA > agora.getTime());
   }
 
@@ -624,6 +643,13 @@ export function criarCobranca(o: OpcoesCobranca) {
         await db.query("UPDATE assinaturas SET troca_pendente = NULL WHERE usuario_id = $1", [usuarioId]);
       }
       const d = opcoes.cobrar === false ? { cobrar: 0, novoPagoAte: null } : diferencaDaTroca(l, alvo.plano, alvo.ciclo, alvo.pacote);
+      // O webhook da renovação não usa a trava: se o período mudou enquanto a troca calculava, o valor e
+      // o período calculados não valem mais.
+      const periodoMudou = async () => {
+        const x = await linha(usuarioId);
+        return (x.pago_ate ? new Date(x.pago_ate).getTime() : 0) !== (l.pago_ate ? new Date(l.pago_ate).getTime() : 0) || x.assinatura_id !== l.assinatura_id;
+      };
+      if (await periodoMudou()) throw new TrocaEmAndamento("A assinatura acabou de renovar. Recarregue a página e tente de novo.");
       if (d.cobrar <= 0) {
         await aplicarTroca(usuarioId, l.assinatura_id, { ...alvo, novoPagoAte: d.novoPagoAte });
         return { cobrado_centavos: 0, fatura_url: null, pendente: false, de };
@@ -655,6 +681,8 @@ export function criarCobranca(o: OpcoesCobranca) {
       pend.pagamento_id = c.id;
       pend.fatura_url = c.fatura_url;
       await gravar();
+      if (c.pago && (await periodoMudou()))
+        await alertar(`⚠️ Teo: a conta ${usuarioId} renovou durante a troca paga ${c.id} (R$ ${d.cobrar / 100}). Conferir o proporcional e o período.`);
       if (c.pago) await aplicarTroca(usuarioId, l.assinatura_id, { ...alvo, novoPagoAte: d.novoPagoAte }, { pagamento_id: c.id, de: pend.de });
       return { cobrado_centavos: d.cobrar, fatura_url: c.fatura_url, pendente: !c.pago, de };
     } finally {
@@ -670,6 +698,9 @@ export function criarCobranca(o: OpcoesCobranca) {
    * pedido no checkout vale quando o período pago começa; e a garantia de 7 dias começa no primeiro
    * pagamento de cada assinatura nova (de novo só 30 dias depois da anterior).
    */
+  /** Eventos do webhook sendo tratados agora (o mesmo evento em dobro não roda junto). */
+  const eventosEmAndamento = new Set<string>();
+
   async function aplicarPagamento(
     usuario: string,
     assinaturaId: string,
@@ -698,6 +729,27 @@ export function criarCobranca(o: OpcoesCobranca) {
       return { aplicou: false, planoMudou: false };
     }
     if (encerrada) await alertar(`ℹ️ Teo: o pagamento ${pagamentoId ?? "?"} da conta ${usuario} caiu depois do encerramento (atraso ou chargeback). O período pago vale; não há renovação.`);
+    // O valor pago decide o plano: um pedido que não bate com o que entrou (checkout recusado ou sem
+    // resposta, com outra assinatura ainda valendo) nunca é aplicado. Sem valor (não acontece no Asaas), confia no pedido.
+    if (atual && valor !== undefined && Number.isFinite(Number(valor))) {
+      const pago = Math.round(Number(valor) * 100);
+      const pedidoPl = l.plano_pedido ?? l.plano;
+      const pedidoCi = l.ciclo_pedido ?? l.ciclo;
+      if (pago !== valorDaAssinatura(pedidoPl, pedidoCi, l.pacote_ia)) {
+        const achado = planoPeloValor(pago);
+        await db.query("UPDATE assinaturas SET plano_pedido = $2, ciclo_pedido = $3, pacote_ia = COALESCE($4, pacote_ia) WHERE usuario_id = $1", [
+          usuario,
+          achado?.plano ?? null,
+          achado?.ciclo ?? null,
+          achado ? achado.pacote : null,
+        ]);
+        l.plano_pedido = achado?.plano ?? null;
+        l.ciclo_pedido = achado?.ciclo ?? null;
+        if (achado) l.pacote_ia = achado.pacote;
+        if (!achado || achado.plano !== l.plano || achado.ciclo !== l.ciclo)
+          await alertar(`⚠️ Teo: o pagamento ${pagamentoId ?? "?"} (R$ ${valor}) da conta ${usuario} não bate com o plano pedido (${pedidoPl} ${pedidoCi}). ${achado ? `Apliquei pelo valor: ${achado.plano} ${achado.ciclo}.` : "Mantive o plano atual."} Conferir.`);
+      }
+    }
     const garantiaPossivel = atual && l.garantia_assinatura !== assinaturaId ? await podeTerGarantia(usuario, l.documento) : false;
     const ciclo = atual ? (l.ciclo_pedido ?? l.ciclo) : l.ciclo;
     const ate = somarMeses(new Date(`${vencimento}T12:00:00Z`), ciclo === "anual" ? 12 : 1);
@@ -766,14 +818,16 @@ export function criarCobranca(o: OpcoesCobranca) {
       await asaas("POST", `/payments/${c.id}/refund`, { description: `Garantia de ${o.garantiaDias} dias do KoreOS Teo` });
     } catch (err) {
       if (semCerteza(err)) return "pendente";
-      // Recusado: talvez já houvesse um estorno pedido; a conferência abaixo decide.
+      // Recusado: talvez já houvesse um estorno pedido; a conferência abaixo decide. O motivo fica para
+      // a equipe (a conciliação avisa se a recusa continuar).
+      await db.query("UPDATE estornos SET ultimo_erro = $2 WHERE pagamento_id = $1", [c.id, String((err as AsaasErro).descricao ?? err).slice(0, 300)]).catch(() => undefined);
     }
     // Só é "estornado" quando o dinheiro saiu: no Pix, o Asaas aceita o pedido e pode deixá-lo
     // esperando autorização (ação crítica) no painel (visto no sandbox). Aí fica a_estornar, a
     // conciliação acompanha e a equipe é avisada.
     const p = await asaas<{ status?: string }>("GET", `/payments/${c.id}`).catch(() => null);
     if (p?.status === "REFUNDED") {
-      await db.query("UPDATE estornos SET situacao = 'estornado', atualizado_em = now() WHERE pagamento_id = $1", [c.id]);
+      await db.query("UPDATE estornos SET situacao = 'estornado', ultimo_erro = NULL, atualizado_em = now() WHERE pagamento_id = $1", [c.id]);
       return "estornado";
     }
     if (p?.status === "REFUND_REQUESTED" || p?.status === "REFUND_IN_PROGRESS" || p?.status === "RECEIVED" || p?.status === "CONFIRMED") {
@@ -923,7 +977,9 @@ export function criarCobranca(o: OpcoesCobranca) {
         );
       } catch (err) {
         if (!semCerteza(err)) {
-          await db.query("UPDATE assinaturas SET checkout_incerto_em = NULL WHERE usuario_id = $1", [u.id]);
+          // Recusado: nada foi criado, e o plano pedido volta ao de antes (senão pagar o Pix do Solo que já
+          // existia daria o plano deste checkout recusado).
+          await db.query("UPDATE assinaturas SET checkout_incerto_em = NULL, plano_pedido = $2, ciclo_pedido = $3 WHERE usuario_id = $1", [u.id, l.plano_pedido, l.ciclo_pedido]);
           if (cartao) return { ok: false, status: 422, code: "CARTAO_RECUSADO", message: `Cartão não aprovado: ${(err as AsaasErro).descricao}` };
           throw err;
         }
@@ -1019,8 +1075,14 @@ export function criarCobranca(o: OpcoesCobranca) {
         if (l.isento || (l.status === "ativa" && temAcesso(l))) return { ok: false, status: 409, code: "JA_ASSINANTE", message: "A sua assinatura já está ativa." };
         return await contratar(u, pedido, l);
       } catch (err) {
+        // Só o que veio do Asaas (ou da rede até ele) é "sem confirmação"; o resto é erro nosso, sem
+        // mandar a pessoa esperar por um pagamento que nem foi pedido.
+        if (!(err instanceof AsaasErro) && !ehErroDeRede(err)) {
+          console.error(JSON.stringify({ msg: "checkout falhou", usuario: u.id, err: String(err).slice(0, 300) }));
+          return { ok: false, status: 500, code: "ERRO_INTERNO", message: "Não consegui concluir agora. Tente de novo em alguns minutos." };
+        }
         if (semCerteza(err)) return { ok: false, status: 409, code: "ASAAS_SEM_CONFIRMACAO", message: MENSAGEM_SEM_CONFIRMACAO };
-        return { ok: false, status: 400, code: "ASAAS_RECUSOU", message: (err as AsaasErro).descricao };
+        return { ok: false, status: 400, code: "ASAAS_RECUSOU", message: mensagemDoAsaas((err as AsaasErro).descricao) };
       } finally {
         await destravar(u.id);
       }
@@ -1216,17 +1278,25 @@ export function criarCobranca(o: OpcoesCobranca) {
         // período das cobranças devolvidas. Sem período antes, o acesso acaba e volta ao Solo.
         const vencimentos = pagas.filter((x) => x.dueDate && !x.externalReference?.startsWith(REF_AJUSTE)).map((x) => x.dueDate!).sort();
         const fimLegitimo = garantia && vencimentos[0] ? new Date(`${vencimentos[0]}T12:00:00-03:00`) : null;
-        const mantem = Boolean(fimLegitimo && fimLegitimo > new Date());
+        // Período antes da garantia só existe se algum pagamento entrou antes dela (quem voltou com dias
+        // pagos). Os dias grátis (teste_ate) seguem à parte, no plano de entrada.
+        const antesPago = garantia
+          ? Boolean((await db.query("SELECT 1 FROM pagamentos_aplicados WHERE usuario_id = $1 AND criado_em < $2::timestamptz - interval '1 minute'", [usuarioId, l.garantia_desde])).rowCount)
+          : false;
+        const mantem = Boolean(fimLegitimo && fimLegitimo > new Date() && antesPago);
+        // Mantém o período: o plano volta ao de antes da troca devolvida (se uma das devolvidas foi a diferença).
+        const trocaDevolvida = mantem && l.ultima_troca && pagas.some((x) => x.id === l.ultima_troca!.pagamento_id) ? l.ultima_troca.de : null;
         await db.query(
           `UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, fatura_url = NULL, troca_pendente = NULL,
              plano_pedido = NULL, ciclo_pedido = NULL, plano_pedido_desde = NULL,
-             pacote_ia = CASE WHEN $2 AND NOT $4 THEN false ELSE pacote_ia END,
-             plano = CASE WHEN $2 AND NOT $4 THEN 'solo' ELSE plano END,
+             pacote_ia = CASE WHEN $2 AND NOT $4 THEN false WHEN $5::boolean IS NOT NULL THEN $5 ELSE pacote_ia END,
+             plano = CASE WHEN $2 AND NOT $4 THEN 'solo' ELSE COALESCE($6, plano) END,
+             ciclo = CASE WHEN $2 AND NOT $4 THEN ciclo ELSE COALESCE($7, ciclo) END,
              ultima_troca = CASE WHEN $2 THEN NULL ELSE ultima_troca END,
              garantia_usada_em = CASE WHEN $2 THEN now() ELSE garantia_usada_em END,
              pago_ate = CASE WHEN $2 AND $4 THEN $3 WHEN $2 THEN now() - interval '4 days' ELSE pago_ate END, atualizado_em = now()
            WHERE usuario_id = $1`,
-          [usuarioId, garantia, fimLegitimo, mantem],
+          [usuarioId, garantia, fimLegitimo, mantem, trocaDevolvida?.pacote ?? null, trocaDevolvida?.plano ?? null, trocaDevolvida?.ciclo ?? null],
         );
         // A garantia usada fica no CPF e no WhatsApp: excluir a conta e recriar não dá outra.
         if (garantia)
@@ -1271,14 +1341,15 @@ export function criarCobranca(o: OpcoesCobranca) {
         return null;
       }
       if (evento.id) {
-        const novo = await db.query("INSERT INTO asaas_eventos (id) VALUES ($1) ON CONFLICT DO NOTHING", [evento.id]);
-        if (!novo.rowCount) return null;
+        if (eventosEmAndamento.has(evento.id)) return null;
+        if ((await db.query("SELECT 1 FROM asaas_eventos WHERE id = $1", [evento.id])).rowCount) return null;
+        eventosEmAndamento.add(evento.id);
       }
       // Se aplicar falhar, tira a marca: a rota responde erro e o reenvio do Asaas trata de novo (e a
       // conciliação pega o pagamento que se perder no meio de um deploy).
       let planoMudou = false;
       try {
-        return await (async () => {
+        const resultado = await (async () => {
           const pagou = tipo === "PAYMENT_CONFIRMED" || tipo === "PAYMENT_RECEIVED";
           const devolveu = ESTORNO.has(tipo);
           if (tipo === "PAYMENT_REFUNDED" && pagamento?.id)
@@ -1330,8 +1401,16 @@ export function criarCobranca(o: OpcoesCobranca) {
             } else return null;
             return { usuario, acesso: temAcesso(await linha(usuario)), planoMudou };
           }
-          if (pagou || tipo === "PAYMENT_AWAITING_CHARGEBACK_REVERSAL") {
-            // Disputa ganha (AWAITING_CHARGEBACK_REVERSAL) devolve o período como um pagamento.
+          if (tipo === "PAYMENT_AWAITING_CHARGEBACK_REVERSAL") {
+            // Disputa ganha: o dinheiro fica, e o período daquele pagamento volta (sem renovação: a
+            // assinatura saiu no chargeback). O pagamento já está em `pagamentos_aplicados`, então não
+            // passa por aplicarPagamento (que o ignoraria).
+            if (!pagamento?.dueDate) return null;
+            const l = await linha(usuario);
+            const ate = somarMeses(new Date(`${pagamento.dueDate}T12:00:00Z`), l.ciclo === "anual" ? 12 : 1);
+            await db.query("UPDATE assinaturas SET pago_ate = GREATEST(COALESCE(pago_ate, $2), $2), atualizado_em = now() WHERE usuario_id = $1", [usuario, ate]);
+            await alertar(`✅ Teo: disputa do chargeback ${pagamento.id} (R$ ${pagamento.value}) ganha. A conta ${usuario} tem acesso até ${diaEmSp(ate)}, sem renovação.`);
+          } else if (pagou) {
             if (!pagamento?.dueDate) return null;
             const r = await aplicarPagamento(usuario, assinaturaId, pagamento.dueDate, pagamento.id, Number(pagamento.value));
             if (!r.aplicou) return null;
@@ -1343,7 +1422,12 @@ export function criarCobranca(o: OpcoesCobranca) {
             const daGarantia = pagamento?.id
               ? Boolean((await db.query("SELECT 1 FROM estornos WHERE pagamento_id = $1", [pagamento.id])).rowCount)
               : false;
-            if (daGarantia) return null;
+            if (daGarantia) {
+              // Chargeback de um pagamento que a garantia já devolve: o dinheiro sairia duas vezes.
+              if (tipo === "PAYMENT_CHARGEBACK_REQUESTED")
+                await alertar(`🚨 Teo: chargeback na cobrança ${pagamento?.id} (R$ ${pagamento?.value}) da conta ${usuario}, que já está no reembolso da garantia. Contestar com o comprovante do estorno.`);
+              return null;
+            }
             if (tipo === "PAYMENT_CHARGEBACK_REQUESTED") {
               await encerrarPorChargeback(usuario, l.assinatura_id, pagamento);
             } else {
@@ -1365,7 +1449,7 @@ export function criarCobranca(o: OpcoesCobranca) {
                 );
               await alertar(`⚠️ Teo: ${tipo} na cobrança ${pagamento?.id} (R$ ${pagamento?.value}) da conta ${usuario}. ${duplicada ? "Era duplicada: o acesso segue." : "Um ciclo saiu do período pago."}`);
             }
-          } else if (tipo === "PAYMENT_PARTIALLY_REFUNDED" || tipo === "PAYMENT_REPROVED_BY_RISK_ANALYSIS" || tipo === "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED") {
+          } else if (tipo === "PAYMENT_CHARGEBACK_DISPUTE" || tipo === "PAYMENT_PARTIALLY_REFUNDED" || tipo === "PAYMENT_REPROVED_BY_RISK_ANALYSIS" || tipo === "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED") {
             await alertar(`⚠️ Teo: ${tipo} na cobrança ${pagamento?.id} (R$ ${pagamento?.value}) da conta ${usuario}. Conferir no Asaas.`);
             return null;
           } else if (tipo === "PAYMENT_OVERDUE") {
@@ -1389,9 +1473,11 @@ export function criarCobranca(o: OpcoesCobranca) {
           }
           return { usuario, acesso: temAcesso(await linha(usuario)), planoMudou };
         })();
-      } catch (err) {
-        if (evento.id) await db.query("DELETE FROM asaas_eventos WHERE id = $1", [evento.id]).catch(() => undefined);
-        throw err;
+        // Marcado só depois de aplicado: se o processo cair no meio, o reenvio do Asaas trata de novo.
+        if (evento.id) await db.query("INSERT INTO asaas_eventos (id) VALUES ($1) ON CONFLICT DO NOTHING", [evento.id]);
+        return resultado;
+      } finally {
+        if (evento.id) eventosEmAndamento.delete(evento.id);
       }
     },
 
@@ -1482,8 +1568,8 @@ export function criarCobranca(o: OpcoesCobranca) {
         await db.query("UPDATE assinaturas SET troca_pendente = NULL WHERE usuario_id = $1", [v.usuario_id]);
       }
       // 5. Devoluções da garantia que não saíram: confere o status antes (um estorno incerto pode ter saído).
-      const aDevolver = await db.query<{ pagamento_id: string; valor: string; forma: string | null; email: string | null; usuario_id: string }>(
-        "SELECT pagamento_id, valor, forma, email, usuario_id FROM estornos WHERE situacao = 'a_estornar' AND atualizado_em < $1::timestamptz - interval '5 minutes'",
+      const aDevolver = await db.query<{ pagamento_id: string; valor: string; forma: string | null; email: string | null; usuario_id: string; criado_em: Date }>(
+        "SELECT pagamento_id, valor, forma, email, usuario_id, criado_em FROM estornos WHERE situacao = 'a_estornar' AND atualizado_em < $1::timestamptz - interval '5 minutes'",
         [agora],
       );
       for (const e of aDevolver.rows) {
@@ -1499,7 +1585,16 @@ export function criarCobranca(o: OpcoesCobranca) {
         }
         const s = await estornar({ id: e.pagamento_id, billingType: e.forma ?? "", value: Number(e.valor) });
         if (s === "manual") await alertar(`💸 Teo: reembolso manual da garantia para ${e.email ?? e.usuario_id}: ${e.pagamento_id} (R$ ${e.valor}). Devolver por Pix ou pelo painel do Asaas.`);
+        // O Asaas segue recusando (saldo, prazo de estorno): a pessoa já perdeu o acesso e espera o
+        // dinheiro. Depois de 2 h, a equipe é avisada uma vez por dia com o motivo.
+        if (s === "pendente" && new Date(e.criado_em).getTime() < agora.getTime() - 2 * 3600_000) {
+          const erro = (await db.query<{ ultimo_erro: string | null }>("SELECT ultimo_erro FROM estornos WHERE pagamento_id = $1", [e.pagamento_id])).rows[0]?.ultimo_erro;
+          if (erro)
+            await alertarUmaVezPorDia(`recusa:${e.pagamento_id}`, `💸 Teo: o Asaas recusa o estorno ${e.pagamento_id} (R$ ${e.valor}) de ${e.email ?? e.usuario_id}: "${erro}". Resolver no painel ou devolver por Pix e marcar como devolvida.`);
+        }
       }
+      // 7. Garantia usada há mais de 12 meses não bloqueia mais nada: sai (é o prazo da Política de Privacidade).
+      await db.query("DELETE FROM garantias_usadas WHERE usada_em < now() - interval '12 months'").catch(() => undefined);
       // 6. Devolução manual não esquecida: lembra a equipe todo dia até marcar como devolvida (admin).
       const manuais = await db.query<{ pagamento_id: string; valor: string; email: string | null; usuario_id: string }>(
         "SELECT pagamento_id, valor, email, usuario_id FROM estornos WHERE situacao = 'manual'",

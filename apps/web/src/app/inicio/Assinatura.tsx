@@ -52,6 +52,9 @@ interface Situacao {
 
 const NOME_DA_FORMA: Record<FormaAsaas, string> = { CREDIT_CARD: "no cartão", PIX: "no Pix", BOLETO: "no boleto" };
 
+/** Ordem dos planos: descer perde o que o de cima tinha. */
+const RANK: Record<string, number> = { solo: 0, duo: 1, completo: 2 };
+const PLANO_NOME: Record<string, string> = { solo: "Solo", duo: "Duo", completo: "Completo" };
 const dataCurta = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Sao_Paulo" }) : "";
 
@@ -76,6 +79,8 @@ export function Assinatura() {
   const [faturaDiferenca, setFaturaDiferenca] = useState<string | null>(null);
   /** Quanto a troca escolhida custa hoje (diferença proporcional); null enquanto calcula. */
   const [diferenca, setDiferenca] = useState<number | null>(null);
+  // Até quando vai o período pago depois da troca (muda quando o ciclo muda).
+  const [valeAte, setValeAte] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [escolha, setEscolha] = useState<Escolha>({ plano: "solo", ciclo: "anual" });
 
@@ -146,10 +151,13 @@ export function Assinatura() {
     if (!trocando || !s || s.isento) return;
     let vivo = true;
     setDiferenca(null);
+    setValeAte(null);
     void (async () => {
       const r = await fetch(`/api/teo/assinatura/previa?plano=${escolha.plano}&ciclo=${escolha.ciclo}`, { cache: "no-store" }).catch(() => null);
-      const j = (await r?.json().catch(() => null)) as { diferenca_centavos?: number } | null;
-      if (vivo) setDiferenca(r?.ok ? (j?.diferenca_centavos ?? 0) : 0);
+      const j = (await r?.json().catch(() => null)) as { diferenca_centavos?: number; vale_ate?: string } | null;
+      if (!vivo) return;
+      setDiferenca(r?.ok ? (j?.diferenca_centavos ?? 0) : 0);
+      setValeAte(r?.ok ? (j?.vale_ate ?? null) : null);
     })();
     return () => {
       vivo = false;
@@ -331,8 +339,8 @@ export function Assinatura() {
                   {diferenca === null
                     ? "⏳ Calculando quanto fica…"
                     : diferenca > 0
-                      ? `⚡ Hoje você paga só a diferença do que falta do período: ${reais(diferenca)}. No cartão, muda na hora; no Pix ou boleto, quando o pagamento cair.`
-                      : "⚡ Muda na hora, sem cobrança hoje. O valor novo vale a partir da próxima cobrança."}
+                      ? `⚡ Hoje você paga só a diferença do que falta do período: ${reais(diferenca)}. No cartão, muda na hora; no Pix ou boleto, quando o pagamento cair.${valeAte ? ` O período pago passa a ir até ${dataCurta(valeAte)}.` : ""}`
+                      : `⚡ Muda na hora, sem cobrança hoje.${RANK[escolha.plano] < RANK[atual.plano] ? ` O que o ${PLANO_NOME[atual.plano] ?? "plano atual"} tem a mais deixa de valer agora, sem devolução da diferença.` : ""}${valeAte ? ` O período pago passa a ir até ${dataCurta(valeAte)}.` : ""} O valor novo vale a partir da próxima cobrança.`}
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
@@ -351,7 +359,10 @@ export function Assinatura() {
             </div>
           ) : null}
 
-          {!s.isento ? (
+          {!s.isento && !naGarantia && s.tera_garantia === false ? (
+            <p className="m-0 text-xs text-[var(--color-text-tertiary)]">Pix, boleto ou cartão.</p>
+          ) : null}
+          {!s.isento && (naGarantia || s.tera_garantia !== false) ? (
             <p className="m-0 text-xs text-[var(--color-text-tertiary)]">
               Pix, boleto ou cartão. Garantia de {s.garantia_dias} dias: cancele nesse prazo e devolvemos o valor.
               {naGarantia ? ` A sua garantia vai até ${dataCurta(s.garantia_ate)}.` : ""}

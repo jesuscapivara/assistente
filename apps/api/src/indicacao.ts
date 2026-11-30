@@ -52,13 +52,14 @@ export async function registrarIndicado(db: Db, indicadoId: string, codigo: stri
   if (c.usuario_id === indicadoId) return { ok: false, motivo: "propria_conta" };
   // Quem indica precisa ser cliente de verdade: ter pago (ou ser cortesia) e ter o WhatsApp comprovado.
   // Senão, uma conta descartável gerava código e cada conta nova ganhava 30 dias.
+  // "Pagou" é ter período pago valendo agora: quem recebeu tudo de volta (garantia ou chargeback) não conta.
   const ind = (await db.query<{ isento: boolean; pagou: boolean; numero: boolean }>(
-    `SELECT COALESCE(a.isento, false) AS isento, a.primeiro_pagamento_em IS NOT NULL AS pagou,
+    `SELECT COALESCE(a.isento, false) AS isento, (a.primeiro_pagamento_em IS NOT NULL AND a.pago_ate > now()) AS pagou,
             EXISTS (SELECT 1 FROM numeros_whatsapp n WHERE n.usuario_id = $1) AS numero
        FROM "user" u LEFT JOIN assinaturas a ON a.usuario_id = u.id WHERE u.id = $1`,
     [c.usuario_id],
   )).rows[0];
-  if (!ind || !(ind.isento || (ind.pagou && ind.numero))) return { ok: false, motivo: "indicador_sem_assinatura" };
+  if (!ind || !ind.numero || !(ind.isento || ind.pagou)) return { ok: false, motivo: "indicador_sem_assinatura" };
   const u = (await db.query<{ criado: Date }>('SELECT "createdAt" AS criado FROM "user" WHERE id = $1', [indicadoId])).rows[0];
   if (!u || agora.getTime() - new Date(u.criado).getTime() > CONTA_NOVA_DIAS * 86400_000) return { ok: false, motivo: "conta_antiga" };
   const a = (await db.query<{ isento: boolean; primeiro_pagamento_em: Date | null }>("SELECT isento, primeiro_pagamento_em FROM assinaturas WHERE usuario_id = $1", [indicadoId])).rows[0];
@@ -196,6 +197,11 @@ export async function recompensar(
   );
   const indicador = r.rows[0]?.indicador_id;
   if (!indicador) return null;
+  const st = (await db.query<{ status: string }>("SELECT status FROM assinaturas WHERE usuario_id = $1", [indicador])).rows[0]?.status;
+  if (st === "atrasada") {
+    await db.query("UPDATE indicacoes SET recompensado_em = NULL WHERE indicado_id = $1", [indicadoId]);
+    return null;
+  }
   let adiou: boolean;
   try {
     adiou = await adiarCobranca(indicador);

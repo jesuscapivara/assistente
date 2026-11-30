@@ -661,4 +661,35 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(l).toMatchObject({ ciclo: "mensal", ciclo_pedido: "anual" });
     expect(l.plano_pedido_desde).not.toBeNull();
   });
+  it("sétima auditoria: cartão recusado não deixa o plano pedido; pagar o Pix do Solo dá o Solo", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    criar = "recusa";
+    expect(await c.assinar(ana, { ...cartao, plano: "completo", ciclo: "anual" })).toMatchObject({ ok: false, code: "CARTAO_RECUSADO" });
+    await c.webhook({ id: "evt_s1", event: "PAYMENT_CONFIRMED", payment: { id: "pay_s1", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12", value: 39 } });
+    expect(await c.situacao("u1")).toMatchObject({ plano: "solo", ciclo: "mensal" });
+  });
+
+  it("sétima auditoria: o valor pago decide o plano, não o pedido gravado", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await db.query("UPDATE assinaturas SET plano_pedido = 'completo', ciclo_pedido = 'anual' WHERE usuario_id = 'u1'");
+    await c.webhook({ id: "evt_s2", event: "PAYMENT_CONFIRMED", payment: { id: "pay_s2", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12", value: 39 } });
+    const s = await c.situacao("u1");
+    expect(s).toMatchObject({ plano: "solo", ciclo: "mensal" });
+    expect(new Date(s.pago_ate!).getTime()).toBeLessThan(Date.now() + 60 * 86400_000);
+  });
+
+  it("sétima auditoria: disputa de chargeback ganha devolve o acesso", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    const pg = { id: "pay_cb", subscription: "sub_1", externalReference: "teo|u1", dueDate: hoje, value: 39 };
+    await c.webhook({ id: "evt_c1", event: "PAYMENT_CONFIRMED", payment: pg });
+    await c.webhook({ id: "evt_c2", event: "PAYMENT_CHARGEBACK_REQUESTED", payment: pg });
+    expect(await c.temAcesso("u1")).toBe(false);
+    await c.webhook({ id: "evt_c3", event: "PAYMENT_CHARGEBACK_DISPUTE", payment: pg });
+    await c.webhook({ id: "evt_c4", event: "PAYMENT_AWAITING_CHARGEBACK_REVERSAL", payment: pg });
+    expect(await c.temAcesso("u1")).toBe(true);
+  });
 });

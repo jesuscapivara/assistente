@@ -797,7 +797,8 @@ app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLi
 // Ditado do site (o mesmo jeito do assistente do KoreOS, useAssistantSpeech): o navegador grava
 // e manda o áudio cru; aqui ele vira texto no Whisper da VM, com a OpenAI de reserva. Nada é
 // guardado. Com sessão, até 20 por minuto por pessoa e 25 MB (90 s de fala cabem com folga).
-app.addContentTypeParser(/^audio\//, { parseAs: "buffer", bodyLimit: 25 * 1024 * 1024 }, (_req, corpo, feito) => feito(null, corpo));
+// 90 s de fala (o limite da gravação) dão 1 a 2 MB; 6 MB deixa folga sem abrir a porta para arquivos grandes.
+app.addContentTypeParser(/^audio\//, { parseAs: "buffer", bodyLimit: 6 * 1024 * 1024 }, (_req, corpo, feito) => feito(null, corpo));
 const ditados = new Map<string, number[]>();
 app.post("/api/teo/transcrever", async (req, reply) => {
   const user = await usuarioDa(req);
@@ -807,6 +808,15 @@ app.post("/api/teo/transcrever", async (req, reply) => {
   const recentes = (ditados.get(user.id) ?? []).filter((t) => agora - t < 60_000);
   if (recentes.length >= 20) return reply.code(429).send({ message: "Muitas gravações em sequência. Aguarde um instante." });
   ditados.set(user.id, [...recentes, agora]);
+  // Teto diário no banco: a OpenAI custa por minuto. Sem acesso pago (no começo, antes de assinar) o ditado
+  // vale para testar; quem paga usa à vontade dentro de um teto alto. Por IP também, contra um script com várias contas.
+  const pago = await cobranca.temAcesso(user.id).catch(() => false);
+  const ip = ipDoCliente(req);
+  const hoje = async (chave: string) =>
+    (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM ditados WHERE chave = $1 AND em > now() - interval '24 hours'", [chave])).rows[0]?.n ?? 0;
+  if ((await hoje(`u:${user.id}`)) >= (pago ? 300 : 15) || (ip && (await hoje(`ip:${ip}`)) >= 400))
+    return reply.code(429).send({ message: pago ? "Você usou muito o ditado hoje. Ele volta amanhã." : "O ditado fica livre depois de assinar. Por hoje, digite." });
+  for (const chave of [`u:${user.id}`, ip ? `ip:${ip}` : ""]) if (chave) await db.query("INSERT INTO ditados (chave) VALUES ($1)", [chave]).catch(() => undefined);
   const corpo = req.body;
   const tipo = String(req.headers["content-type"] ?? "").split(";")[0].trim();
   if (!Buffer.isBuffer(corpo) || corpo.length < 800 || !tipo.startsWith("audio/")) {

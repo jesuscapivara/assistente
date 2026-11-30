@@ -74,8 +74,9 @@ const SECOES: SecaoLegal[] = [
           técnicos de acesso (endereço IP, navegador e erros), para segurança.
         </li>
         <li>
-          <strong>Assinatura:</strong> a situação da sua assinatura e das cobranças (paga, em aberto, vencida). Os dados de pagamento
-          ficam com o Asaas (seção 6).
+          <strong>Assinatura:</strong> a situação da sua assinatura e das cobranças (paga, em aberto, vencida), o CPF ou CNPJ e, se
+          você pagar no cartão, o celular, o CEP e o número do endereço do titular (o Asaas pede para a cobrança). O número do cartão
+          não fica guardado no Teo (seção 6).
         </li>
       </ul>
     ),
@@ -144,12 +145,13 @@ const SECOES: SecaoLegal[] = [
         </p>
         <ul>
           <li>Anthropic: a IA de fundo do Teo (seção 5).</li>
-          <li>OpenAI: só a transcrição de áudio de reserva, quando o nosso servidor está sobrecarregado.</li>
+          <li>OpenAI: a transcrição do ditado no site (o áudio vai, volta o texto) e a reserva da transcrição dos áudios do WhatsApp.</li>
           <li>Google e Microsoft: só se você conectar, e só para fazer o que você pediu (seções 7 e 8).</li>
           <li>Resend: os e-mails da sua conta (como o de redefinir a senha).</li>
           <li>
-            Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21): a cobrança da assinatura. A fatura
-            abre no Asaas, e os dados do cartão são digitados lá, não no Teo.
+            Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21): a cobrança da assinatura. Os
+            dados do cartão são digitados na tela do Teo e passam pelo nosso servidor direto para o Asaas, sem serem gravados nem
+            registrados em log; Pix e boleto são gerados pelo Asaas.
           </li>
           <li>Cloudflare: a rede (proteção e entrega do site) e as cópias de segurança, guardadas criptografadas no R2.</li>
           <li>Hostinger: o servidor onde o Teo roda.</li>
@@ -256,8 +258,10 @@ const SECOES: SecaoLegal[] = [
         <li>
           <strong>Exclusão:</strong> ao excluir a conta, tudo é apagado de verdade, não apenas escondido. Não guardamos cópia para
           &quot;reativar depois&quot;; as cópias de segurança expiram em até 30 dias. Só para evitar fraude, ficam guardados, em
-          forma cifrada (hash), o CPF/CNPJ e o número de WhatsApp de quem usou a garantia de reembolso (por 12 meses), o número de WhatsApp de cada conta (para impedir o mesmo número em duas contas e o reuso dos dias grátis) e os registros
-          de pagamentos e devoluções que a lei fiscal exige.
+          forma cifrada (hash), o CPF/CNPJ e o número de WhatsApp de quem usou a garantia de reembolso (apagados depois de 12
+          meses); o número de WhatsApp de cada conta, com o identificador interno dela e sem nome nem conversa (para impedir o
+          mesmo número em duas contas e o reuso dos dias grátis); e os registros de pagamentos e devoluções (valor, e-mail e
+          identificador da conta) pelo prazo que a lei fiscal exige.
         </li>
         <li>
           <strong>Cancelamento:</strong> cancelar a assinatura não apaga nada; a memória fica guardada até você excluir a conta.
