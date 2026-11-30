@@ -9,7 +9,7 @@ import { gravarEstado, lerEstado, type Db } from "./db.js";
 import { estudar } from "./conhecer.js";
 import { enderecosEm, ferramentasGoogle } from "./ferramentas_google.js";
 import { ferramentasSuite, instrucoesSuite } from "./ferramentas_suite.js";
-import { ferramentasMicrosoft, instrucoesMicrosoft } from "./ferramentas_microsoft.js";
+import { criarEventoOutlook, escreveNaAgenda, eventosOutlook, ferramentasMicrosoft, instrucoesMicrosoft } from "./ferramentas_microsoft.js";
 import { agoraPorExtenso, dataCurta, linhas, relogio } from "./formato.js";
 import type { Google } from "./google.js";
 import type { Ia } from "./ia.js";
@@ -719,7 +719,9 @@ export async function executarEnvio(
  * avisa no grupo (`vespera` em proativo.ts).
  */
 async function levarParaAgenda(deps: DepsControle, id: number): Promise<string> {
-  if (!deps.google || !deps.sincronizarAgenda) return "";
+  // A agenda do Google, ou a do Outlook quando é ela que está ligada (com permissão de escrita).
+  const outlook = !deps.google && deps.microsoft && escreveNaAgenda(deps.microsoftEscopos) ? deps.microsoft : null;
+  if ((!deps.google && !outlook) || !deps.sincronizarAgenda) return "";
   const r = await deps.db.query<{ descricao: string; quando: Date | null; responsavel: string; evento_id: string | null; contato: string }>(
     `SELECT k.descricao, k.quando, k.responsavel, k.evento_id, ${repo.NOME_SQL} AS contato
      FROM compromissos k JOIN contatos c ON c.jid = k.chat_jid WHERE k.id = $1`,
@@ -733,18 +735,21 @@ async function levarParaAgenda(deps: DepsControle, id: number): Promise<string> 
     const inicio = prazo ? new Date(quando.getTime() + 8 * 3600_000) : quando;
     const titulo = prazo ? `📌 Prazo: ${k.descricao} (${k.contato})` : `${k.descricao} (${k.contato})`;
     // Já está na agenda (lançado à mão, ou por uma confirmação anterior): não cria outro.
-    const doDia = await deps.google.eventos(new Date(inicio.getTime() - 12 * 3600_000), new Date(inicio.getTime() + 12 * 3600_000)).catch(() => []);
+    const de = new Date(inicio.getTime() - 12 * 3600_000);
+    const ate = new Date(inicio.getTime() + 12 * 3600_000);
+    const doDia = outlook ? await eventosOutlook(outlook, de, ate).catch(() => []) : await deps.google!.eventos(de, ate).catch(() => []);
     const igual = doDia.find((e) => e.titulo?.trim().toLowerCase() === titulo.toLowerCase());
     if (igual) {
       await deps.db.query("UPDATE compromissos SET evento_id = $2 WHERE id = $1", [id, igual.id]);
       return " Já estava na agenda.";
     }
-    const eventoId = await deps.google.criarEvento({
+    const evento = {
       titulo,
       inicio,
       fim: new Date(inicio.getTime() + (prazo ? 30 : 60) * 60_000),
       descricao: `Anotado pelo Teo a partir da conversa com ${k.contato}.${prazo ? " Confira o prazo na origem." : ""}`,
-    });
+    };
+    const eventoId = outlook ? await criarEventoOutlook(outlook, evento) : await deps.google!.criarEvento(evento);
     await deps.db.query("UPDATE compromissos SET evento_id = $2 WHERE id = $1", [id, eventoId]);
     return prazo ? " 📅 Coloquei na agenda (8h do dia, para conferir) e aviso na véspera." : " 📅 Coloquei na agenda.";
   } catch {
