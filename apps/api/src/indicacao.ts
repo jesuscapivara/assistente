@@ -12,6 +12,7 @@
  */
 import { randomInt } from "node:crypto";
 import type { Db } from "./db.js";
+import { numeroCanonico } from "./cobranca.js";
 
 export const DIAS_GRATIS_INDICADO = 30;
 /** A indicação só vale para conta recém-criada: não dá para "se indicar" depois de meses. */
@@ -49,6 +50,15 @@ export async function registrarIndicado(db: Db, indicadoId: string, codigo: stri
   const c = (await db.query<{ usuario_id: string }>("SELECT usuario_id FROM indicacao_codigos WHERE codigo = $1", [codigo.trim().toUpperCase()])).rows[0];
   if (!c) return { ok: false, motivo: "codigo_invalido" };
   if (c.usuario_id === indicadoId) return { ok: false, motivo: "propria_conta" };
+  // Quem indica precisa ser cliente de verdade: ter pago (ou ser cortesia) e ter o WhatsApp comprovado.
+  // Senão, uma conta descartável gerava código e cada conta nova ganhava 30 dias.
+  const ind = (await db.query<{ isento: boolean; pagou: boolean; numero: boolean }>(
+    `SELECT COALESCE(a.isento, false) AS isento, a.primeiro_pagamento_em IS NOT NULL AS pagou,
+            EXISTS (SELECT 1 FROM numeros_whatsapp n WHERE n.usuario_id = $1) AS numero
+       FROM "user" u LEFT JOIN assinaturas a ON a.usuario_id = u.id WHERE u.id = $1`,
+    [c.usuario_id],
+  )).rows[0];
+  if (!ind || !(ind.isento || (ind.pagou && ind.numero))) return { ok: false, motivo: "indicador_sem_assinatura" };
   const u = (await db.query<{ criado: Date }>('SELECT "createdAt" AS criado FROM "user" WHERE id = $1', [indicadoId])).rows[0];
   if (!u || agora.getTime() - new Date(u.criado).getTime() > CONTA_NOVA_DIAS * 86400_000) return { ok: false, motivo: "conta_antiga" };
   const a = (await db.query<{ isento: boolean; primeiro_pagamento_em: Date | null }>("SELECT isento, primeiro_pagamento_em FROM assinaturas WHERE usuario_id = $1", [indicadoId])).rows[0];
@@ -56,7 +66,7 @@ export async function registrarIndicado(db: Db, indicadoId: string, codigo: stri
   // O WhatsApp desta conta (se já conectou) não pode ter passado pelo Teo em outra conta nem já ter
   // usado uma indicação: senão, um e-mail novo por mês daria 30 dias grátis para sempre.
   const num = await db.query(
-    `SELECT 1 FROM assistentes s JOIN numeros_whatsapp n ON n.numero = s.numero
+    `SELECT 1 FROM assistentes s JOIN numeros_whatsapp n ON n.numero = (CASE WHEN s.numero LIKE '55%' AND length(s.numero) IN (12, 13) THEN left(s.numero, 4) || right(s.numero, 8) ELSE s.numero END)
       WHERE s.user_id = $1 AND (n.usuario_id <> $1 OR n.indicacao_usada)`,
     [indicadoId],
   );
@@ -70,7 +80,7 @@ export async function registrarIndicado(db: Db, indicadoId: string, codigo: stri
        status = CASE WHEN assinaturas.status IN ('aguardando', 'teste') THEN 'teste' ELSE assinaturas.status END, atualizado_em = now()`,
     [indicadoId, ate],
   );
-  await db.query("UPDATE numeros_whatsapp n SET indicacao_usada = true FROM assistentes s WHERE s.user_id = $1 AND s.numero = n.numero", [indicadoId]);
+  await db.query("UPDATE numeros_whatsapp n SET indicacao_usada = true FROM assistentes s WHERE s.user_id = $1 AND n.numero = (CASE WHEN s.numero LIKE '55%' AND length(s.numero) IN (12, 13) THEN left(s.numero, 4) || right(s.numero, 8) ELSE s.numero END)", [indicadoId]);
   return { ok: true, dias: DIAS_GRATIS_INDICADO };
 }
 
@@ -86,7 +96,8 @@ export type ResultadoNumero = { ok: true; semIndicacao: boolean } | { ok: false;
  * prova nada, e travá-lo deixaria qualquer um reservar o número de outra pessoa.
  */
 export async function numeroEmOutraConta(db: Db, usuarioId: string, numero: string): Promise<boolean> {
-  const r = await db.query("SELECT 1 FROM assistentes WHERE numero = $1 AND user_id <> $2 AND estado = 'conectado'", [numero, usuarioId]);
+  // Com e sem o 9º dígito é o mesmo WhatsApp.
+  const r = await db.query("SELECT 1 FROM assistentes WHERE (CASE WHEN numero LIKE '55%' AND length(numero) IN (12, 13) THEN left(numero, 4) || right(numero, 8) ELSE numero END) = $1 AND user_id <> $2 AND estado = 'conectado'", [numeroCanonico(numero), usuarioId]);
   return Boolean(r.rowCount);
 }
 
@@ -95,8 +106,9 @@ export async function numeroEmOutraConta(db: Db, usuarioId: string, numero: stri
  * `/interno/numero-real`). Só aqui o número entra em `numeros_whatsapp`, e é ele que vale para a
  * indicação: número só digitado não rende mês a ninguém.
  */
-export async function registrarNumero(db: Db, usuarioId: string, numero: string): Promise<ResultadoNumero> {
-  if (await numeroEmOutraConta(db, usuarioId, numero)) return { ok: false, motivo: "outra_conta" };
+export async function registrarNumero(db: Db, usuarioId: string, numeroDigitado: string): Promise<ResultadoNumero> {
+  if (await numeroEmOutraConta(db, usuarioId, numeroDigitado)) return { ok: false, motivo: "outra_conta" };
+  const numero = numeroCanonico(numeroDigitado);
   const antes = (await db.query<{ usuario_id: string; indicacao_usada: boolean }>("SELECT usuario_id, indicacao_usada FROM numeros_whatsapp WHERE numero = $1", [numero])).rows[0];
   const indicado = (await db.query<{ recompensado_em: Date | null }>("SELECT recompensado_em FROM indicacoes WHERE indicado_id = $1", [usuarioId])).rows[0];
   let semIndicacao = false;
@@ -185,10 +197,11 @@ export async function recompensar(
   let adiou: boolean;
   try {
     adiou = await adiarCobranca(indicador);
-  } catch {
-    // O Asaas falhou: devolve a vez, e o laço tenta de novo na próxima hora (o mês não some).
-    await db.query("UPDATE indicacoes SET recompensado_em = NULL WHERE indicado_id = $1", [indicadoId]);
-    return null;
+  } catch (err) {
+    // O Asaas falhou no meio: a vez NÃO volta (tentar de novo poderia adiar duas vezes). Fica no log
+    // para a equipe conferir a agenda do indicador à mão.
+    console.warn(JSON.stringify({ indicador, indicado: indicadoId, err: String(err).slice(0, 200), msg: "mês da indicação: conferir a agenda no Asaas" }));
+    return indicador;
   }
   if (!adiou) {
     // Sem assinatura ativa (ou isento): 30 dias a mais de acesso, somados ao que já está garantido

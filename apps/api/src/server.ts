@@ -89,6 +89,12 @@ export function criarServidor(opts: {
     // O histórico do pareamento chega em eventos grandes.
     bodyLimit: 100 * 1024 * 1024,
   });
+  // Erro não tratado (banco fora, bug) não mostra a mensagem interna: o detalhe fica no log.
+  app.setErrorHandler((err: { statusCode?: number; message?: string }, req, reply) => {
+    const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
+    if (status >= 500) req.log.error({ err: String(err?.message ?? err).slice(0, 300) }, "erro não tratado");
+    return reply.code(status).send(status >= 500 ? { erro: "Algo deu errado aqui. Tente de novo em instantes." } : { erro: err.message });
+  });
   // Formulário do painel, sem dependência a mais.
   app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, corpo, feito) => {
     feito(null, Object.fromEntries(new URLSearchParams(String(corpo))));

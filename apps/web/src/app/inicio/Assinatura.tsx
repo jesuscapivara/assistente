@@ -7,7 +7,7 @@
  * pagar abre o checkout dentro do Teo (`ContratarModal`). Quem já assina, ou é isento, troca de
  * plano aqui mesmo. Cancelar abre o diálogo que diz antes até quando fica o acesso e se há reembolso.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, CreditCard } from "lucide-react";
 import { Alert, Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "ui";
 import { ContratarModal, type FormaAsaas, type TitularSalvo } from "@/componentes/cobranca/ContratarModal";
@@ -23,6 +23,8 @@ interface Situacao {
   acesso: boolean;
   /** Há assinatura para cancelar (também o cartão agendado no fim dos dias grátis). */
   pode_cancelar?: boolean;
+  /** Ainda na garantia: pode pedir o reembolso (também depois de "só cancelar"). */
+  pode_reembolsar?: boolean;
   /** Troca esperando a diferença ser paga. */
   troca_pendente?: { plano: string; ciclo: string; pacote: boolean; centavos: number; fatura_url: string | null } | null;
   isento: boolean;
@@ -94,7 +96,38 @@ export function Assinatura() {
     });
   }, [carregar]);
 
-  const consultarSituacao = useCallback(async () => Boolean((await carregar())?.acesso), [carregar]);
+  // Pago de verdade: ativa e com o período estendido. Só "acesso" não basta: quem está nos dias grátis
+  // (ou voltou com dias sobrando) já tem acesso, e a tela dizia "confirmado" sem pagamento.
+  const pagoAteAntes = useRef<string | null>(null);
+  const consultarSituacao = useCallback(async () => {
+    const x = await carregar();
+    return Boolean(x && x.acesso && x.status === "ativa" && (x.pago_ate ?? "") !== (pagoAteAntes.current ?? ""));
+  }, [carregar]);
+  /** Depois de "só cancelar", ainda na garantia: o reembolso de tudo o que foi pago nela. */
+  const pedirReembolso = useCallback(async () => {
+    if (!window.confirm("Pedir o reembolso? O Teo para agora e o valor volta inteiro (no cartão e no Pix, pelo Asaas; no boleto, por Pix).")) return;
+    const r = await fetch("/api/teo/assinatura/cancelar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reembolso: true }),
+    }).catch(() => null);
+    const j = (await r?.json().catch(() => null)) as { erro?: string } | null;
+    if (!r?.ok) return setErro(j?.erro ?? "Não consegui pedir o reembolso agora. Tente de novo em instantes.");
+    setAviso("↩️ Reembolso pedido. O valor volta pelo Asaas em alguns dias (boleto: a equipe devolve por Pix).");
+    void carregar();
+  }, [carregar]);
+
+  /** Tira o pacote guardado antes de assinar de novo (ele entraria no valor). */
+  const tirarPacote = useCallback(async () => {
+    const r = await fetch("/api/teo/assinatura/pacote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ativo: false }),
+    }).catch(() => null);
+    if (!r?.ok) return setErro("Não consegui tirar o pacote agora. Tente de novo em instantes.");
+    void carregar();
+  }, [carregar]);
+
   const aoPagar = useCallback(() => {
     setPagando(false);
     setAviso("Pagamento confirmado. O seu Teo já está ligado.");
@@ -325,7 +358,7 @@ export function Assinatura() {
 
           <div className="flex flex-wrap items-center gap-2">
             {podePagar ? (
-              <Button type="button" variant="primary" disabled={!doEscolhido.disponivel} onClick={() => setPagando(true)}>
+              <Button type="button" variant="primary" disabled={!doEscolhido.disponivel} onClick={() => ((pagoAteAntes.current = s.pago_ate), setPagando(true))}>
                 {temCobrancaAberta ? "Pagar agora" : s.status === "cancelada" ? `Assinar de novo o ${doEscolhido.nome}` : `Assinar o ${doEscolhido.nome}`}
               </Button>
             ) : null}
@@ -338,8 +371,20 @@ export function Assinatura() {
               <Button type="button" variant="secondary" size="sm" className="text-[var(--state-bad-text)]" onClick={() => setCancelando(true)}>
                 Cancelar assinatura
               </Button>
+            ) : s.pode_reembolsar ? (
+              <Button type="button" variant="secondary" size="sm" className="text-[var(--state-bad-text)]" onClick={() => void pedirReembolso()}>
+                ↩️ Pedir o reembolso
+              </Button>
             ) : null}
           </div>
+          {podePagar && pacoteNoCheckout > 0 ? (
+            <p className="m-0 mt-2 text-xs text-[var(--color-text-secondary)]">
+              Inclui o pacote “Teo responde no WhatsApp” ({reais(pacoteNoCheckout)}).{" "}
+              <button type="button" className="font-semibold underline" onClick={() => void tirarPacote()}>
+                Tirar o pacote
+              </button>
+            </p>
+          ) : null}
         </CardBody>
       </Card>
 

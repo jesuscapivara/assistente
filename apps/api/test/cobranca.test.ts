@@ -79,7 +79,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     ajustesPagos = [];
     naReferencia = [];
     await db.query(`TRUNCATE "user" CASCADE`);
-    await db.query("TRUNCATE asaas_eventos, estornos, pagamentos_aplicados");
+    await db.query("TRUNCATE asaas_eventos, estornos, pagamentos_aplicados, garantias_usadas");
     await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u1', 'Ana', 'ana@x.com', true)`);
   });
 
@@ -518,5 +518,25 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await pagar(c, "evt_tol");
     await db.query("UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, pago_ate = now() - interval '1 hour' WHERE usuario_id = 'u1'");
     expect(await c.temAcesso("u1")).toBe(false);
+  });
+  it("garantia: não renasce na renovação e fica guardada no CPF (excluir e recriar não dá outra)", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_g1");
+    expect((await c.situacao("u1")).garantia_ate).not.toBeNull();
+    await c.cancelar("u1", "ana@x.com", { reembolso: true });
+    // Volta: a assinatura nova (sub_1 de novo no Asaas falso) já foi avaliada; e o CPF já usou a garantia.
+    await db.query("UPDATE assinaturas SET garantia_desde = now() - interval '40 days', garantia_assinatura = 'sub_velha' WHERE usuario_id = 'u1'");
+    await c.assinar(ana, pix);
+    await c.webhook({ id: "evt_g2", event: "PAYMENT_CONFIRMED", payment: { id: "pay_g2", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
+    expect((await c.situacao("u1")).pode_reembolsar).toBe(false);
+  });
+
+  it("diferença pequena: cobra o mínimo de R$ 5 (não sai de graça)", async () => {
+    const c = cobranca();
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_min");
+    await db.query("UPDATE assinaturas SET pago_ate = now() + interval '1 day' WHERE usuario_id = 'u1'");
+    expect(await c.previaDaTroca("u1", "solo", "mensal", true)).toMatchObject({ diferenca_centavos: 500 });
   });
 });

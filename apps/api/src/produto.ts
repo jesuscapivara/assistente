@@ -184,6 +184,8 @@ app.get("/api/teo/assistente", async (req, reply) => {
     const s = await evolution.status(cofre.decifrar(a.token_instancia)).catch(() => null);
     if (s?.logado) {
       await mudarEstado(db, a.id, "conectado");
+      // Pareado por código: o código só funciona no celular daquele número, então ele está comprovado.
+      if (a.numero && (a as Assistente & { pareado_por_codigo?: boolean }).pareado_por_codigo) await registrarNumero(db, user.id, a.numero).catch(() => undefined);
       return publico({ ...a, estado: "conectado" });
     }
   }
@@ -208,9 +210,11 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
     await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
     const codigo = await evolution.parear(token, numero);
     await mudarEstado(db, a.id, "pareando", numero);
+    await db.query("UPDATE assistentes SET pareado_por_codigo = true WHERE id = $1", [a.id]);
     // O processo já sobe agora: o histórico chega logo depois do código digitado.
     supervisor.parar(a.id);
-    await supervisor.iniciar({ ...a, numero, estado: "pareando" });
+    // Sem acesso (não pagou), o processo não sobe: ele leria o histórico, com custo de IA. Sobe no pagamento.
+    if (await cobranca.temAcesso(user.id)) await supervisor.iniciar({ ...a, numero, estado: "pareando" });
     return { ...publico({ ...a, numero, estado: "pareando" }), codigo };
   } catch (err) {
     req.log.error({ err: String(err).slice(0, 300), assistente: a.id }, "pareamento falhou");
@@ -418,7 +422,7 @@ async function reiniciarAssistente(userId: string) {
   const a = await assistenteDoUsuario(db, userId);
   if (!a) return;
   supervisor.parar(a.id);
-  await supervisor.iniciar(a);
+  if (await cobranca.temAcesso(userId)) await supervisor.iniciar(a);
 }
 
 /** O que a tela Conexões mostra de cada serviço. */
@@ -607,8 +611,9 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, re
     await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
     const qr = await evolution.qr(token);
     await mudarEstado(db, a.id, "pareando", numero);
+    await db.query("UPDATE assistentes SET pareado_por_codigo = false WHERE id = $1", [a.id]);
     supervisor.parar(a.id);
-    await supervisor.iniciar({ ...a, numero, estado: "pareando" });
+    if (await cobranca.temAcesso(user.id)) await supervisor.iniciar({ ...a, numero, estado: "pareando" });
     return { ...publico({ ...a, numero, estado: "pareando" }), qr };
   } catch (err) {
     req.log.error({ err: String(err).slice(0, 300), assistente: a.id }, "QR falhou");

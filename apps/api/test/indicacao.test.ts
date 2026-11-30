@@ -51,6 +51,15 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
          ('b', 'Bruno', 'bruno@x.com', true, now() - interval '1 day'),
          ('c', 'Caio', 'caio@x.com', true, now() - interval '30 days')`,
     );
+    await db.query("TRUNCATE numeros_whatsapp, garantias_usadas");
+    // Quem indica é cliente: pagou e tem o WhatsApp comprovado.
+    await db.query("INSERT INTO assinaturas (usuario_id, status, primeiro_pagamento_em, pago_ate) VALUES ('a', 'ativa', now() - interval '40 days', now() + interval '20 days')");
+    await db.query("INSERT INTO numeros_whatsapp (numero, usuario_id) VALUES ('556591110000', 'a')");
+  });
+
+  it("quem indica precisa ser cliente: conta sem pagamento não gera dias grátis", async () => {
+    const codigo = await codigoDe(db, "c", "Caio");
+    expect(await registrarIndicado(db, "b", codigo)).toEqual({ ok: false, motivo: "indicador_sem_assinatura" });
   });
 
   it("código estável, legível e começando pelo nome", async () => {
@@ -83,7 +92,8 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     await registrarIndicado(db, "b", codigo);
     // Ana assina e está ativa.
     await db.query(
-      `INSERT INTO assinaturas (usuario_id, status, assinatura_id, pago_ate, primeiro_pagamento_em) VALUES ('a', 'ativa', 'sub_a', now() + interval '10 days', now() - interval '20 days')`,
+      `INSERT INTO assinaturas (usuario_id, status, assinatura_id, pago_ate, primeiro_pagamento_em) VALUES ('a', 'ativa', 'sub_a', now() + interval '10 days', now() - interval '20 days')
+       ON CONFLICT (usuario_id) DO UPDATE SET status = 'ativa', assinatura_id = 'sub_a', pago_ate = now() + interval '10 days'`,
     );
     await db.query("UPDATE assinaturas SET assinatura_id = 'sub_b' WHERE usuario_id = 'b'");
     const c = cobranca();
@@ -119,8 +129,10 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     );
     expect(await registrarNumero(db, "b", "5565999990001")).toEqual({ ok: false, motivo: "outra_conta" });
     expect(await registrarNumero(db, "a", "5565999990001")).toMatchObject({ ok: true });
+    // Sem o 9º dígito é o mesmo WhatsApp.
+    expect(await registrarNumero(db, "b", "556599990001")).toEqual({ ok: false, motivo: "outra_conta" });
     // Número de uma conta que já foi excluída: conecta, mas a indicação desta conta cai.
-    await db.query("INSERT INTO numeros_whatsapp (numero, usuario_id) VALUES ('5565999990002', 'conta_excluida')");
+    await db.query("INSERT INTO numeros_whatsapp (numero, usuario_id) VALUES ('556599990002', 'conta_excluida')");
     await registrarIndicado(db, "b", await codigoDe(db, "a", "Ana"));
     expect(await registrarNumero(db, "b", "5565999990002")).toEqual({ ok: true, semIndicacao: true });
     expect((await db.query("SELECT 1 FROM indicacoes WHERE indicado_id = 'b'")).rowCount).toBe(0);
