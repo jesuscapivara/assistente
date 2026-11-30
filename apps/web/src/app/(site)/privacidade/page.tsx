@@ -167,23 +167,36 @@ const SECOES: SecaoLegal[] = [
     titulo: "7. Dados do Google",
     conteudo: (
       <>
+        {/* Frase oficial exigida pela verificação do Google: em inglês e sem tradução, como o Google pede. */}
+        <p lang="en">
+          <strong>
+            KoreOS Teo&apos;s use and transfer to any other app of information received from Google APIs will adhere to the{" "}
+            <Externo href={POLITICA_GOOGLE}>Google API Services User Data Policy</Externo>, including the Limited Use requirements.
+          </strong>
+        </p>
         <p>
           A conexão com o Google é opcional. Quando você autoriza, o Teo acessa a sua conta Google só para as funções abaixo, que você
-          ou o seu agente de IA pedem:
+          ou o seu agente de IA pedem (a versão em inglês está na <a href="#google">seção 7A</a>):
         </p>
         <ul>
           <li>
-            <strong>Google Agenda e Meet:</strong> ler os seus compromissos, para avisos e resumos do dia, e criar eventos, com sala do
-            Meet, quando você pede.
+            <strong>Sua identificação:</strong> o e-mail da conta Google, só para saber qual conta está ligada.
+          </li>
+          <li>
+            <strong>Google Agenda e Meet:</strong> ler os compromissos da agenda principal de cada conta Google que você liga (título,
+            horário, local, descrição e convidados, pelo e-mail e pelo nome) para o lembrete 30 minutos antes, o acompanhamento depois
+            da reunião, os resumos do dia e da semana e as respostas ao que você pergunta sobre a sua agenda; consultar horários livres; e criar, remarcar, cancelar e convidar pessoas para
+            eventos, com Meet, só quando você pede e aprova (o Google avisa os convidados por e-mail). O Teo não lê outras agendas nem
+            o compartilhamento delas.
+          </li>
+          <li>
+            <strong>Contatos (só leitura):</strong> nomes, telefones, e-mails, aniversários e empresa, para reconhecer quem está escrevendo e
+            trazer os aniversários das pessoas com quem você já conversa. O Teo não altera os seus contatos.
           </li>
           <li>
             <strong>Drive (só a pasta do Teo):</strong> salvar no seu Drive, numa pasta que o próprio Teo cria, os arquivos que você
             manda guardar (como anexos recebidos no WhatsApp), e ler o que o Teo criou ou salvou ali. O Teo não enxerga o resto do seu
             Drive.
-          </li>
-          <li>
-            <strong>Contatos (só leitura):</strong> nomes, telefones, e-mails e aniversários, para montar as fichas das pessoas e
-            reconhecer quem está escrevendo. O Teo não altera os seus contatos.
           </li>
         </ul>
         <p>
@@ -198,12 +211,18 @@ const SECOES: SecaoLegal[] = [
           Data Policy), incluindo os requisitos de Uso Limitado (Limited Use). Em especial:
         </p>
         <ul>
-          <li>Os dados do Google são usados só para oferecer e melhorar as funções do Teo que você vê e pede, descritas acima.</li>
+          <li>Os dados do Google são usados só para oferecer as funções do Teo que você vê e pede, descritas acima.</li>
           <li>
-            São transferidos a terceiros só quando necessário para essas funções (por exemplo, ao seu agente de IA, que você ligou e
-            autorizou, ou à IA de fundo da seção 5, pela API e sem treino), por obrigação legal ou por segurança.
+            Vão só à Anthropic, pela API, para escrever o lembrete e o acompanhamento da reunião que você recebe e, no plano Completo,
+            para responder o que você pede ao Teo no chat (como &quot;o que tenho amanhã?&quot; ou &quot;remarca a reunião das 15h&quot;)
+            (a Anthropic não usa dados da API para treinar modelos); ao agente de IA que você liga ao Teo (como o Claude ou o ChatGPT), só quando você pede
+            por ele; e a você, pelo canal de avisos que escolheu (WhatsApp, Telegram ou notificação do navegador). Fora isso, só por
+            obrigação legal ou por segurança.
           </li>
-          <li>Não são vendidos e não são usados para publicidade, nem para anúncios personalizados.</li>
+          <li>
+            Não são vendidos nem repassados a corretores de dados ou revendedores de informação, não são usados para publicidade,
+            remarketing ou anúncios personalizados, e não são usados para avaliar crédito nem para concessão de empréstimos.
+          </li>
           <li>Não são usados para desenvolver, melhorar ou treinar modelos de IA generalizados.</li>
           <li>
             Nenhuma pessoa os lê, salvo com o seu consentimento explícito para mensagens específicas, quando necessário por segurança
@@ -211,9 +230,73 @@ const SECOES: SecaoLegal[] = [
           </li>
         </ul>
         <p>
-          As autorizações do Google ficam cifradas. Você desliga o Google a qualquer momento em Conectar ou direto em{" "}
-          <Externo href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</Externo>; ao desligar, o Teo revoga
-          a autorização e para de acessar a sua conta.
+          <strong>Por quanto tempo:</strong> os eventos da agenda são lidos quando precisa e não ficam guardados; o Teo guarda só o
+          identificador e o horário de início, para não avisar duas vezes, e o texto dos avisos e das respostas que mandou a você fica
+          14 dias como contexto da conversa e depois é apagado. Os itens da ata de uma reunião viram compromissos na sua conta até você concluir ou
+          apagar. Os aniversários e os e-mails trazidos dos Contatos ficam nas fichas das pessoas até você apagar.
+        </p>
+        <p>
+          As autorizações do Google ficam cifradas. Você desliga o Google a qualquer momento em Conectar: o botão Desligar revoga a
+          autorização no Google na hora. Também dá para revogar direto em{" "}
+          <Externo href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</Externo>. Excluir a conta apaga
+          tudo (seção 9).
+        </p>
+      </>
+    ),
+  },
+  {
+    // Âncora fixa #google: é o endereço citado na resposta à verificação do Google e no rodapé.
+    id: "google",
+    lang: "en",
+    titulo: "7A. Google user data (English)",
+    conteudo: (
+      <>
+        <p>
+          <strong>
+            KoreOS Teo&apos;s use and transfer to any other app of information received from Google APIs will adhere to the{" "}
+            <Externo href={POLITICA_GOOGLE}>Google API Services User Data Policy</Externo>, including the Limited Use requirements.
+          </strong>
+        </p>
+        <p>
+          <strong>Data accessed.</strong> With your permission, Teo accesses: your Google account email (openid, email) to identify the
+          connection; events in the primary calendar of each Google account you connect (title, time, location, description,
+          attendees&apos; email and display name, Meet link) and their free/busy times; your Google Contacts (names, phone numbers, email
+          addresses, birthdays, company), read-only; and only the files Teo itself creates in its own Drive folder. Teo never lists or reads other
+          calendars, calendar sharing settings or other Drive files, and does not access Gmail through Google.
+        </p>
+        <p>
+          <strong>Data use.</strong> Calendar data is used only to send you a reminder 30 minutes before each meeting and a follow-up
+          after it, a daily and weekly agenda summary, answers to what you ask about your agenda, free-slot suggestions, and to create, reschedule, cancel or add attendees to an
+          event (with a Google Meet link) only when you ask and approve. Contacts data is used only to match WhatsApp numbers and email
+          addresses to people you already talk to and to import their birthdays; nothing is ever written to your contacts. Drive is used
+          only to save files you ask Teo to save.
+        </p>
+        <p>
+          <strong>Data transfer.</strong> Google user data is shared only (a) with Anthropic, through its API, which KoreOS uses to
+          write the meeting reminder and follow-up you receive (event title, time, location, description and attendees, together with
+          the recent WhatsApp messages of recognized attendees) and, on the Completo plan, to answer the requests you send to Teo in
+          chat (for example &quot;what do I have tomorrow?&quot; or &quot;move my 3 pm meeting&quot;). Anthropic does not use API data to train its models. (b) With the AI
+          agent you connect to Teo (for example Claude or ChatGPT), only when you ask through that agent. (c) Through the channel you
+          chose for notices (WhatsApp, Telegram or browser notification), to you only. We do not sell Google user data, do not transfer
+          it to data brokers or information resellers, do not use it for advertising, retargeting or personalized ads, do not use it to
+          determine credit-worthiness or for lending, and do not use it to develop, improve or train generalized AI or ML models.
+        </p>
+        <p>
+          <strong>Human access.</strong> No person reads your Google user data, except with your explicit consent for a specific
+          message, when needed for security (abuse investigation) or to comply with the law.
+        </p>
+        <p>
+          <strong>Data protection.</strong> Google OAuth tokens are encrypted at rest with AES-256-GCM; all traffic uses HTTPS.
+        </p>
+        <p>
+          <strong>Retention and deletion.</strong> Calendar events are read when needed and are not stored as such. Teo keeps only the
+          event id and start time to avoid duplicate notices, and the text of the notices and chat replies it sent you is kept for 14 days as
+          conversation context, then deleted. Action items extracted from a meeting become tasks in your account until you complete or
+          delete them, or delete your account. Birthdays and email addresses imported from Google Contacts are kept on the cards of
+          people you already talk to until you delete them or your account. Clicking &quot;Desligar&quot; (Disconnect) revokes
+          Teo&apos;s token at Google immediately; you can also revoke access at{" "}
+          <Externo href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</Externo>. Deleting your account
+          deletes all your data.
         </p>
       </>
     ),

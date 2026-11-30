@@ -698,6 +698,8 @@ const FERRAMENTAS = [
     }),
     async rodar({ email, horas, motivo }, deps) {
       const g = deps.google!;
+      // `porEncaminhamento` = sem Gmail nos escopos (index.ts): a API do Gmail abaixo só roda
+      // no assistente pessoal antigo, que ainda tem o Gmail autorizado.
       if (g.porEncaminhamento) {
         // Sem o Gmail: casa a resposta que chegar encaminhada pelo Message-ID ou pelo assunto.
         const achado = await g.email(email.trim()).catch(() => null);
@@ -925,6 +927,7 @@ const FERRAMENTAS = [
       if (mud.rows.length) blocos.push(`Mudanças recentes:\n${mud.rows.map((x) => `- ${dataComAno(new Date(x.criado_em), deps.fuso)}: ${x.descricao}`).join("\n")}`);
       if (deps.google && !c.grupo) {
         const termo = nome.split(" ").slice(0, 2).join(" ");
+        // Sem o Gmail nos escopos (o produto), `emails` lê a caixa encaminhada ao Teo, não o Gmail.
         const [emails, eventos] = await Promise.all([
           deps.google.emails(`"${termo}"`, 5).catch(() => []),
           deps.google.eventos(new Date(), new Date(Date.now() + 30 * 86400_000)).catch(() => []),

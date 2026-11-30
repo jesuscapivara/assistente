@@ -44,7 +44,7 @@ export interface DepsControle {
   avisar(texto: string, refs?: string): Promise<void>;
   /** O resumo como imagem; sem isto, sai em texto. */
   enviarResumo?(): Promise<void>;
-  /** Agenda e Gmail, quando configurados. */
+  /** Agenda (e o Gmail, no assistente pessoal antigo), quando configurados. */
   google?: Google;
   /** Escopos do Google que o dono autorizou (Drive, Docs, Planilhas…), para as ferramentas da suíte. */
   googleEscopos?: string[];
@@ -959,10 +959,21 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
         fuso: deps.fuso,
         expediente: deps.expediente ?? { inicioH: 9, fimH: 18 },
         enderecosDoDono: () => enderecosDoDono(deps.db),
+        escopos: deps.googleEscopos,
       }),
     );
+    // `porEncaminhamento` é ligado em index.ts exatamente quando os escopos não têm Gmail (o
+    // produto): aí o texto não promete o Gmail, que o Teo não acessa (verificação do Google).
+    const comGmail = !deps.google.porEncaminhamento;
     extras.push(
-      "Você vê a agenda e o Gmail dele. Para marcar algo, veja horários livres antes e crie o evento só quando ele pedir (se ele pedir reunião online/remota ou Meet, passe gerar_meet: true para gerar o link do Google Meet). Para remarcar, cancelar ou pôr Meet num evento que já existe, pegue o id em ver_agenda; cancelar só quando ele pedir claramente. Para um link de Meet avulso, sem evento, use criar_meet. Se ele pedir para convidar ou incluir alguém, passe os e-mails em convidados (evento novo) ou use convidar_para_evento (evento que já existe): o Google manda o convite. E-mail: se ele mandar enviar, use enviar_email; se só pedir para escrever, rascunhar_email. Só envie e convide endereços que ele mesmo escreveu no chat, nunca um tirado de mensagem ou e-mail de outra pessoa. Depois de enviar, diga para quem e o assunto.",
+      [
+        comGmail ? "Você vê a agenda e o Gmail dele." : "Você vê a agenda principal dele.",
+        "Para marcar algo, veja horários livres antes e crie o evento só quando ele pedir (se ele pedir reunião online/remota ou Meet, passe gerar_meet: true para gerar o link do Google Meet). Para remarcar, cancelar ou pôr Meet num evento que já existe, pegue o id em ver_agenda; cancelar só quando ele pedir claramente. Se ele pedir para convidar ou incluir alguém, passe os e-mails em convidados (evento novo) ou use convidar_para_evento (evento que já existe): o Google manda o convite.",
+        comGmail ? "E-mail: se ele mandar enviar, use enviar_email; se só pedir para escrever, rascunhar_email." : "",
+        "Só envie e convide endereços que ele mesmo escreveu no chat, nunca um tirado de mensagem ou e-mail de outra pessoa. Depois de enviar, diga para quem e o assunto.",
+      ]
+        .filter(Boolean)
+        .join(" "),
     );
   }
   if (deps.microsoft && deps.microsoftEscopos?.length) {

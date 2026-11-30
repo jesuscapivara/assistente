@@ -14,6 +14,7 @@ type Servico = { nome: string; icone: typeof Mail };
 const SERVICOS: Record<"google" | "microsoft", Array<[RegExp, Servico]>> = {
   google: [
     [/auth\/gmail/, { nome: "Gmail", icone: Mail }],
+    // Casa com calendar.events e calendar.freebusy (o produto não pede mais o auth/calendar inteiro).
     [/auth\/calendar/, { nome: "Agenda", icone: CalendarDays }],
     [/auth\/drive/, { nome: "Drive", icone: FolderClosed }],
     [/auth\/contacts/, { nome: "Contatos", icone: Contact }],
@@ -49,6 +50,11 @@ export function ConexaoProvedor(p: {
   aviso?: string;
   /** Tela para onde a autorização volta (o passo a passo ou as Conexões). */
   volta?: "conexoes" | "comecar";
+  /**
+   * Página que explica o uso dos dados desse provedor, mostrada antes do botão de ligar: a
+   * verificação do Google pede o link para a política no ponto em que a pessoa autoriza.
+   */
+  politica?: { href: string; texto: string };
 }) {
   const router = useRouter();
   const [ocupado, setOcupado] = useState("");
@@ -153,20 +159,29 @@ export function ConexaoProvedor(p: {
           ) : !p.habilitado ? (
             <p className="m-0 text-sm text-[var(--color-text-secondary)]">Conecte o WhatsApp primeiro.</p>
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Link comum: a autorização passa pela API e pelo site do provedor. */}
-              <a href={ligar} className={buttonVariants({ variant: contas.length ? "secondary" : "primary", size: "sm" })}>
-                {contas.length ? (
-                  <>
-                    <Plus size={15} aria-hidden className="mr-1" /> Adicionar outra conta
-                  </>
-                ) : (
-                  `Ligar ${p.nome}`
-                )}
-              </a>
-              {contas.length > 1 ? (
-                <span className="text-caption text-[var(--color-text-tertiary)]">A agenda junta todas; evento novo e arquivo vão para a padrão.</span>
+            <div className="flex flex-col gap-2">
+              {p.politica ? (
+                <p className="m-0 text-caption text-[var(--color-text-tertiary)]">
+                  <a href={p.politica.href} target="_blank" rel="noopener noreferrer" className="underline">
+                    {p.politica.texto}
+                  </a>
+                </p>
               ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Link comum: a autorização passa pela API e pelo site do provedor. */}
+                <a href={ligar} className={buttonVariants({ variant: contas.length ? "secondary" : "primary", size: "sm" })}>
+                  {contas.length ? (
+                    <>
+                      <Plus size={15} aria-hidden className="mr-1" /> Adicionar outra conta
+                    </>
+                  ) : (
+                    `Ligar ${p.nome}`
+                  )}
+                </a>
+                {contas.length > 1 ? (
+                  <span className="text-caption text-[var(--color-text-tertiary)]">A agenda junta todas; evento novo e arquivo vão para a padrão.</span>
+                ) : null}
+              </div>
             </div>
           )}
         </div>

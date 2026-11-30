@@ -8,6 +8,7 @@
  * mandado não é esta camada: é a trava das ferramentas (`ferramentas_google.ts`).
  */
 import { meiaNoiteEm } from "./formato.js";
+import { MAX_DESTINATARIOS_EMAIL, RECUSA } from "./anti_disparo.js";
 
 export interface Evento {
   id: string;
@@ -74,6 +75,8 @@ export interface NovoEmail {
   emResposta?: string;
 }
 
+// ESCOPOS_GOOGLE: só do modo pessoal (o assistente antigo, que ainda tem o Gmail). O produto pede
+// os de escopos_google.ts (ESCOPOS_GOOGLE_PRODUTO, usados em produto.ts), sem Gmail.
 export const ESCOPOS_GOOGLE = [
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/calendar.freebusy",
@@ -230,6 +233,13 @@ export function criarGoogle(
       const atual = await chamar<any>(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}`);
       const ja = new Set((atual.attendees ?? []).map((a: any) => String(a.email).toLowerCase()));
       const attendees = [...(atual.attendees ?? []), ...emails.filter((e) => !ja.has(e.toLowerCase())).map((email) => ({ email }))];
+      // O limite do anti-disparo vale pelo evento inteiro, não por chamada: senão, de 10 em 10, um
+      // evento viraria convite em massa (o Google manda e-mail a cada convidado).
+      if (attendees.length > MAX_DESTINATARIOS_EMAIL) {
+        throw new Error(
+          `Recusado: o evento ficaria com ${attendees.length} convidados (${(atual.attendees ?? []).length} já estão nele). No máximo ${MAX_DESTINATARIOS_EMAIL} por evento. ${RECUSA}`,
+        );
+      }
       const j = await chamar<any>(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}?sendUpdates=all`, {
         method: "PATCH",
         body: JSON.stringify({ attendees }),

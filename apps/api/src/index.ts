@@ -183,7 +183,8 @@ const contasMicrosoft: ContaMicrosoft[] =
       }))
     : [];
 const microsoft = contasMicrosoft[0]?.ms;
-const base = { db, ia, dono: cfg.DONO_NOME, fuso: cfg.FUSO, avisar, google, microsoft, koreosDireto, log };
+// googleEscopos vai junto: o pós-reunião só procura a transcrição no Drive com escopo que a alcance.
+const base = { db, ia, dono: cfg.DONO_NOME, fuso: cfg.FUSO, avisar, google, googleEscopos, microsoft, koreosDireto, log };
 
 /**
  * O resumo da manhã: o cartão em imagem, com o essencial e os #N na legenda (é por eles

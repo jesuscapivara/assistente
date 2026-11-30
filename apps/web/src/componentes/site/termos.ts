@@ -10,7 +10,7 @@
 
 import { DIAS_GARANTIA, EMAIL_ALTERNATIVO, EMAIL_CONTATO, EMPRESA, PRECO_MENSAL } from "./constantes";
 
-export const TERMOS_VERSAO = "1.1";
+export const TERMOS_VERSAO = "1.2";
 export const TERMOS_ATUALIZADO = "30 de novembro de 2026";
 
 export const TERMOS_SECOES = [
@@ -146,7 +146,9 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
 
 12.4 Em Ajustes, você baixa todos os seus dados em um arquivo JSON e exclui a conta. A exclusão apaga tudo de verdade, não apenas esconde; as cópias de segurança do servidor expiram em até 30 (trinta) dias.
 
-12.5 Como os dados são tratados, com quem são compartilhados e os seus direitos pela LGPD estão na Política de Privacidade.`,
+12.5 Como os dados são tratados, com quem são compartilhados e os seus direitos pela LGPD estão na Política de Privacidade.
+
+12.6 O uso dos dados recebidos das APIs do Google segue a Google API Services User Data Policy, inclusive os requisitos de Limited Use. Esses dados só vão ao seu Agente de IA, quando você o liga e pede, ou à IA que o Teo usa por API, sem treino.`,
   },
   {
     titulo: "13. Disponibilidade e Beta",

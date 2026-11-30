@@ -44,6 +44,7 @@ import { configurarWebhook, webhookAtual } from "./webhook_saida.js";
 import { buscarContatos, NOME_SQL, nomeDe } from "./repo.js";
 import type { Db } from "./db.js";
 import { funil, registrarEvento } from "./medicao.js";
+import { ESCOPOS_GOOGLE_PRODUTO } from "./escopos_google.js";
 
 const cfg = z
   .object({
@@ -351,10 +352,10 @@ interface Provedor {
 }
 
 /**
- * Escopos: o que um usuário comum tem de cada suíte. Google: Gmail (ler, organizar,
- * rascunhos), Agenda, Drive, Docs, Planilhas, Apresentações, Contatos e Tarefas.
- * Microsoft: Outlook (e-mail e agenda), Contatos, OneDrive e To Do. Enviar e-mail fica
- * nas travas do assistente (só para endereço que o dono digitou), não no escopo.
+ * Escopos: Google, só o que o Teo usa sozinho (agenda principal, livre/ocupado, contatos em
+ * leitura e a pasta do Teo no Drive; ver escopos_google.ts). Microsoft: Outlook (e-mail e
+ * agenda), Contatos, OneDrive e To Do. Enviar e-mail fica nas travas do
+ * assistente (só para endereço que o dono digitou), não no escopo.
  */
 const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
   google:
@@ -366,20 +367,10 @@ const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
           revogar: (refresh) => fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refresh)}`, { method: "POST" }),
           clientId: cfg.GOOGLE_CLIENT_ID,
           clientSecret: cfg.GOOGLE_CLIENT_SECRET,
-          escopos: [
-            "openid",
-            "email",
-            // Sem Gmail e sem o Drive inteiro (28/11/2026): são escopos restritos, e a verificação
-            // exige avaliação de segurança paga todo ano. E-mail é com o conector do Gmail do
-            // agente da pessoa, mais o encaminhamento ao Teo (caixa_email.ts); no Drive, o Teo
-            // trabalha na pasta que ele mesmo cria (drive.file).
-            // Só o que o Teo usa sozinho (29/11/2026): agenda (com o Meet dos eventos), contatos para as
-            // fichas e aniversários, e a pasta do Teo no Drive. Docs, Planilhas, Apresentações e Tarefas
-            // ficam com o conector do Google do agente da pessoa.
-            "https://www.googleapis.com/auth/calendar",
-            "https://www.googleapis.com/auth/contacts.readonly",
-            "https://www.googleapis.com/auth/drive.file",
-          ],
+          // Escopo mínimo (verificação do Google, 30/11/2026): só a agenda principal (calendar.events)
+          // e o livre/ocupado dela (calendar.freebusy), nunca `auth/calendar`. A lista e o porquê de
+          // cada escopo ficam em escopos_google.ts, onde o teste confere.
+          escopos: ESCOPOS_GOOGLE_PRODUTO,
           // consent: garante o refresh token mesmo para quem já autorizou antes.
           extras: { access_type: "offline", prompt: "consent select_account", include_granted_scopes: "false" },
         }

@@ -15,7 +15,7 @@ const DOMINIO = "mail.koreos.pro";
 
 describe("regras do e-mail encaminhado", () => {
   it("sabe se a conexão tem Gmail", () => {
-    expect(temGmail(["https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/drive.file"])).toBe(false);
+    expect(temGmail(["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.freebusy", "https://www.googleapis.com/auth/drive.file"])).toBe(false);
     expect(temGmail(["https://www.googleapis.com/auth/gmail.modify"])).toBe(true);
   });
 

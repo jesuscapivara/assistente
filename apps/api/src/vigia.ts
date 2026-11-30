@@ -211,7 +211,9 @@ export async function vigiasVencidos(deps: DepsVigia): Promise<number> {
  * A cada 5 minutos, uma chamada por fio aberto.
  */
 export async function emailsVigiados(deps: DepsVigia, agora = new Date()): Promise<number> {
-  if (!deps.google || agora.getMinutes() % 5 !== 0) return 0;
+  // Sem o Gmail nos escopos (o produto), a resposta chega pela caixa encaminhada (receberEmail):
+  // chamar a API do Gmail daria 403. index.ts já não agenda isto nesse caso; aqui fica a garantia.
+  if (!deps.google || deps.google.porEncaminhamento || agora.getMinutes() % 5 !== 0) return 0;
   const abertos = (await vigiasAbertos(deps.db)).filter((v) => v.email_conversa);
   let respondidos = 0;
   for (const v of abertos) {
@@ -274,7 +276,8 @@ export async function importantesEsperando(deps: DepsVigia, agora = new Date()):
  * geral, não conversa: fica de fora.
  */
 export async function emailsEnviadosSemResposta(deps: DepsVigia, agora = new Date()): Promise<number> {
-  if (!deps.google || agora.getMinutes() % 30 !== 0) return 0;
+  // Os enviados e o fio só existem no Gmail: sem ele nos escopos, nada a fazer (e nada de 403).
+  if (!deps.google || deps.google.porEncaminhamento || agora.getMinutes() % 30 !== 0) return 0;
   const enviados = await deps.google.emails("in:sent newer_than:3d", 30).catch(() => []);
   let novos = 0;
   const vistos = new Set<string>();

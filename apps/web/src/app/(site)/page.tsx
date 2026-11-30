@@ -69,7 +69,7 @@ export default async function Landing() {
                 Quem está esperando resposta sua no WhatsApp? <b className="grifo">O Teo sabe.</b>
               </h1>
               <p className="lead">
-                O Teo acompanha as conversas que você já tem no WhatsApp, junto com a agenda e o e-mail. Ele avisa quem está
+                O Teo acompanha as conversas que você já tem no WhatsApp, junto com a agenda e o e-mail que você encaminha a ele. Ele avisa quem está
                 esperando você, o que você prometeu e o que ficou de chegar, e deixa a resposta pronta no seu tom. Nada sai sem o
                 seu sim.
               </p>
@@ -316,7 +316,7 @@ export default async function Landing() {
                 </div>
                 <div>
                   <h3>📁 Arquivo no lugar certo</h3>
-                  <p>O arquivo da conversa vai para a pasta certa do seu Drive ou OneDrive. Não fica guardado no Teo.</p>
+                  <p>O arquivo da conversa vai para a pasta do Teo no seu Drive, ou para o OneDrive. Não fica guardado no Teo.</p>
                 </div>
               </div>
               <div>
@@ -401,7 +401,10 @@ export default async function Landing() {
               </li>
             </ol>
             <p className="miudo" style={{ marginTop: 28 }}>
-              Quer mais? Ligue a agenda e o Drive do Google, ou o Outlook e o OneDrive da Microsoft.
+              Quer mais? Ligue o Google: a agenda principal, para lembrar 30 minutos antes de cada reunião, resumir o dia e marcar,
+              remarcar ou cancelar o que você pedir; os Contatos, só leitura, para reconhecer quem escreve e lembrar aniversários;
+              e uma pasta do Teo no seu Drive, para guardar os arquivos que você mandar. Ou ligue o Outlook e o OneDrive da
+              Microsoft. <Link href="/privacidade#google">Como o Teo usa os dados do Google</Link>.
             </p>
           </div>
         </section>

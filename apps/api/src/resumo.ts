@@ -53,7 +53,9 @@ export async function coletarDia(deps: DepsResumo, agora = new Date()): Promise<
     const evs = await deps.google.eventos(hoje0, depois0).catch(() => [] as Evento[]);
     eventosHoje = evs.filter((e) => e.inicio < amanha0);
     eventosAmanha = evs.filter((e) => e.inicio >= amanha0);
-    // Só a caixa principal: promoção e rede social não pedem nada de ninguém.
+    // Só a caixa principal: promoção e rede social não pedem nada de ninguém. Sem o Gmail nos
+    // escopos (o produto), `emails` é a caixa encaminhada ao Teo (comCaixaEncaminhada, index.ts):
+    // nada aqui chama a API do Gmail.
     emails = await deps.google.emails("in:inbox is:unread category:primary newer_than:2d", 8).catch(() => [] as Email[]);
     const ocultos = await emailsOcultos(deps.db);
     emails = emails.filter((e) => emailVisivel(ocultos, e.id, agora));
