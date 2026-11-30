@@ -2,7 +2,7 @@ import { gravarPauta, instanteNoFuso, type Item } from "./pauta.js";
 import { orcamentosSemResposta } from "./orcamentos.js";
 import type { Db } from "./db.js";
 import { eventoEmTexto } from "./ferramentas_google.js";
-import { agoraPorExtenso, dataCurta, linhas, relogio } from "./formato.js";
+import { agoraPorExtenso, dataCurta, diasUteisEntre, ehDiaUtil, linhas, meiaNoiteEm, relogio } from "./formato.js";
 import type { Evento, Google } from "./google.js";
 import type { Ia } from "./ia.js";
 import type { Microsoft } from "./ferramentas_microsoft.js";
@@ -88,16 +88,48 @@ export async function briefings(deps: DepsProativo, antecedenciaMin: number, ago
 }
 
 /** Quem ficou de mandar algo e sumiu: pergunta se é para cobrar (uma vez por assunto). */
-export async function cobrancas(deps: DepsProativo, dias: number): Promise<number> {
-  const lista = await repo.paraCobrar(deps.db, dias);
+export async function cobrancas(deps: DepsProativo, dias: number, agora = new Date()): Promise<number> {
+  // Em dias úteis (Lucas, 29/11/2026): a mensagem de sexta à noite não vira cobrança na segunda cedo.
+  const lista = (await repo.paraCobrar(deps.db, dias)).filter((c) => diasUteisEntre(new Date(c.aguardando_desde), agora, deps.fuso) >= dias);
   const novos: string[] = [];
   for (const c of lista) {
     if (!(await repo.alertaNovo(deps.db, `cobrar:${c.jid}:${new Date(c.aguardando_desde).toISOString()}`))) continue;
-    const diasPassados = Math.floor((Date.now() - new Date(c.aguardando_desde).getTime()) / 86400_000);
-    novos.push(`• *${repo.nomeDe(c)}* ficou de mandar ${c.aguardando} (há ${diasPassados} dias) — _cobra ${repo.nomeDe(c)}_`);
+    const uteis = diasUteisEntre(new Date(c.aguardando_desde), agora, deps.fuso);
+    novos.push(`• *${repo.nomeDe(c)}* ficou de mandar ${c.aguardando} (há ${uteis} ${uteis === 1 ? "dia útil" : "dias úteis"}) — _cobra ${repo.nomeDe(c)}_`);
   }
   if (novos.length) await deps.avisar(`⏳ Esperando há um tempo:\n${novos.join("\n")}`);
   return novos.length;
+}
+
+/**
+ * Na véspera (Lucas, 29/11/2026, da rotina do Douglas): no fim da tarde, o que vence no próximo dia
+ * útil, do dono e do que o outro ficou de fazer. Na sexta, junta sábado, domingo e segunda. Sem IA.
+ */
+export async function vespera(deps: Pick<DepsProativo, "db" | "fuso" | "avisar">, agora = new Date()): Promise<number> {
+  const amanha = meiaNoiteEm(relogio(new Date(agora.getTime() + 86400_000), deps.fuso).dia, deps.fuso);
+  // Até o fim do próximo dia útil (na sexta: segunda; num dia de semana: amanhã).
+  let fim = amanha;
+  do fim = meiaNoiteEm(relogio(new Date(fim.getTime() + 86400_000 + 3600_000), deps.fuso).dia, deps.fuso);
+  while (!ehDiaUtil(new Date(fim.getTime() - 3600_000), deps.fuso));
+  const r = await deps.db.query<{ id: number; descricao: string; quando: Date; responsavel: string; contato: string }>(
+    `SELECT k.id, k.descricao, k.quando, k.responsavel, ${repo.NOME_SQL} AS contato
+       FROM compromissos k JOIN contatos c ON c.jid = k.chat_jid
+      WHERE k.status IN ('sugerido', 'confirmado') AND NOT c.excluido AND k.quando >= $1 AND k.quando < $2
+      ORDER BY k.quando`,
+    [amanha, fim],
+  );
+  const linhasNovas: string[] = [];
+  for (const k of r.rows) {
+    if (!(await repo.alertaNovo(deps.db, `vespera:${k.id}:${new Date(k.quando).toISOString()}`))) continue;
+    const q = dataCurta(new Date(k.quando), deps.fuso);
+    linhasNovas.push(
+      k.responsavel === "contato" ? `• ${q} — *${k.contato}* ficou de: ${k.descricao} · #${k.id}` : `• ${q} — ${k.descricao} (${k.contato}) · #${k.id}`,
+    );
+  }
+  if (!linhasNovas.length) return 0;
+  const sexta = fim.getTime() - amanha.getTime() > 2 * 86400_000;
+  await deps.avisar(`🔔 *Vence ${sexta ? "até segunda" : "amanhã"}*\n${linhasNovas.join("\n")}\n\n_feito N · ignora N_`);
+  return linhasNovas.length;
 }
 
 /** No fim da tarde, o que era para hoje e ainda está aberto. */
@@ -313,6 +345,11 @@ export async function relatorioDaSemana(deps: Pick<DepsProativo, "db" | "fuso" |
     proxima.push(`🎂 *Datas:* ${datas.map((x) => `${String(x.dia).padStart(2, "0")}/${String(x.mes).padStart(2, "0")} ${x.descricao} — ${x.nome}`).join(" · ")}`);
   if (eventos.length) proxima.push(`🗓️ *Agenda:* ${eventos.length} ${eventos.length === 1 ? "compromisso marcado" : "compromissos marcados"}`);
 
+  // Onde está o risco: o que o Teo não lê, e a agenda se não estiver ligada.
+  const naoVejo = repo.oQueNaoVejoEmTexto(await repo.oQueNaoVejo(deps.db).catch(() => ({ fora: 0, grupos: 0, silenciadas: 0 })), [
+    deps.google ? "" : "• A sua agenda: ligue em Conectar para eu avisar antes das reuniões e pôr os prazos nela",
+  ]);
+  if (naoVejo) blocos.push(naoVejo);
   if (proxima.length) blocos.push(`➡️ *Para a semana que vem*\n\n${proxima.join("\n\n")}`);
   else blocos.push("✨ Nada pendente para a semana que vem. Bom descanso!");
   if (itens.length) blocos.push(`👉 \`responde ${itens[0].letra}\` · \`resolvi ${itens[0].letra}\` · \`adia ${itens[0].letra} segunda\``);

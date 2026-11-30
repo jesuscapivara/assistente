@@ -64,6 +64,19 @@ export function relogio(d: Date, fuso: string): { dia: string; hora: string } {
  * inteiro vem do Google só com a data; lida no fuso do container (UTC), viraria 21h
  * do dia anterior em São Paulo.
  */
+/** Segunda a sexta, no fuso do dono. Feriado não entra: o Teo não tem a lista de feriados. */
+export function ehDiaUtil(d: Date, fuso: string): boolean {
+  const dia = new Intl.DateTimeFormat("en-US", { timeZone: fuso, weekday: "short" }).format(d);
+  return dia !== "Sat" && dia !== "Sun";
+}
+
+/** Dias úteis inteiros entre `de` e `ate` (sábado e domingo não contam): sexta à noite até segunda cedo dá 0. */
+export function diasUteisEntre(de: Date, ate: Date, fuso: string): number {
+  let n = 0;
+  for (let t = new Date(de).getTime() + 86400_000; t <= ate.getTime(); t += 86400_000) if (ehDiaUtil(new Date(t), fuso)) n++;
+  return n;
+}
+
 export function meiaNoiteEm(data: string, fuso: string): Date {
   const [a, m, d] = data.split("-").map(Number);
   const utc = Date.UTC(a, m - 1, d);

@@ -10,7 +10,7 @@ import { estudar } from "./conhecer.js";
 import { enderecosEm, ferramentasGoogle } from "./ferramentas_google.js";
 import { ferramentasSuite, instrucoesSuite } from "./ferramentas_suite.js";
 import { ferramentasMicrosoft, instrucoesMicrosoft } from "./ferramentas_microsoft.js";
-import { agoraPorExtenso, dataCurta, linhas } from "./formato.js";
+import { agoraPorExtenso, dataCurta, linhas, relogio } from "./formato.js";
 import type { Google } from "./google.js";
 import type { Ia } from "./ia.js";
 import { escreverRascunho, previa, proporResposta } from "./rascunho.js";
@@ -712,7 +712,12 @@ export async function executarEnvio(
   return true;
 }
 
-/** Compromisso confirmado, com data e do dono, vira evento na agenda (1 hora). */
+/**
+ * Compromisso confirmado, com data e do dono, vira evento na agenda do Google. Com hora marcada,
+ * 1 hora no horário. Prazo sem hora (meia-noite) vira "📌 Prazo" das 8h às 8h30 do dia, para
+ * conferir (como a rotina do Douglas). Antes de criar, confere se o evento já está lá. A véspera
+ * avisa no grupo (`vespera` em proativo.ts).
+ */
 async function levarParaAgenda(deps: DepsControle, id: number): Promise<string> {
   if (!deps.google || !deps.sincronizarAgenda) return "";
   const r = await deps.db.query<{ descricao: string; quando: Date | null; responsavel: string; evento_id: string | null; contato: string }>(
@@ -723,15 +728,25 @@ async function levarParaAgenda(deps: DepsControle, id: number): Promise<string> 
   const k = r.rows[0];
   if (!k?.quando || k.evento_id || k.responsavel === "contato") return "";
   try {
-    const inicio = new Date(k.quando);
+    const quando = new Date(k.quando);
+    const prazo = relogio(quando, deps.fuso).hora === "00:00";
+    const inicio = prazo ? new Date(quando.getTime() + 8 * 3600_000) : quando;
+    const titulo = prazo ? `📌 Prazo: ${k.descricao} (${k.contato})` : `${k.descricao} (${k.contato})`;
+    // Já está na agenda (lançado à mão, ou por uma confirmação anterior): não cria outro.
+    const doDia = await deps.google.eventos(new Date(inicio.getTime() - 12 * 3600_000), new Date(inicio.getTime() + 12 * 3600_000)).catch(() => []);
+    const igual = doDia.find((e) => e.titulo?.trim().toLowerCase() === titulo.toLowerCase());
+    if (igual) {
+      await deps.db.query("UPDATE compromissos SET evento_id = $2 WHERE id = $1", [id, igual.id]);
+      return " Já estava na agenda.";
+    }
     const eventoId = await deps.google.criarEvento({
-      titulo: `${k.descricao} (${k.contato})`,
+      titulo,
       inicio,
-      fim: new Date(inicio.getTime() + 3600_000),
-      descricao: `Anotado pelo assistente a partir da conversa com ${k.contato}.`,
+      fim: new Date(inicio.getTime() + (prazo ? 30 : 60) * 60_000),
+      descricao: `Anotado pelo Teo a partir da conversa com ${k.contato}.${prazo ? " Confira o prazo na origem." : ""}`,
     });
     await deps.db.query("UPDATE compromissos SET evento_id = $2 WHERE id = $1", [id, eventoId]);
-    return " Coloquei na agenda.";
+    return prazo ? " 📅 Coloquei na agenda (8h do dia, para conferir) e aviso na véspera." : " 📅 Coloquei na agenda.";
   } catch {
     return " (Não consegui pôr na agenda.)";
   }

@@ -73,6 +73,31 @@ export interface Rascunho {
  * formatado; e o LID, que é um código interno do WhatsApp e não um telefone, nunca
  * aparece: "#81690412224708" não diz nada a ninguém.
  */
+/**
+ * O que o Teo não vê (Lucas, 29/11/2026, da rotina do Douglas, que termina dizendo onde está o
+ * risco): conversas tiradas, grupos que ele não acompanha e pessoas silenciadas. Dito em voz alta,
+ * para ninguém achar que o Teo cuida do que ele não lê.
+ */
+export async function oQueNaoVejo(db: Db): Promise<{ fora: number; grupos: number; silenciadas: number }> {
+  const r = await db.query<{ fora: number; grupos: number; silenciadas: number }>(
+    `SELECT count(*) FILTER (WHERE excluido)::int AS fora,
+            count(*) FILTER (WHERE grupo AND NOT excluido AND NOT acompanhado AND NOT sistema)::int AS grupos,
+            count(*) FILTER (WHERE NOT grupo AND NOT excluido AND importancia = 'silenciar')::int AS silenciadas
+       FROM contatos`,
+  );
+  return r.rows[0] ?? { fora: 0, grupos: 0, silenciadas: 0 };
+}
+
+export function oQueNaoVejoEmTexto(n: { fora: number; grupos: number; silenciadas: number }, extras: string[] = []): string {
+  const itens = [
+    n.grupos ? `• ${n.grupos} ${n.grupos === 1 ? "grupo que eu não acompanho" : "grupos que eu não acompanho"}: só aviso quando citam você (\`grupos\` mostra quais)` : "",
+    n.silenciadas ? `• ${n.silenciadas} ${n.silenciadas === 1 ? "pessoa silenciada" : "pessoas silenciadas"}: ficam fora dos avisos` : "",
+    n.fora ? `• ${n.fora} ${n.fora === 1 ? "conversa que você tirou" : "conversas que você tirou"}: não leio nem guardo` : "",
+    ...extras,
+  ].filter(Boolean);
+  return itens.length ? `🙈 *O que eu não vejo*\n${itens.join("\n")}` : "";
+}
+
 export function nomeDe(c: Pick<Contato, "nome" | "nome_push" | "jid">): string {
   if (c.nome || c.nome_push) return (c.nome || c.nome_push)!;
   return c.jid.endsWith("@s.whatsapp.net") ? `+${c.jid.split("@")[0]}` : "contato sem nome";

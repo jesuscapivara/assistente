@@ -28,6 +28,8 @@ export interface RaioX {
   promessas: { jid: string; nome: string; texto: string; quando: Date }[];
   esfriaram: { jid: string; nome: string; dias: number }[];
   aguardando: { nome: string; texto: string }[];
+  /** O que o Teo não lê: grupos sem acompanhar, silenciadas, conversas tiradas. */
+  nao_vejo?: { fora: number; grupos: number; silenciadas: number };
 }
 
 const curto = (t: string, n = 70) => {
@@ -133,12 +135,16 @@ export function raioXEmTexto(r: RaioX): string {
   } else if (r.sem_resposta.length) {
     blocos.push(`👉 Mande *responde ${r.sem_resposta[0].letra}* para eu preparar a resposta, ou *resolvi ${r.sem_resposta[0].letra}* para tirar da lista.`);
   }
+  if (r.nao_vejo) {
+    const nv = repo.oQueNaoVejoEmTexto(r.nao_vejo);
+    if (nv) blocos.push(nv);
+  }
   return blocos.join("\n\n");
 }
 
 /** Monta, grava as letras na pauta e devolve o texto. */
 export async function raioXParaEnviar(db: Db, agora = new Date()): Promise<{ texto: string; raio: RaioX }> {
-  const raio = await montarRaioX(db, agora);
+  const raio = { ...(await montarRaioX(db, agora)), nao_vejo: await repo.oQueNaoVejo(db).catch(() => undefined) };
   const itens: Item[] = raio.sem_resposta.map((x) => ({ letra: x.letra, tipo: "espera", titulo: x.nome, jid: x.jid }));
   if (itens.length) await gravarPauta(db, itens);
   return { texto: raioXEmTexto(raio), raio };

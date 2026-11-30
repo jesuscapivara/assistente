@@ -172,7 +172,7 @@ export async function extrairChat(deps: DepsExtracao, jid: string): Promise<void
 
   if (avisos.length) {
     await deps.avisar(
-      `Anotei para os próximos dias:\n${avisos.join("\n")}\n\n_confirma N · feito N · ignora N_`,
+      `Anotei para os próximos dias:\n${avisos.join("\n")}\n\n_confirma N (põe na agenda) · feito N · ignora N_`,
     );
   }
 }

@@ -29,6 +29,8 @@ export interface Dia {
   emails: Email[];
   resolvidos: { descricao: string; contato: string; quando: Date }[];
   koreos: KoreosDoDia | null;
+  /** Na segunda: o que vence e as reuniões do resto da semana (depois de amanhã até domingo). */
+  semana?: { compromissos: repo.Compromisso[]; eventos: Evento[] } | null;
 }
 
 /** Meia-noite de hoje no fuso do dono, como instante. */
@@ -74,8 +76,18 @@ export async function coletarDia(deps: DepsResumo, agora = new Date()): Promise<
     )
   ).rows;
 
+  // Segunda-feira abre com a semana (Lucas, 29/11/2026, da rotina do Douglas).
+  let semana: Dia["semana"] = null;
+  if (new Intl.DateTimeFormat("en-US", { timeZone: deps.fuso, weekday: "short" }).format(agora) === "Mon") {
+    const fimDaSemana = new Date(hoje0.getTime() + 7 * 24 * 3600_000);
+    const daSemana = (await repo.compromissosAbertos(deps.db, fimDaSemana)).filter((c) => c.quando && new Date(c.quando) >= depois0);
+    const eventosDaSemana = deps.google ? await deps.google.eventos(depois0, fimDaSemana).catch(() => [] as Evento[]) : [];
+    if (daSemana.length || eventosDaSemana.length) semana = { compromissos: daSemana, eventos: eventosDaSemana };
+  }
+
   return {
     agora,
+    semana,
     eventosHoje,
     eventosAmanha,
     comData: compromissos.filter((c) => c.quando),
@@ -131,6 +143,17 @@ export function resumoEmTexto(dia: Dia, dono: string, fuso: string): { texto: st
   let letra = 0;
   const blocos: string[] = [];
   const agora = dia.agora;
+  if (dia.semana) {
+    const linhasDaSemana = [
+      ...dia.semana.compromissos.map((c) =>
+        c.responsavel === "contato"
+          ? `• ${dataCurta(new Date(c.quando!), fuso)} — ${c.contato_nome ?? "?"} ficou de: ${c.descricao}`
+          : `• ${dataCurta(new Date(c.quando!), fuso)} — ${c.descricao} (${c.contato_nome ?? "?"}) #${c.id}`,
+      ),
+      ...dia.semana.eventos.slice(0, 8).map((e) => eventoEmTexto(e, fuso)),
+    ];
+    blocos.push(`🗓️ *Sua semana*\n${linhasDaSemana.join("\n")}`);
+  }
   if (dia.eventosHoje.length) blocos.push(`*Na agenda hoje*\n${dia.eventosHoje.map((e) => eventoEmTexto(e, fuso)).join("\n")}`);
   if (dia.datas.length) {
     blocos.push(

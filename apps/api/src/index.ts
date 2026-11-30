@@ -33,7 +33,7 @@ import { comTeto, criarTetoDeIa } from "./teto_ia.js";
 import { ingerir } from "./ingestao.js";
 import { lerMensagem, type MensagemRecebida } from "./whatsapp/evento.js";
 import { comandoDoPainel, paginaDoPainel } from "./painel.js";
-import { briefings, cobrancas, fimDoDia, importarAniversarios, lembretesNaHora, posReuniao, revisaoSemanal } from "./proativo.js";
+import { briefings, cobrancas, fimDoDia, importarAniversarios, lembretesNaHora, posReuniao, revisaoSemanal, vespera } from "./proativo.js";
 import { aoChegarMensagem, emailsEnviadosSemResposta, emailsVigiados, importantesEsperando, importantesPorEmail, vigiasVencidos } from "./vigia.js";
 import { cabeAnexo, lerPastas, limparAnexos } from "./arquivos_nuvem.js";
 import { salvarArquivoDaConversa } from "./mcp.js";
@@ -651,6 +651,8 @@ const diarias: TarefaDiaria[] = [
   // Orçamento ou proposta que o dono mandou e ficou sem resposta (orcamentos.ts, sem IA).
   { chave: "orcamentos", hora: "10:30", rodar: () => avisarOrcamentos(base, cfg.ORCAMENTO_APOS_DIAS) },
   { chave: "fim_do_dia", hora: "18:00", rodar: () => fimDoDia(base) },
+  // O que vence no próximo dia útil (na sexta, até segunda), no fim da tarde.
+  { chave: "vespera", hora: "17:30", rodar: () => vespera(base) },
   // O que rolou nos grupos acompanhados (grupos_resumo.ts).
   { chave: "grupos", hora: "19:00", rodar: () => avisarResumoDosGrupos({ ...depsGrupos(), avisar }) },
   { chave: "revisao_semanal", hora: "18:30", diaDaSemana: 0, rodar: () => revisaoSemanal(base) },
