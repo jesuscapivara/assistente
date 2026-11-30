@@ -50,6 +50,8 @@ import { MARCA } from "./marca.js";
 import { trechoDoPerfil } from "./perfis.js";
 import { franquiaDoProcesso, planoEnxutoDoProcesso, tetoDoProcesso } from "./chave_propria.js";
 import { ehOiDoGrupo } from "./frota.js";
+import { criarDjen, lerOabs } from "./djen.js";
+import { armazemPg, consultarPublicacoes, HORARIOS_DJEN, varrerDjen, type DepsPublicacoes } from "./publicacoes.js";
 
 const cfg = lerConfig();
 const db = abrirDb(cfg.DATABASE_URL);
@@ -282,8 +284,18 @@ const depsGrupos = (): DepsResumoGrupos => ({
         }),
 });
 
+/**
+ * DJEN pela OAB do dono (publicacoes.ts): só no perfil advogado e com OAB (o produto passa TEO_OABS
+ * só nesse caso; a conferência do perfil aqui é reforço). Sem isso, nada muda no Teo.
+ */
+const oabsDoDono = cfg.TEO_PERFIL === "advogado" ? lerOabs(cfg.TEO_OABS).oabs : [];
+const depsPublicacoes: DepsPublicacoes | null = oabsDoDono.length
+  ? { djen: criarDjen({ log: (o, t) => log(o, t) }), armazem: armazemPg(db), oabs: oabsDoDono, fuso: cfg.FUSO, avisar: (t) => avisar(t), log: (o, t) => log(o, t) }
+  : null;
+
 const depsControle: DepsControle = {
   resumoDosGrupos: () => respostaDoComandoGrupos(depsGrupos()),
+  ...(depsPublicacoes ? { publicacoes: (processo?: string) => consultarPublicacoes(depsPublicacoes, processo) } : {}),
   ...base,
   // KoreOS Teo: limite de uso das perguntas pelo plano; Solo e Duo desviam para o agente da pessoa.
   // Quem paga a própria IA (chave própria) responde como no Completo, sem limite.
@@ -666,6 +678,10 @@ const diarias: TarefaDiaria[] = [
   // O que rolou nos grupos acompanhados (grupos_resumo.ts).
   { chave: "grupos", hora: "19:00", rodar: () => avisarResumoDosGrupos({ ...depsGrupos(), avisar }) },
   { chave: "revisao_semanal", hora: "18:30", diaDaSemana: 0, rodar: () => revisaoSemanal(base) },
+  // Publicações do DJEN (perfil advogado com OAB): 8h, 13h e 18h; a varredura pula sábado e domingo.
+  ...(depsPublicacoes
+    ? HORARIOS_DJEN.map((hora) => ({ chave: `djen_${hora.slice(0, 2)}`, hora, rodar: () => varrerDjen(depsPublicacoes) }))
+    : []),
 ];
 
 const pararAgenda = iniciarAgenda({

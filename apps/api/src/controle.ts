@@ -1,3 +1,4 @@
+import { lerComandoPublicacoes } from "./publicacoes.js";
 import { raioXParaEnviar } from "./raio_x.js";
 import { promptDoEstudo } from "./estudo.js";
 import { avisoDeOitenta, conviteDoPacote, INSTRUCAO_DESVIO, linksDoAgente, mensagemDeUsoEsgotado, mensagemDoAgente, pedidoDesviado, quandoVolta, situacaoDoUso, type Limites } from "./franquia.js";
@@ -33,6 +34,11 @@ export interface DepsControle {
    * pessoal), sem limite.
    */
   franquia?: { limites: Limites; desviar: boolean; pacote?: boolean } | null;
+  /**
+   * Publicações do DJEN pela OAB do dono (publicacoes.ts), para o comando "publicações". Só existe
+   * no perfil advogado com OAB preenchida; sem isto, "publicações" segue como pedido livre.
+   */
+  publicacoes?(processo?: string): Promise<string[]>;
   /** Resumo dos grupos acompanhados (grupos_resumo.ts), para o comando "grupos". */
   resumoDosGrupos?(): Promise<string>;
   db: Db;
@@ -99,6 +105,7 @@ export type Comando =
   | { tipo: "item"; acao: "resolvi" | "adia" | "ignora" | "responde" | "cobra"; letra: string; resto: string; texto: string }
   | { tipo: "caderno"; limpar: boolean }
   | { tipo: "ajuda"; tudo: boolean; topico?: string }
+  | { tipo: "publicacoes"; processo?: string; texto: string }
   | { tipo: "pedido"; texto: string };
 
 export function lerComando(texto: string): Comando {
@@ -143,6 +150,8 @@ export function lerComando(texto: string): Comando {
   if (/^(estuda|estudar)[.!]?$/i.test(t)) return { tipo: "estudar" };
   if (/^raio[\s-]?x[.!?]?$/i.test(t)) return { tipo: "raiox" };
   if (/^(grupos|resumo dos grupos)[.!?]?$/i.test(t)) return { tipo: "grupos" };
+  const pub = lerComandoPublicacoes(t);
+  if (pub) return { tipo: "publicacoes", ...pub, texto: t };
   // "cobra A" é a letra da pauta (está na ajuda), não alguém chamado "A": nome de uma letra
   // só fica para o itemDoComando, mais abaixo.
   if ((m = t.match(/^cobra(?:r)?\s+(.+)$/i)) && !/^[a-z][.!]?$/i.test(m[1].trim())) return { tipo: "cobrar", nome: m[1].trim() };
@@ -209,7 +218,7 @@ export function itemMinusculo(t: string): Extract<Comando, { tipo: "item" }> | n
  * dia a dia, em blocos com emoji e o comando em `código`; "ajuda tudo" traz o resto, por assunto.
  * Os dois formatos (*negrito* e `código`) valem no WhatsApp e no Telegram.
  */
-function ajudaCurta(soAgente: boolean): string {
+function ajudaCurta(soAgente: boolean, djen = false): string {
   return [
     "🤖 *O que dá para fazer aqui*",
     "",
@@ -226,6 +235,8 @@ function ajudaCurta(soAgente: boolean): string {
     "📌 *Compromissos*",
     "`feito 3` · `confirma 3` · `ignora 3`",
     "",
+    // Só no perfil advogado com OAB (publicacoes.ts).
+    ...(djen ? ["⚖️ *DJEN*", "`publicações` o que saiu nos últimos 5 dias úteis · `ajuda djen`", ""] : []),
     soAgente
       ? "💬 Pergunta livre? Eu abro o seu Claude ou ChatGPT já com ela."
       : "💬 Ou pergunte do seu jeito: _o que combinei com a Ana?_",
@@ -331,6 +342,18 @@ const AJUDA_TOPICOS: Record<string, { titulo: string; linhas: string[] }> = {
       "`estuda` atualiza as fichas das pessoas",
     ],
   },
+  djen: {
+    titulo: "⚖️ *Publicações do DJEN*",
+    linhas: [
+      "Com a sua OAB em Ajustes (perfil Advocacia), eu olho o DJEN às 8h, 13h e 18h dos dias úteis, em todos os tribunais, e aviso aqui só o que for novo.",
+      "",
+      "`publicações` o que saiu nos últimos 5 dias úteis",
+      "`publicações 0001234-56.2026.8.17.0001` só aquele processo",
+      "`djen` o mesmo",
+      "",
+      "Eu não calculo prazo: confira no PJe; o controle oficial de prazos é seu.",
+    ],
+  },
   envio: {
     titulo: "🚦 *Envio automático*",
     linhas: [
@@ -355,6 +378,7 @@ const APELIDOS: Record<string, string> = {
   oferta: "ofertas", ofertas: "ofertas", promo: "ofertas", promocao: "ofertas", promocoes: "ofertas", interesse: "ofertas", interesses: "ofertas", compras: "ofertas",
   memoria: "memoria", perfil: "memoria", regra: "memoria", regras: "memoria", estudo: "memoria",
   envio: "envio", autonomia: "envio", automatico: "envio", pausa: "envio",
+  djen: "djen", publicacao: "djen", publicacoes: "djen", intimacao: "djen", intimacoes: "djen", oab: "djen",
 };
 
 const semAcento = (t: string) => t.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -377,6 +401,9 @@ export function ajudaDoTopico(topico: string): string {
     "`ajuda ofertas` · `ajuda memória` · `ajuda envio`",
   ].join("\n");
 }
+
+/** O bloco do DJEN no "ajuda tudo", só para quem tem o DJEN ligado. */
+const AJUDA_DJEN_TUDO = ["", "", "⚖️ *DJEN*", "`publicações` últimos 5 dias úteis · `publicações <número do processo>`"].join("\n");
 
 const AJUDA_TUDO = [
   "📖 *Todos os comandos*",
@@ -514,6 +541,12 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
     }
     case "grupos":
       return deps.avisar(deps.resumoDosGrupos ? await deps.resumoDosGrupos() : "👥 O resumo dos grupos não está ligado aqui.");
+    case "publicacoes": {
+      // Sem o DJEN ligado (outro perfil ou sem OAB), a frase vai como pedido livre, como antes.
+      if (!deps.publicacoes) return atenderPedido(deps, c.texto);
+      for (const parte of await deps.publicacoes(c.processo)) await deps.avisar(parte);
+      return;
+    }
     case "raiox":
       return deps.avisar((await raioXParaEnviar(deps.db)).texto);
     case "estudar": {
@@ -526,7 +559,13 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       return deps.avisar(`✅ Pronto: ${await estudar(deps, { fichas: 40, forcarPerfil: true })}.`);
     }
     case "ajuda":
-      return deps.avisar(c.tudo ? AJUDA_TUDO : c.topico ? ajudaDoTopico(c.topico) : ajudaCurta(Boolean(deps.franquia?.desviar)));
+      return deps.avisar(
+        c.tudo
+          ? `${AJUDA_TUDO}${deps.publicacoes ? AJUDA_DJEN_TUDO : ""}`
+          : c.topico
+            ? ajudaDoTopico(c.topico)
+            : ajudaCurta(Boolean(deps.franquia?.desviar), Boolean(deps.publicacoes)),
+      );
     case "pedido": {
       // "resolvi a": a minúscula só é letra se esse item existe na pauta de agora.
       const minusculo = itemMinusculo(c.texto);

@@ -250,11 +250,13 @@ export interface DadosDaConta {
   email?: string | null;
   /** Chave própria da API Anthropic, cifrada (chave_propria.ts). */
   chave?: string | null;
+  /** Inscrições na OAB ("PE:33226"), para o DJEN (publicacoes.ts). Só valem no perfil advogado. */
+  oabs?: string[] | null;
 }
 
 export async function dadosDaConta(db: Db, userId: string): Promise<DadosDaConta> {
   const r = await db.query<DadosDaConta>(
-    'SELECT u.perfil, u.email, c.chave FROM "user" u LEFT JOIN chaves_ia c ON c.usuario_id = u.id WHERE u.id = $1',
+    'SELECT u.perfil, u.email, u.oabs, c.chave FROM "user" u LEFT JOIN chaves_ia c ON c.usuario_id = u.id WHERE u.id = $1',
     [userId],
   );
   return r.rows[0] ?? {};
@@ -316,6 +318,7 @@ const PROTEGIDAS = new Set([
   "TEO_PERFIL",
   "TEO_CHAVE_PROPRIA",
   "TEO_USO_LIVRE",
+  "TEO_OABS",
 ]);
 
 export function extrasPermitidos(extras: Record<string, unknown>): Record<string, string> {
@@ -378,6 +381,8 @@ export function ambienteDoAssistente(
     TEO_PRODUTO: "1",
     // Profissão do dono (perfis.ts): o PERFIL_FIXO do .env manda; senão, a escolha da pessoa.
     TEO_PERFIL: perfilEfetivo(conta.perfil, base.PERFIL_FIXO),
+    // As OABs do dono, para o DJEN (publicacoes.ts): só no perfil advogado; sem elas, o DJEN fica desligado.
+    ...(perfilEfetivo(conta.perfil, base.PERFIL_FIXO) === "advogado" && conta.oabs?.length ? { TEO_OABS: conta.oabs.join(",") } : {}),
     // Com a chave própria, a IA do processo é paga pela pessoa: sai da franquia e do teto da plataforma.
     ...(chavePropria ? { ANTHROPIC_API_KEY: chavePropria, TEO_CHAVE_PROPRIA: "1" } : {}),
     // O plano da assinatura (planos.ts): muda a franquia e o cérebro das perguntas no grupo.

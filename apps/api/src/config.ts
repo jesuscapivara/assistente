@@ -77,6 +77,8 @@ const Esquema = z.object({
     .transform((v) => v === "1"),
   // Perfil da profissão (perfis.ts; o produto passa, já com o PERFIL_FIXO aplicado). geral = como sempre.
   TEO_PERFIL: z.string().default("geral"),
+  // Inscrições na OAB do dono ("PE:33226,CE:1234"; o produto passa só no perfil advogado): o DJEN (publicacoes.ts).
+  TEO_OABS: z.string().default(""),
   // Horário em que dá para marcar coisas ("09-18"), para sugerir horários livres.
   EXPEDIENTE: z
     .string()

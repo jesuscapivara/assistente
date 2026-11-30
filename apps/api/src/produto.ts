@@ -46,6 +46,7 @@ import { buscarContatos, NOME_SQL, nomeDe } from "./repo.js";
 import type { Db } from "./db.js";
 import { grupoSemEmoji, MARCA } from "./marca.js";
 import { opcoesDePerfil, perfilEfetivo, perfilValido } from "./perfis.js";
+import { lerOabs, oabEmTexto } from "./djen.js";
 import { chavePropriaPermitida, finalDaChave, listaDePermitidos, SEM_LIMITE, validarChaveAnthropic } from "./chave_propria.js";
 import { planoFixoDaInstancia } from "./planos.js";
 
@@ -256,6 +257,7 @@ const TABELAS_EXPORTADAS: Record<string, string> = {
   vigias: "SELECT chat_jid, email_assunto, motivo, origem, criado_em, expira_em, respondido_em FROM {s}.vigias ORDER BY criado_em",
   mudancas: "SELECT chat_jid, tipo, descricao, criado_em FROM {s}.mudancas ORDER BY criado_em",
   perfil: "SELECT * FROM {s}.perfil",
+  publicacoes_djen: "SELECT oab, processo, tribunal, disponibilizada, avisada, vista_em FROM {s}.djen_vistas ORDER BY vista_em",
 };
 
 app.get("/api/teo/conta/exportar", async (req, reply) => {
@@ -265,7 +267,7 @@ app.get("/api/teo/conta/exportar", async (req, reply) => {
   const dados: Record<string, unknown> = {
     formato: "koreos-teo-exportacao-v1",
     gerado_em: new Date().toISOString(),
-    conta: { email: user.email, nome: user.name },
+    conta: { email: user.email, nome: user.name, oabs: (await db.query<{ oabs: string[] | null }>('SELECT oabs FROM "user" WHERE id = $1', [user.id]).catch(() => null))?.rows[0]?.oabs ?? [] },
     whatsapp: a ? { numero: a.numero, estado: a.estado } : null,
   };
   if (a && /^a_[0-9a-f]{12}$/.test(a.esquema)) {
@@ -1027,6 +1029,37 @@ app.put<{ Body: { perfil?: string } }>("/api/teo/perfil", async (req, reply) => 
   // O trecho do perfil entra no prompt do processo da pessoa pelo ambiente: reinicia para valer já.
   await reiniciarSeRodando(user.id);
   return { ok: true, perfil };
+});
+
+// ─── Inscrições na OAB (publicacoes.ts): o Teo acompanha o DJEN por elas, no perfil advogado ──
+
+app.get("/api/teo/oab", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  reply.header("Cache-Control", "no-store");
+  const r = await db.query<{ perfil: string; oabs: string[] | null }>('SELECT perfil, oabs FROM "user" WHERE id = $1', [user.id]);
+  return {
+    // A tela só mostra o card quando o perfil efetivo é advogado (com o PERFIL_FIXO valendo por cima).
+    disponivel: perfilEfetivo(r.rows[0]?.perfil, cfg.PERFIL_FIXO) === "advogado",
+    oabs: r.rows[0]?.oabs ?? [],
+  };
+});
+
+app.put<{ Body: { oabs?: unknown } }>("/api/teo/oab", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const p = await db.query<{ perfil: string }>('SELECT perfil FROM "user" WHERE id = $1', [user.id]);
+  if (perfilEfetivo(p.rows[0]?.perfil, cfg.PERFIL_FIXO) !== "advogado")
+    return reply.code(409).send({ erro: "O acompanhamento do DJEN é do perfil Advocacia." });
+  const { oabs, invalidas } = lerOabs(req.body?.oabs ?? []);
+  if (invalidas.length)
+    return reply.code(400).send({ erro: `Inscrição inválida: ${invalidas.slice(0, 3).join(", ")}. Use a UF e o número, como PE:33226.` });
+  const lista = oabs.map(oabEmTexto);
+  await db.query('UPDATE "user" SET oabs = $2 WHERE id = $1', [user.id, lista]);
+  // As OABs chegam ao processo da pessoa pelo ambiente (TEO_OABS): reinicia para valer já.
+  await reiniciarSeRodando(user.id);
+  return { ok: true, oabs: lista };
 });
 
 // ─── Chave própria da API Anthropic (chave_propria.ts) ────────────────────────────────

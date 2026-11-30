@@ -13,6 +13,7 @@ import { Ajustes, type DadosAjustes } from "./Ajustes";
 import { EmailEncaminhado } from "./EmailEncaminhado";
 import { EscolhaDoPerfil, type DadosPerfil } from "@/componentes/perfil/EscolhaDoPerfil";
 import { ChaveAnthropic, type DadosChave } from "@/componentes/perfil/ChaveAnthropic";
+import { OabDjen, type DadosOab } from "@/componentes/perfil/OabDjen";
 import { MARCA } from "@/lib/marca";
 import { UsoDoTeo } from "./UsoDoTeo";
 
@@ -23,11 +24,12 @@ export const dynamic = "force-dynamic";
 export default async function PaginaAjustes() {
   const sessao = await lerSessao();
   if (!sessao) redirect("/entrar?volta=%2Fajustes");
-  const [conexoes, dados, perfil, chave] = await Promise.all([
+  const [conexoes, dados, perfil, chave, oab] = await Promise.all([
     lerApi<Conexoes>("/api/teo/conexoes"),
     lerApi<DadosAjustes>("/api/teo/ajustes"),
     lerApi<DadosPerfil>("/api/teo/perfil"),
     lerApi<DadosChave>("/api/teo/chave-ia"),
+    lerApi<DadosOab>("/api/teo/oab"),
   ]);
   if (!conexoes) redirect("/inicio");
 
@@ -65,6 +67,8 @@ export default async function PaginaAjustes() {
               </PanelBody>
             </Panel>
           ) : null}
+          {/* As OABs para o DJEN: só no perfil Advocacia (a API diz `disponivel`, já com o PERFIL_FIXO). */}
+          {oab?.disponivel ? <OabDjen inicial={oab} /> : null}
           {/* Só para quem está em CHAVE_PROPRIA_PERMITIDA (a API diz `permitida`). */}
           {chave?.permitida ? <ChaveAnthropic inicial={chave} /> : null}
           <Panel>
