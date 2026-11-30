@@ -4,6 +4,7 @@
  * outro estado, TRF, TRT). O Teo consulta algumas vezes por dia útil e avisa no grupo só o que é
  * novo. Não calcula prazo: diz o que saiu e manda conferir no PJe. Sem IA: a mensagem é montada.
  */
+import { partesDoAto, trechoDoAto, type PartesDoAto } from "./partes_djen.js";
 import { gravarEstado, lerEstado, type Db } from "./db.js";
 import {
   cancelada,
@@ -142,17 +143,89 @@ function plural(n: number, um: string, varios: string): string {
   return `${n} ${n === 1 ? um : varios}`;
 }
 
+
+const MINUSCULAS = new Set(["de", "da", "do", "das", "dos", "e", "em", "na", "no", "para", "pelo", "pela", "a", "o"]);
+const SIGLAS = new Set(["LTDA", "ME", "EPP", "EIRELI", "SPE", "S/A", "SA", "S.A.", "CIA", "INSS", "CEF", "MEI", "II", "III", "IV"]);
+
+/** "BANCO DO NORDESTE DO BRASIL S/A" → "Banco do Nordeste do Brasil S/A" (o DJEN manda tudo em maiúsculas). */
+export function nomeLegivel(nome: string): string {
+  return nome
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w, i) => {
+      const up = w.toUpperCase();
+      if (SIGLAS.has(up) || /^([a-z]\.)+$/i.test(w) || !/[aeiouáéíóúâêôãõà]/i.test(w)) return up;
+      if (i > 0 && MINUSCULAS.has(w)) return w;
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    })
+    .join(" ");
+}
+
+/** Nome da parte sem o "1. " da frente e sem o "(AGRAVANTE)" do fim, que alguns tribunais põem. */
+function nomeDaParte(bruto: unknown): string {
+  const n = String(bruto ?? "")
+    .replace(/^\s*\d+\s*[.)-]\s*/, "")
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .trim();
+  return saidaSegura(nomeLegivel(n), 60);
+}
+
+function listaDeNomes(nomes: string[], max = 3): string {
+  const unicos = [...new Set(nomes.filter(Boolean))];
+  return unicos.length > max ? `${unicos.slice(0, max).join(", ")} e mais ${unicos.length - max}` : unicos.join(", ");
+}
+
+const NOME_POLO: Record<"A" | "P", string> = { A: "polo ativo", P: "polo passivo" };
+
+/**
+ * Quem é o cliente e contra quem, para o dono (e quem não é advogado) saber de que caso se trata.
+ * Usa o primeiro ato do processo em que o cabeçalho diz o lado dele; senão, quem foi intimado.
+ */
+export function linhasDePartes(itens: ItemDjen[], numeros: string[]): string[] {
+  let melhor: PartesDoAto | null = null;
+  for (const it of itens) {
+    for (const n of numeros.length ? numeros : [""]) {
+      const p = partesDoAto(it, n, textoLimpo(it.texto));
+      if (p.fonte === "texto") {
+        melhor = p;
+        break;
+      }
+      if (!melhor && p.fonte) melhor = p;
+    }
+    if (melhor?.fonte === "texto") break;
+  }
+  if (!melhor || !melhor.cliente.length) return [];
+  const nomes = (l: string[]) => listaDeNomes(l.map(nomeDaParte));
+  const polo = melhor.poloCliente ? ` (${NOME_POLO[melhor.poloCliente]})` : "";
+  const linhas = [`${melhor.fonte === "texto" ? "👤 Cliente" : "👤 Intimado"}: ${nomes(melhor.cliente)}${polo}`];
+  if (melhor.contra.length) linhas.push(`⚔️ Contra: ${nomes(melhor.contra)}`);
+  return linhas;
+}
+
+function classeDe(item: ItemDjen): string {
+  return saidaSegura(nomeLegivel(String(item.nomeClasse ?? "")), 70);
+}
+
 /** Um bloco por processo: número, tribunal (com 📍 se for fora), órgão e cada publicação. */
-function blocoDoProcesso(itens: ItemDjen[], ufs: string[]): string {
+function blocoDoProcesso(itens: ItemDjen[], ufs: string[], numeros: string[] = []): string {
   const primeiro = itens[0];
   const fora = foraDasOabs(primeiro, ufs) ? ` · 📍 fora de ${ufs.join("/")}` : "";
   const linhas = [`📁 *${saidaSegura(processoDe(primeiro), 40)}*${fora}`];
   const orgao = saidaSegura(primeiro.nomeOrgao, 90);
   linhas.push(`🏛️ ${saidaSegura(primeiro.siglaTribunal, 12) || "Tribunal"}${orgao ? ` · ${orgao}` : ""}`);
+  const classe = classeDe(primeiro);
+  if (classe) linhas.push(`📂 ${classe}`);
+  linhas.push(...linhasDePartes(itens, numeros));
+  const jaListados = new Set<string>();
   for (const it of itens) {
+    // O mesmo ato duas vezes (uma intimação por advogado do processo): mostra uma vez.
+    const chave = `${it.data_disponibilizacao}|${it.tipoComunicacao}|${textoLimpo(it.texto).slice(0, 300)}`;
+    if (jaListados.has(chave)) continue;
+    jaListados.add(chave);
     const tipo = saidaSegura(it.tipoComunicacao, 30);
     linhas.push(`• *${classificarAto(it)}*${tipo ? ` · ${tipo}` : ""} · ${diaCurto(it.data_disponibilizacao)}`);
-    const trecho = saidaSegura(textoLimpo(it.texto), 200);
+    const trecho = saidaSegura(trechoDoAto(textoLimpo(it.texto)), 200);
     if (trecho) linhas.push(`  _"${trecho}"_`);
     const link = linkSeguro(it.link);
     if (link) linhas.push(`  🔗 ${link}`);
@@ -189,14 +262,14 @@ export function emPartes(titulo: string, blocos: string[], rodape = RODAPE, max 
 }
 
 /** As mensagens do aviso de publicações novas (e das canceladas que já tinham sido avisadas). */
-export function mensagensDoAviso(novos: ItemDjen[], canceladas: ItemDjen[], ufs: string[]): string[] {
+export function mensagensDoAviso(novos: ItemDjen[], canceladas: ItemDjen[], ufs: string[], numeros: string[] = []): string[] {
   if (!novos.length && !canceladas.length) return [];
   const partesTitulo = [
     novos.length ? plural(novos.length, "publicação nova", "publicações novas") : "",
     canceladas.length ? plural(canceladas.length, "cancelada", "canceladas") : "",
   ].filter(Boolean);
   const titulo = `⚖️ *DJEN · ${partesTitulo.join(" · ")}*`;
-  const blocos = agruparPorProcesso(novos).map((g) => blocoDoProcesso(g, ufs));
+  const blocos = agruparPorProcesso(novos).map((g) => blocoDoProcesso(g, ufs, numeros));
   if (canceladas.length) {
     blocos.push(
       [
@@ -219,11 +292,19 @@ export function mensagemDeInicio(oab: Oab, itens: ItemDjen[], ufs: string[]): st
   if (!itens.length) linhas.push(`Nenhuma publicação nos últimos ${JANELA_INICIO_DIAS} dias.`);
   else {
     linhas.push(
-      `${plural(itens.length, "publicação", "publicações")} nos últimos ${JANELA_INICIO_DIAS} dias, ${fora.length} fora de ${estado}${fora.length ? ":" : "."}`,
+      `${plural(itens.length, "publicação", "publicações")} nos últimos ${JANELA_INICIO_DIAS} dias, ${fora.length} fora de ${estado}${fora.length ? ` (${plural(agruparPorProcesso(fora).length, "processo", "processos")}):` : "."}`,
     );
-    for (const i of fora.slice(0, 10))
-      linhas.push(`• ${saidaSegura(processoDe(i), 40)} · ${saidaSegura(i.siglaTribunal, 12)} · ${classificarAto(i)} · ${diaCurto(i.data_disponibilizacao)}`);
-    if (fora.length > 10) linhas.push(`• e mais ${fora.length - 10}`);
+    // Um item por processo (a intimação e a lista de distribuição do mesmo processo viram uma linha).
+    const grupos = agruparPorProcesso(fora);
+    for (const g of grupos.slice(0, 10)) {
+      const i = g[0];
+      const atos = [...new Set(g.map((x) => classificarAto(x)))].join(", ");
+      linhas.push("", `📁 *${saidaSegura(processoDe(i), 40)}* · ${saidaSegura(i.siglaTribunal, 12)} · ${diaCurto(i.data_disponibilizacao)}`);
+      const classe = classeDe(i);
+      linhas.push(`   ${classe ? `${classe} · ` : ""}${atos}`);
+      for (const l of linhasDePartes(g, [oab.numero])) linhas.push(`   ${l}`);
+    }
+    if (grupos.length > 10) linhas.push("", `• e mais ${grupos.length - 10} processos`);
   }
   linhas.push(
     "",
@@ -303,6 +384,7 @@ export async function varrerDjen(deps: DepsPublicacoes, agora = new Date()): Pro
     novos.map((a) => a.item),
     canceladas.map((a) => a.item),
     ufs,
+    deps.oabs.map((o) => o.numero),
   ))
     await deps.avisar(t);
   // Só depois de avisar: se o envio falhar, a próxima rodada tenta de novo.
@@ -373,7 +455,7 @@ export async function consultarPublicacoes(deps: DepsPublicacoes, processo?: str
   const titulo = `⚖️ *DJEN · ${plural(filtrados.length, "publicação", "publicações")}${doProcesso} nos últimos 5 dias úteis*`;
   const msgs = emPartes(
     titulo,
-    agruparPorProcesso(filtrados.map((a) => a.item)).map((g) => blocoDoProcesso(g, ufs)),
+    agruparPorProcesso(filtrados.map((a) => a.item)).map((g) => blocoDoProcesso(g, ufs, deps.oabs.map((o) => o.numero))),
   );
   for (const a of filtrados) await deps.armazem.marcar(a.item, oabEmTexto(a.oab), { avisada: true }).catch(() => undefined);
   return msgs;

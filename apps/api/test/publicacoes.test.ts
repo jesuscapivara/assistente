@@ -203,10 +203,11 @@ function roteiro(novoArmazem: () => Promise<ArmazemDjen> | ArmazemDjen) {
     expect(await varrerDjen(s.deps, SEGUNDA)).toBe(0);
     expect(s.avisos).toHaveLength(1);
     expect(s.avisos[0]).toContain("Comecei a acompanhar o DJEN pela OAB/PE 33226");
-    expect(s.avisos[0]).toContain("4 publicações nos últimos 7 dias, 2 fora de Pernambuco:");
-    expect(s.avisos[0]).toContain(`• ${PROC_TRF} · TRF5 · Sentença · 27/11`);
-    expect(s.avisos[0]).toContain(`• ${PROC_CE} · TJCE`);
-    expect(s.avisos[0]).not.toContain(`• ${PROC_PE}`);
+    expect(s.avisos[0]).toContain("4 publicações nos últimos 7 dias, 2 fora de Pernambuco (2 processos):");
+    expect(s.avisos[0]).toContain(`📁 *${PROC_TRF}* · TRF5 · 27/11`);
+    expect(s.avisos[0]).toContain("Sentença");
+    expect(s.avisos[0]).toContain(`📁 *${PROC_CE}* · TJCE`);
+    expect(s.avisos[0]).not.toContain(`📁 *${PROC_PE}*`);
     // A janela da primeira é de 7 dias.
     expect(s.estado.chamadas[0]).toContain("dataDisponibilizacaoInicio=2026-11-23");
     expect(s.estado.chamadas[0]).toContain("numeroOab=33226");

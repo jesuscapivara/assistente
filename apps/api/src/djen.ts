@@ -160,6 +160,14 @@ export function criarDjen(
   };
 }
 
+const ENTIDADES: Record<string, string> = {
+  Aacute: "Á", aacute: "á", Acirc: "Â", acirc: "â", Atilde: "Ã", atilde: "ã", Agrave: "À", agrave: "à",
+  Eacute: "É", eacute: "é", Ecirc: "Ê", ecirc: "ê", Iacute: "Í", iacute: "í", Oacute: "Ó", oacute: "ó",
+  Ocirc: "Ô", ocirc: "ô", Otilde: "Õ", otilde: "õ", Uacute: "Ú", uacute: "ú", Uuml: "Ü", uuml: "ü",
+  Ccedil: "Ç", ccedil: "ç", ordm: "º", ordf: "ª", sect: "§", deg: "°", ndash: "–", mdash: "—",
+  laquo: "«", raquo: "»", ldquo: "“", rdquo: "”", lsquo: "‘", rsquo: "’", hellip: "…",
+};
+
 /** O teor sem HTML (alguns tribunais mandam o texto com tags). */
 export function textoLimpo(texto: string | undefined | null): string {
   return (texto ?? "")
@@ -171,6 +179,9 @@ export function textoLimpo(texto: string | undefined | null): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
+    // Alguns tribunais (o eproc do TJSP) mandam os acentos como entidade HTML.
+    .replace(/&([a-z]+);/gi, (m, n: string) => ENTIDADES[n] ?? m)
+    .replace(/&#(\d+);/g, (_, d: string) => String.fromCharCode(Number(d)))
     .replace(/&#39;/g, "'")
     .replace(/[ \t]+/g, " ")
     .replace(/\n\s*\n+/g, "\n")
