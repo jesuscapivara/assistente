@@ -72,11 +72,10 @@ export function receitaMensalComPacote(plano: Plano, ciclo: Ciclo, pacote: boole
 
 /**
  * O plano que vale para todo mundo na instância, por cima da assinatura. PLANO_FIXO no .env manda
- * (como o PERFIL_FIXO de perfis.ts). Sem ele e com a cobrança desligada (TEO_COBRANCA=0, o Fólio e
- * o beta), ninguém assina nada: todo mundo fica no Completo, a IA da instância responde no grupo e
- * a leitura não é em lote. Null: cada um no plano da assinatura.
+ * (como o PERFIL_FIXO de perfis.ts); o Fólio usa PLANO_FIXO=completo. Só vale explícito: sem ele,
+ * mesmo com a cobrança desligada (o beta), cada um fica no plano da assinatura. Null: assinatura.
  */
 export function planoFixoDaInstancia(planoFixo: string | undefined, cobrancaLigada: boolean): Plano | null {
-  if (ehPlano(planoFixo)) return planoFixo;
-  return cobrancaLigada ? null : "completo";
+  void cobrancaLigada;
+  return ehPlano(planoFixo) ? planoFixo : null;
 }

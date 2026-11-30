@@ -28,8 +28,8 @@ const assistente: Assistente = {
 const opcoes = { cofre, urlDoBanco: "postgres://u:s@db:5432/teo", evolutionUrl: "http://evolution:8080", hostInterno: "api" };
 
 describe("plano fixo da instância", () => {
-  it("sem cobrança, Completo; PLANO_FIXO manda; com cobrança e sem fixo, o da assinatura", () => {
-    expect(planoFixoDaInstancia(undefined, false)).toBe("completo");
+  it("só PLANO_FIXO fixa o plano; com cobrança e sem fixo, o da assinatura", () => {
+    expect(planoFixoDaInstancia(undefined, false)).toBeNull();
     expect(planoFixoDaInstancia("completo", false)).toBe("completo");
     expect(planoFixoDaInstancia("solo", false)).toBe("solo");
     expect(planoFixoDaInstancia("completo", true)).toBe("completo");

@@ -117,7 +117,7 @@ const origem = new URL(cfg.URL_PUBLICA).origin;
 
 const convidados = cfg.CADASTRO_PERMITIDO.split(",").filter((s) => s.trim());
 const cobrancaLigada = cfg.TEO_COBRANCA === "1" && Boolean(cfg.ASAAS_API_KEY);
-// Sem cobrança (o Fólio), todo mundo no Completo, sem depender de linha em `assinaturas`.
+// PLANO_FIXO (o Fólio: completo) vale para todos, sem depender de linha em `assinaturas`.
 const planoFixo = planoFixoDaInstancia(cfg.PLANO_FIXO, cobrancaLigada);
 
 const auth = criarAuth({
@@ -154,8 +154,8 @@ const supervisor = criarSupervisor({
   },
   log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m), error: (o, m) => app.log.error(o, m) },
   planoFixo,
-  // Sem cobrança, ninguém paga pelo uso: a franquia não corta as perguntas (o teto é IA_TETO_DIARIO_USD).
-  usoLivre: !cobrancaLigada,
+  // Instância fixa no Completo e sem cobrança (o Fólio): a franquia não corta (o teto é IA_TETO_DIARIO_USD).
+  usoLivre: !cobrancaLigada && planoFixo === "completo",
 });
 
 // ─── Rotas do app (/api/teo/*): sessão do Better Auth e, no POST, a origem do Teo ───
