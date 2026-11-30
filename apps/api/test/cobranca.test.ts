@@ -539,4 +539,50 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await db.query("UPDATE assinaturas SET pago_ate = now() + interval '1 day' WHERE usuario_id = 'u1'");
     expect(await c.previaDaTroca("u1", "solo", "mensal", true)).toMatchObject({ diferenca_centavos: 500 });
   });
+  it("período: vai até a cobrança pendente seguinte, nunca até o nextDueDate (dois meses à frente)", async () => {
+    const orig = fetcher;
+    const c = criarCobranca({
+      db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", testeDias: 0, garantiaDias: 7, ligada: true,
+      fetcher: (async (url: string, init?: RequestInit) => {
+        const u = String(url);
+        if (u.endsWith("/subscriptions/sub_1") && init?.method === "GET") return Response.json({ id: "sub_1", nextDueDate: "2027-02-12" });
+        if (u.includes("/subscriptions/sub_1/payments?status=PENDING")) return Response.json({ data: [{ id: "pay_prox", dueDate: "2027-01-12" }] });
+        return orig(url, init);
+      }) as unknown as typeof fetch,
+    });
+    await c.assinar(ana, pix);
+    await c.webhook({ id: "evt_p", event: "PAYMENT_CONFIRMED", payment: { id: "pay_1", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
+    expect(new Date((await c.situacao("u1")).pago_ate!).toISOString().slice(0, 10)).toBe("2027-01-12");
+  });
+
+  it("chargeback de quem \"só cancelou\" corta o acesso e avisa", async () => {
+    const alertas: string[] = [];
+    const c = criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", testeDias: 0, garantiaDias: 7, ligada: true, fetcher, alertar: async (t) => void alertas.push(t) });
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_cbc");
+    await db.query("UPDATE assinaturas SET garantia_desde = now() - interval '20 days' WHERE usuario_id = 'u1'");
+    await c.cancelar("u1", "ana@x.com");
+    expect(await c.temAcesso("u1")).toBe(true);
+    await c.webhook({ id: "evt_cb2", event: "PAYMENT_CHARGEBACK_REQUESTED", payment: { id: "pay_1", value: 39, subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
+    expect(await c.temAcesso("u1")).toBe(false);
+    expect(alertas.join()).toMatch(/chargeback/);
+  });
+
+  it("checkout repetido com a cobrança de hoje já paga (aviso atrasado) não cobra de novo", async () => {
+    const orig = fetcher;
+    const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    const c = criarCobranca({
+      db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", testeDias: 0, garantiaDias: 7, ligada: true,
+      fetcher: (async (url: string, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes("/payments?status=RECEIVED")) return Response.json({ data: [{ id: "pay_1", status: "RECEIVED", value: 39, dueDate: hoje }] });
+        if (u.includes("/payments?status=PENDING")) return Response.json({ data: [{ id: "pay_prox", status: "PENDING", value: 39, dueDate: "2027-01-12" }] });
+        return orig(url, init);
+      }) as unknown as typeof fetch,
+    });
+    await c.assinar(ana, pix);
+    pedidos = [];
+    expect(await c.assinar(ana, cartao)).toMatchObject({ ok: true, situacao: "pago" });
+    expect(pedidos.some((p) => p.metodo === "DELETE" || (p.metodo === "POST" && p.url.endsWith("/subscriptions")))).toBe(false);
+  });
 });

@@ -349,6 +349,16 @@ export function criarCobranca(o: OpcoesCobranca) {
       const r = await asaas<{ data?: C[] }>("GET", `/subscriptions/${assinaturaId}/payments?status=${st}`);
       abertas.push(...(r.data ?? []));
     }
+    // Paga e vencendo até hoje, sem nada vencido: está paga (o aviso pode estar atrasado). A pendente que
+    // sobra é a do mês seguinte, gerada 40 dias antes: oferecê-la cobraria de novo.
+    if (!abertas.some((x) => x.status === "OVERDUE")) {
+      const hoje = diaEmSp(new Date());
+      for (const st of ["RECEIVED", "CONFIRMED"]) {
+        const r = await asaas<{ data?: C[] }>("GET", `/subscriptions/${assinaturaId}/payments?status=${st}`).catch(() => ({ data: [] as C[] }));
+        const paga = (r.data ?? []).find((x) => (x.dueDate ?? "") <= hoje);
+        if (paga) return { forma, situacao: "pago", valor: paga.value ?? null, vencimento: paga.dueDate ?? null, url: paga.invoiceUrl ?? null };
+      }
+    }
     const todas = abertas.length ? [] : ((await asaas<{ data?: C[] }>("GET", `/subscriptions/${assinaturaId}/payments?limit=20`)).data ?? []);
     const lista = [...abertas, ...todas].sort((x, y) => String(x.dueDate ?? "").localeCompare(String(y.dueDate ?? "")));
     // Em análise de risco também está em aberto (sem isto, a tela não achava a cobrança e a próxima
@@ -676,12 +686,22 @@ export function criarCobranca(o: OpcoesCobranca) {
                  (plano IS DISTINCT FROM (SELECT pl FROM antes) OR ciclo IS DISTINCT FROM (SELECT ci FROM antes)) AS mudou`,
       [usuario, ate, atual, assinaturaId, encerrada, pedidoAgora, vencimento, garantiaPossivel],
     );
-    // O dia da próxima cobrança de verdade (assinatura feita no dia 29 a 31: o mês curto não pode
-    // cortar o acesso antes de o Asaas cobrar).
+    // O dia da próxima cobrança de verdade (assinatura feita no dia 29 a 31: o mês curto não pode cortar
+    // o acesso antes de o Asaas cobrar). É a cobrança PENDENTE seguinte à paga, NUNCA o `nextDueDate` da
+    // assinatura: esse é a próxima a ser GERADA (o Asaas gera a cobrança 40 dias antes), quase dois
+    // meses à frente (o erro da f77 dava um mês de graça e inflava o proporcional das trocas). Só ajusta
+    // se a data real ficar a poucos dias da calculada: é o mesmo período, com o dia certo.
     if (atual) {
-      const prox = await asaas<{ nextDueDate?: string }>("GET", `/subscriptions/${assinaturaId}`).catch(() => null);
-      if (prox?.nextDueDate)
-        await db.query("UPDATE assinaturas SET pago_ate = GREATEST(pago_ate, ($2::date + time '12:00') AT TIME ZONE 'America/Sao_Paulo') WHERE usuario_id = $1", [usuario, prox.nextDueDate]);
+      const pend = await asaas<{ data?: { dueDate?: string }[] }>("GET", `/subscriptions/${assinaturaId}/payments?status=PENDING`).catch(() => null);
+      const seguinte = (pend?.data ?? [])
+        .map((x) => x.dueDate)
+        .filter((d): d is string => Boolean(d && d > vencimento))
+        .sort()[0];
+      if (seguinte) {
+        const real = new Date(`${seguinte}T12:00:00-03:00`);
+        if (Math.abs(real.getTime() - ate.getTime()) <= 4 * DIA)
+          await db.query("UPDATE assinaturas SET pago_ate = $2 WHERE usuario_id = $1 AND abs(extract(epoch FROM pago_ate - $3::timestamptz)) <= 4 * 86400", [usuario, real, ate]);
+      }
     }
     if (pagamentoId) await marcarAplicado(pagamentoId, usuario, assinaturaId);
     if (r.rows[0]?.primeiro && o.aoPrimeiroPagamento) await o.aoPrimeiroPagamento(usuario).catch(() => undefined);
@@ -1235,16 +1255,25 @@ export function criarCobranca(o: OpcoesCobranca) {
             planoMudou = r.planoMudou;
           } else if (devolveu) {
             const l = await linha(usuario);
-            if (l.status === "cancelada" && !l.assinatura_id) return null;
+            // Conta cancelada: o estorno da própria garantia (registrado em `estornos`) não muda nada.
+            // Qualquer outro (chargeback de quem "só cancelou", estorno pelo painel) tira o período.
+            const daGarantia = pagamento?.id
+              ? Boolean((await db.query("SELECT 1 FROM estornos WHERE pagamento_id = $1", [pagamento.id])).rowCount)
+              : false;
+            if (daGarantia) return null;
             if (tipo === "PAYMENT_CHARGEBACK_REQUESTED") {
               // Chargeback: a assinatura sai no Asaas (senão segue cobrando quem contestou) e o acesso acaba.
-              if (l.assinatura_id)
-                await asaas("DELETE", `/subscriptions/${l.assinatura_id}`).catch((err) => {
-                  if (!(err instanceof AsaasErro && err.status === 404)) throw err;
-                });
+              // O acesso é cortado primeiro; se o Asaas não apagar a assinatura, a equipe é avisada (o evento
+              // não fica falhando a cada reenvio, o que pausaria a fila de todos).
+              const apagou = l.assinatura_id
+                ? await asaas("DELETE", `/subscriptions/${l.assinatura_id}`)
+                    .then(() => true)
+                    .catch((err) => err instanceof AsaasErro && err.status === 404)
+                : true;
+              if (!apagou) await alertar(`⚠️ Teo: chargeback da conta ${usuario}, mas o Asaas não apagou a assinatura ${l.assinatura_id}. Apagar à mão.`);
               // Guardada em `encerrada_por_atraso`: se a disputa for ganha, o pagamento volta a valer o período.
               await db.query(
-                "UPDATE assinaturas SET status = 'cancelada', encerrada_por_atraso = assinatura_id, assinatura_id = NULL, fatura_url = NULL, troca_pendente = NULL, pago_ate = LEAST(pago_ate, now() - interval '4 days'), atualizado_em = now() WHERE usuario_id = $1",
+                "UPDATE assinaturas SET status = 'cancelada', encerrada_por_atraso = COALESCE(assinatura_id, encerrada_por_atraso), assinatura_id = NULL, fatura_url = NULL, troca_pendente = NULL, pago_ate = LEAST(pago_ate, now() - interval '4 days'), atualizado_em = now() WHERE usuario_id = $1",
                 [usuario],
               );
               await alertar(`⚠️ Teo: chargeback na cobrança ${pagamento?.id} (R$ ${pagamento?.value}) da conta ${usuario}. Assinatura encerrada.`);
@@ -1262,7 +1291,7 @@ export function criarCobranca(o: OpcoesCobranca) {
               if (!duplicada)
                 await db.query(
                   `UPDATE assinaturas SET pago_ate = pago_ate - (CASE WHEN ciclo = 'anual' THEN interval '1 year' ELSE interval '1 month' END), atualizado_em = now()
-                    WHERE usuario_id = $1 AND status <> 'cancelada' AND pago_ate IS NOT NULL`,
+                    WHERE usuario_id = $1 AND pago_ate IS NOT NULL`,
                   [usuario],
                 );
               await alertar(`⚠️ Teo: ${tipo} na cobrança ${pagamento?.id} (R$ ${pagamento?.value}) da conta ${usuario}. ${duplicada ? "Era duplicada: o acesso segue." : "Um ciclo saiu do período pago."}`);
