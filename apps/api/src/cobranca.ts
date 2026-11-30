@@ -368,13 +368,15 @@ export function criarCobranca(o: OpcoesCobranca) {
     const pago = PAGO.has(c.status);
     const base: DadosDaCobranca = { forma, situacao: pago ? "pago" : "aguardando", valor: c.value ?? null, vencimento: c.dueDate ?? null, url: c.invoiceUrl ?? null };
     if (pago) return base;
+    // Sem o QR Code ou a linha digitável (o Asaas falhou ao gerar), a assinatura já existe: a tela mostra
+    // o link da fatura, onde se paga do mesmo jeito. Antes, o checkout inteiro falhava (achado no sandbox).
     if (forma === "PIX") {
-      const qr = await asaas<{ encodedImage?: string; payload?: string }>("GET", `/payments/${c.id}/pixQrCode`);
-      return { ...base, pix: { imagem: qr.encodedImage ?? null, copiaECola: qr.payload ?? null } };
+      const qr = await asaas<{ encodedImage?: string; payload?: string }>("GET", `/payments/${c.id}/pixQrCode`).catch(() => null);
+      return qr ? { ...base, pix: { imagem: qr.encodedImage ?? null, copiaECola: qr.payload ?? null } } : base;
     }
     if (forma === "BOLETO") {
-      const linhaDigitavel = await asaas<{ identificationField?: string }>("GET", `/payments/${c.id}/identificationField`);
-      return { ...base, boleto: { linhaDigitavel: linhaDigitavel.identificationField ?? null, pdf: c.bankSlipUrl ?? null } };
+      const linhaDigitavel = await asaas<{ identificationField?: string }>("GET", `/payments/${c.id}/identificationField`).catch(() => null);
+      return { ...base, boleto: { linhaDigitavel: linhaDigitavel?.identificationField ?? null, pdf: c.bankSlipUrl ?? null } };
     }
     return base;
   }

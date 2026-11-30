@@ -12,3 +12,7 @@ deploy/backups/
 
 # Ícones e imagens públicas do site (PWA, marca) entram no repositório.
 !apps/web/public/**/*.png
+
+# Chave do sandbox do Asaas e o relatório do roteiro (apps/api/test/sandbox_asaas.test.ts)
+apps/api/.env.sandbox
+apps/api/test/sandbox_relatorio.md
