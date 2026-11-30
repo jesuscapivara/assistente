@@ -62,7 +62,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
   const cobranca = (ligada = true) =>
     criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", precoCentavos: 3900, testeDias: 0, garantiaDias: 7, ligada, fetcher });
   const pagar = (c: ReturnType<typeof cobranca>, id: string) =>
-    c.webhook({ id, event: "PAYMENT_CONFIRMED", payment: { subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
+    c.webhook({ id, event: "PAYMENT_CONFIRMED", payment: { id: "pay_1", subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
 
   beforeAll(async () => {
     db = abrirDb(URL_TESTE!);
@@ -79,7 +79,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     ajustesPagos = [];
     naReferencia = [];
     await db.query(`TRUNCATE "user" CASCADE`);
-    await db.query("TRUNCATE asaas_eventos, estornos");
+    await db.query("TRUNCATE asaas_eventos, estornos, pagamentos_aplicados");
     await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u1', 'Ana', 'ana@x.com', true)`);
   });
 
@@ -388,14 +388,14 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect((await c.previaDaTroca("u1", "completo", "mensal"))!.diferenca_centavos).toBeGreaterThan(98000);
   });
 
-  it("diferença paga sem troca à espera é estornada e avisada", async () => {
+  it("diferença paga sem troca à espera não é estornada sozinha: vai para a equipe conferir", async () => {
     const alertas: string[] = [];
     const c = criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", testeDias: 0, garantiaDias: 7, ligada: true, fetcher, alertar: async (t) => void alertas.push(t) });
     await c.assinar(ana, pix);
     await pagar(c, "evt_o1");
     pedidos = [];
     expect(await c.webhook({ id: "evt_orfa", event: "PAYMENT_RECEIVED", payment: { id: "pay_x", value: 20, externalReference: "teo-ajuste|u1" } })).toBeNull();
-    expect(pedidos.some((p) => p.url.endsWith("/payments/pay_x/refund"))).toBe(true);
+    expect(pedidos.some((p) => p.url.includes("/refund"))).toBe(false);
     expect(alertas.join()).toMatch(/pay_x/);
   });
 
@@ -460,13 +460,41 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(await c2.cancelar("u1", "ana@x.com", { reembolso: true })).toEqual({ garantia: false, estornadas: [], manual: [] });
   });
 
-  it("pagamento de uma assinatura já substituída é estornado, não estende nada", async () => {
+  it("pagamento de uma assinatura já substituída não estende nada e não é estornado sozinho", async () => {
     const c = cobranca();
     await c.assinar(ana, pix);
     await pagar(c, "evt_at");
     pedidos = [];
     expect(await c.webhook({ id: "evt_velha", event: "PAYMENT_RECEIVED", payment: { id: "pay_velha", value: 39, subscription: "sub_velha", externalReference: "teo|u1", dueDate: "2026-12-12" } })).toBeNull();
-    expect(pedidos.some((p) => p.url.endsWith("/payments/pay_velha/refund"))).toBe(true);
+    expect(pedidos.some((p) => p.url.includes("/refund"))).toBe(false);
+  });
+
+  it("troca no cartão: o aviso do pagamento já aplicado não estorna nem desfaz a troca", async () => {
+    const c = cobranca();
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_tc");
+    await db.query("UPDATE assinaturas SET pago_ate = now() + interval '15 days' WHERE usuario_id = 'u1'");
+    ajuste = "CONFIRMED";
+    expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: true, plano: "completo", pendente: false });
+    pedidos = [];
+    for (const [id, ev] of [["evt_aj_c", "PAYMENT_CONFIRMED"], ["evt_aj_r", "PAYMENT_RECEIVED"]])
+      await c.webhook({ id, event: ev, payment: { id: "pay_aj", value: 50, externalReference: "teo-ajuste|u1" } });
+    expect(pedidos.some((p) => p.url.includes("/refund"))).toBe(false);
+    expect((await c.situacao("u1")).plano).toBe("completo");
+  });
+
+  it("cartão: o RECEIVED que chega 32 dias depois de quem cancelou não estorna", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_rc");
+    await db.query("UPDATE assinaturas SET garantia_desde = now() - interval '20 days' WHERE usuario_id = 'u1'");
+    await c.cancelar("u1", "ana@x.com");
+    pedidos = [];
+    const alertas: string[] = [];
+    const c2 = criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", testeDias: 0, garantiaDias: 7, ligada: true, fetcher, alertar: async (t) => void alertas.push(t) });
+    await c2.webhook({ id: "evt_rc_tarde", event: "PAYMENT_RECEIVED", payment: { id: "pay_1", value: 39, subscription: "sub_1", externalReference: "teo|u1", dueDate: "2026-12-12" } });
+    expect(pedidos.some((p) => p.url.includes("/refund"))).toBe(false);
+    expect(alertas).toEqual([]);
   });
 
   it("diferença de troca paga depois de o período virar é estornada, e a troca não vale", async () => {

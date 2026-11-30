@@ -497,6 +497,14 @@ export function criarCobranca(o: OpcoesCobranca) {
        WHERE usuario_id = $1`,
       [usuarioId, t.plano, t.ciclo, pacote, t.novoPagoAte, registro ? JSON.stringify(registro) : null],
     );
+    if (registro) await marcarAplicado(registro.pagamento_id, usuarioId, assinaturaId);
+  }
+
+  async function jaAplicado(pagamentoId: string): Promise<boolean> {
+    return Boolean((await db.query("SELECT 1 FROM pagamentos_aplicados WHERE pagamento_id = $1", [pagamentoId])).rowCount);
+  }
+  async function marcarAplicado(pagamentoId: string, usuarioId: string, assinaturaId: string | null): Promise<void> {
+    await db.query("INSERT INTO pagamentos_aplicados (pagamento_id, usuario_id, assinatura_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [pagamentoId, usuarioId, assinaturaId]);
   }
 
   /** Uma mudança por vez por pessoa (checkout, troca, cancelamento): a mesma trava. */
@@ -605,14 +613,11 @@ export function criarCobranca(o: OpcoesCobranca) {
     const atual = Boolean(assinaturaId) && l.assinatura_id === assinaturaId;
     const encerrada = !atual && Boolean(assinaturaId) && l.encerrada_por_atraso === assinaturaId;
     if (!atual && !encerrada) {
-      const devolvido = pagamentoId
-        ? await asaas("POST", `/payments/${pagamentoId}/refund`, { description: "Pagamento de uma assinatura já substituída" })
-            .then(() => true)
-            .catch(() => false)
-        : false;
-      await alertar(
-        `💸 Teo: pagamento ${pagamentoId ?? "?"} (R$ ${valor ?? "?"}) de uma assinatura que não é a atual (conta ${usuario}). ${devolvido ? "Estornado automaticamente." : "Conferir e devolver pelo painel do Asaas."}`,
-      );
+      // Já aplicado (no cartão, o PAYMENT_RECEIVED chega ~32 dias depois do CONFIRMED, quando a pessoa
+      // pode ter cancelado ou trocado de assinatura): nada a fazer. Nunca estorna sozinho: um pagamento
+      // legítimo não pode voltar por engano. O que nunca foi visto vai para a equipe conferir.
+      if (pagamentoId && (await jaAplicado(pagamentoId))) return { aplicou: false, planoMudou: false };
+      await alertar(`💸 Teo: pagamento ${pagamentoId ?? "?"} (R$ ${valor ?? "?"}) de uma assinatura que não é a atual (conta ${usuario}). Conferir no Asaas e devolver se for cobrança em dobro.`);
       return { aplicou: false, planoMudou: false };
     }
     if (encerrada) await alertar(`ℹ️ Teo: o pagamento ${pagamentoId ?? "?"} da conta ${usuario} caiu depois do encerramento por atraso. O período pago vale; não há renovação.`);
@@ -643,6 +648,7 @@ export function criarCobranca(o: OpcoesCobranca) {
                  (plano IS DISTINCT FROM (SELECT pl FROM antes) OR ciclo IS DISTINCT FROM (SELECT ci FROM antes)) AS mudou`,
       [usuario, ate, atual, assinaturaId, encerrada, pedidoAgora, vencimento],
     );
+    if (pagamentoId) await marcarAplicado(pagamentoId, usuario, assinaturaId);
     if (r.rows[0]?.primeiro && o.aoPrimeiroPagamento) await o.aoPrimeiroPagamento(usuario).catch(() => undefined);
     return { aplicou: true, planoMudou: Boolean(r.rows[0]?.mudou) };
   }
@@ -674,15 +680,22 @@ export function criarCobranca(o: OpcoesCobranca) {
    * plano novo o mês inteiro pelo preço de uns dias. Aí estorna, desfaz a pendência e avisa.
    */
   async function aplicarAjustePago(usuario: string, pagamentoId: string, valor?: number): Promise<boolean> {
+    // Já aplicada (o cartão aprova na hora e o aviso chega depois; e o RECEIVED, 32 dias depois): nada.
+    if (await jaAplicado(pagamentoId)) return false;
     const l = await linha(usuario);
+    if (l.ultima_troca?.pagamento_id === pagamentoId) return false;
     const t = l.troca_pendente;
     const casa = Boolean(t && (t.pagamento_id === pagamentoId || (!t.pagamento_id && Math.round(Number(valor) * 100) === t.centavos)));
     const mesmoPeriodo =
       casa && l.status !== "cancelada" && (!t!.de.pago_ate || !l.pago_ate || Math.abs(new Date(l.pago_ate).getTime() - new Date(t!.de.pago_ate).getTime()) < 60_000);
     if (!casa || !t || !mesmoPeriodo) {
-      const devolvido = await asaas("POST", `/payments/${pagamentoId}/refund`, { description: "Diferença de troca que não foi aplicada" })
-        .then(() => true)
-        .catch(() => false);
+      // Só estorna sozinho a diferença de uma troca que estava à espera e perdeu o período (o valor
+      // não vale mais). A que o Teo não reconhece vai para a equipe conferir, sem estorno automático.
+      const devolvido = casa
+        ? await asaas("POST", `/payments/${pagamentoId}/refund`, { description: "Diferença de troca que não foi aplicada" })
+            .then(() => true)
+            .catch(() => false)
+        : false;
       if (casa) await db.query("UPDATE assinaturas SET troca_pendente = NULL, atualizado_em = now() WHERE usuario_id = $1", [usuario]);
       await alertar(
         `💸 Teo: diferença de troca ${pagamentoId} (R$ ${valor ?? "?"}) paga ${casa ? "depois de o período virar" : "sem troca pendente"} (conta ${usuario}). ${devolvido ? "Estornada automaticamente." : "Estornar pelo painel do Asaas."}`,
@@ -1091,8 +1104,8 @@ export function criarCobranca(o: OpcoesCobranca) {
       // Conta excluída: nada a aplicar (e sem isto a rota daria 500 e o Asaas pausaria a fila de
       // todos). Dinheiro que entrou para ela vai para a equipe devolver.
       if (!(await db.query('SELECT 1 FROM "user" WHERE id = $1', [usuario])).rowCount) {
-        if (tipo === "PAYMENT_CONFIRMED" || tipo === "PAYMENT_RECEIVED")
-          await alertar(`💸 Teo: pagamento ${pagamento?.id ?? "?"} (R$ ${pagamento?.value ?? "?"}) de uma conta já excluída. Devolver pelo painel do Asaas.`);
+        if ((tipo === "PAYMENT_CONFIRMED" || tipo === "PAYMENT_RECEIVED") && !(pagamento?.id && (await jaAplicado(pagamento.id))))
+          await alertar(`💸 Teo: pagamento ${pagamento?.id ?? "?"} (R$ ${pagamento?.value ?? "?"}) de uma conta já excluída. Conferir no Asaas e devolver se não foi usado.`);
         return null;
       }
       if (evento.id) {
@@ -1160,6 +1173,8 @@ export function criarCobranca(o: OpcoesCobranca) {
               // Estorno pelo painel (ou disputa, ou dinheiro desfeito): sai um ciclo do período pago, não o
               // período todo (meses posteriores pagos seguem). Se outra cobrança paga cobre o mesmo
               // vencimento (duplicada), nada muda.
+              // Cobrança de outra assinatura (antiga): o período da atual não muda.
+              if (assinaturaId && l.assinatura_id && assinaturaId !== l.assinatura_id) return null;
               let duplicada = false;
               if (assinaturaId) {
                 const outras = await asaas<{ data?: { id: string; status: string; dueDate?: string }[] }>("GET", `/subscriptions/${assinaturaId}/payments?limit=100`).catch(() => ({ data: [] }));
