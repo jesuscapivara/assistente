@@ -33,6 +33,12 @@ export interface OpcoesCobranca {
   aoPrimeiroPagamento?(usuarioId: string): Promise<void>;
   /** Convidados do beta (CADASTRO_PERMITIDO): a conta fica isenta depois de confirmar o e-mail. */
   convidados?: string[];
+  /**
+   * Vagas da turma (TEO_VAGAS; Lucas, 30/11/2026: 20 na turma de fundadores, para medir a VM). Conta
+   * quem paga ou está pagando agora; isento não conta. Sem valor, sem limite. Quem chega com a turma
+   * cheia fica com a conta criada, que é a lista de espera.
+   */
+  vagas?: number;
   /** Avisa a equipe (Telegram): dinheiro que entrou sem destino, estorno a fazer à mão, chargeback. */
   alertar?(texto: string): Promise<void>;
   fetcher?: typeof fetch;
@@ -321,6 +327,23 @@ export function criarCobranca(o: OpcoesCobranca) {
     if (!o.convidados?.length) return false;
     const u = (await db.query<{ email: string; verificado: boolean }>('SELECT email, "emailVerified" AS verificado FROM "user" WHERE id = $1', [usuarioId])).rows[0];
     return Boolean(u?.verificado && cadastroPermitido(u.email, o.convidados));
+  }
+
+  /**
+   * Quantas vagas sobram (null: sem limite). Ocupa vaga quem tem acesso pago (ativa ou atrasada) e quem
+   * já tem assinatura no Asaas esperando o primeiro pagamento (Pix ou boleto em aberto), menos a própria
+   * pessoa, que pode estar tentando de novo. Dois checkouts no mesmo segundo podem passar um da conta:
+   * o limite mede a VM, não é contrato, e o admin vê os assinantes.
+   */
+  async function vagasRestantes(usuarioId?: string): Promise<number | null> {
+    if (!o.vagas || o.vagas <= 0) return null;
+    const r = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM assinaturas
+        WHERE NOT isento AND usuario_id <> $1
+          AND (status IN ('ativa', 'atrasada') OR (status = 'aguardando' AND assinatura_id IS NOT NULL))`,
+      [usuarioId ?? ""],
+    );
+    return Math.max(0, o.vagas - (r.rows[0]?.n ?? 0));
   }
 
   /** Garante a linha da pessoa: convidado do beta nasce isento; os outros, aguardando o primeiro pagamento. */
@@ -1128,6 +1151,7 @@ export function criarCobranca(o: OpcoesCobranca) {
   }
 
   return {
+    vagasRestantes,
     async situacao(usuarioId: string): Promise<Situacao> {
       const l = await linha(usuarioId);
       return {
@@ -1234,6 +1258,13 @@ export function criarCobranca(o: OpcoesCobranca) {
         // Relida depois da trava: outra aba pode ter acabado de criar a assinatura.
         const l = await linha(u.id);
         if (l.isento || (l.status === "ativa" && temAcesso(l))) return { ok: false, status: 409, code: "JA_ASSINANTE", message: "A sua assinatura já está ativa." };
+        if ((await vagasRestantes(u.id)) === 0)
+          return {
+            ok: false,
+            status: 409,
+            code: "TURMA_CHEIA",
+            message: "As vagas desta turma do Teo acabaram. A sua conta ficou na lista de espera: avisamos por e-mail quando abrir a próxima.",
+          };
         return await contratar(u, pedido, l);
       } catch (err) {
         // Só o que veio do Asaas (ou da rede até ele) é "sem confirmação"; o resto é erro nosso, sem

@@ -380,3 +380,6 @@
 /* Promoção do plano (ex.: Fundador): o rótulo e o preço cheio riscado acima do preço do dia. */
 .kore .plano .promo{display:inline-block;margin:0;font:600 12px var(--mono);letter-spacing:.04em;background:var(--lima);color:var(--preto);padding:4px 10px;border-radius:999px}
 .kore .plano .riscado{display:block;margin-top:12px;font:400 18px var(--display);opacity:.75}
+/* Vagas da turma de fundadores, logo abaixo dos planos. */
+.kore .vagas{margin:20px 0 0;display:inline-block;font:600 15px/1.4 var(--texto);background:var(--polpa);color:var(--preto);border:1.5px solid var(--preto);border-radius:999px;padding:10px 18px}
+.kore .vagas.cheia{background:var(--rosa)}

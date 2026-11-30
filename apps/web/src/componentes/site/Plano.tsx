@@ -16,11 +16,14 @@ export function Plano() {
   const [ciclo, setCiclo] = useState<Ciclo>("anual");
   // Começa no preço cheio (o do código) e troca pelo da API, que traz a promoção do dia (ex.: Fundador).
   const [catalogo, setCatalogo] = useState<PlanoDoCatalogo[]>(CATALOGO_PADRAO);
+  // Vagas da turma (TEO_VAGAS na API); null: sem limite, nada aparece.
+  const [vagas, setVagas] = useState<{ total: number; restantes: number } | null>(null);
   useEffect(() => {
     void (async () => {
       const r = await fetch("/api/teo/catalogo").catch(() => null);
-      const j = r?.ok ? ((await r.json().catch(() => null)) as { planos?: PlanoDoCatalogo[] } | null) : null;
+      const j = r?.ok ? ((await r.json().catch(() => null)) as { planos?: PlanoDoCatalogo[]; vagas?: { total: number; restantes: number } | null } | null) : null;
       if (j?.planos?.length) setCatalogo(j.planos);
+      if (j?.vagas) setVagas(j.vagas);
     })();
   }, []);
   const escolher = (plano: IdPlano) => {
@@ -87,6 +90,13 @@ export function Plano() {
           );
         })}
       </div>
+      {vagas ? (
+        <p className={`vagas${vagas.restantes === 0 ? " cheia" : ""}`}>
+          {vagas.restantes > 0
+            ? `🎟️ Turma de fundadores: ${vagas.restantes === 1 ? "resta 1 vaga" : `restam ${vagas.restantes} vagas`} de ${vagas.total}.`
+            : "🎟️ A turma de fundadores está cheia. Crie a sua conta para entrar na lista de espera da próxima."}
+        </p>
+      ) : null}
       <p className="sup planos-rodape">Pix, boleto ou cartão · sem fidelidade · {DIAS_GARANTIA} dias de garantia em todos os planos</p>
     </div>
   );

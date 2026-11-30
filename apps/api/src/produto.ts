@@ -82,6 +82,8 @@ const cfg = z
     // Chat da equipe no Telegram (o mesmo dos avisos de deploy do KoreOS): estorno manual.
     TEO_EQUIPE_CHAT_ID: z.string().optional(),
     TEO_COBRANCA: z.enum(["0", "1"]).default("0"),
+    // Vagas da turma (cobranca.ts); vazio ou 0, sem limite.
+    TEO_VAGAS: z.coerce.number().int().min(0).default(0),
     // E-mail por encaminhamento: o webhook "email.received" do Resend chama
     // /api/teo/resend/entrada/<TEO_EMAIL_ENTRADA_TOKEN>. Sem o token, a entrada fica desligada.
     TEO_EMAIL_ENTRADA_TOKEN: z.string().min(24).optional(),
@@ -1077,6 +1079,7 @@ const cobranca = criarCobranca({
   garantiaDias: cfg.TEO_GARANTIA_DIAS,
   ligada: cobrancaLigada,
   convidados,
+  vagas: cfg.TEO_VAGAS,
 });
 
 // Indique e ganhe (indicacao.ts): o mês de quem indicou sai quando o indicado pagou e passou a
@@ -1230,11 +1233,13 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
 });
 
 // Os planos com a promoção do dia, sem login: o site mostra o preço de fundador antes do cadastro
-// (lançamento, 30/11/2026). Preço é público; nada de conta, cupom ou assinatura sai daqui.
+// (lançamento, 30/11/2026), e quantas vagas da turma sobram. Preço e vagas são públicos; nada de
+// conta, cupom ou assinatura sai daqui.
 app.get("/api/teo/catalogo", async (_req, reply) => {
   await cobranca.precos.atualizar();
   reply.header("Cache-Control", "public, max-age=60");
-  return { planos: cobranca.precos.catalogoComPromocao() };
+  const restantes = await cobranca.vagasRestantes();
+  return { planos: cobranca.precos.catalogoComPromocao(), vagas: restantes === null ? null : { total: cfg.TEO_VAGAS, restantes } };
 });
 
 // Confere o cupom antes de pagar: o valor com desconto e por quanto tempo (o checkout confere de novo).
