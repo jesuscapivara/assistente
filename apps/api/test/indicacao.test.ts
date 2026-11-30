@@ -73,7 +73,8 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     expect(await c.situacao("b")).toMatchObject({ acesso: true, status: "teste" });
     await c.assinar({ id: "b", nome: "Bruno", email: "bruno@x.com" }, { forma: "PIX", documento: "12345678909", plano: "solo", ciclo: "mensal" });
     const criada = pedidos.find((p) => p.url.endsWith("/subscriptions") && p.metodo === "POST")!.corpo;
-    const daqui30 = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+    // O vencimento é o dia em São Paulo.
+    const daqui30 = new Date(Date.now() + 30 * 86400_000 - 3 * 3600_000).toISOString().slice(0, 10);
     expect(criada.nextDueDate).toBe(daqui30);
   });
 
@@ -98,7 +99,7 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     // Passou a garantia, ainda assinando: o mês sai.
     await db.query("UPDATE assinaturas SET primeiro_pagamento_em = now() - interval '8 days' WHERE usuario_id = 'b'");
     expect(await recompensarVencidas(db, 7, adiar)).toEqual([{ indicado: "b", indicador: "a" }]);
-    expect(pedidos.find((p) => p.url.endsWith("/subscriptions/sub_a") && p.metodo === "POST")?.corpo).toEqual({ nextDueDate: "2027-01-10", updatePendingPayments: true });
+    expect(pedidos.find((p) => p.url.endsWith("/subscriptions/sub_a") && p.metodo === "POST")?.corpo).toEqual({ nextDueDate: "2027-01-10" });
     expect((await situacaoDaIndicacao(db, "a", "Ana", "https://t")).meses_ganhos).toBe(1);
     // Só uma vez.
     pedidos = [];

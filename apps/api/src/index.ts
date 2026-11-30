@@ -31,7 +31,7 @@ import { criarIa } from "./ia.js";
 import { criarMicrosoft } from "./ferramentas_microsoft.js";
 import { comTeto, criarTetoDeIa } from "./teto_ia.js";
 import { ingerir } from "./ingestao.js";
-import type { MensagemRecebida } from "./whatsapp/evento.js";
+import { lerMensagem, type MensagemRecebida } from "./whatsapp/evento.js";
 import { comandoDoPainel, paginaDoPainel } from "./painel.js";
 import { briefings, cobrancas, fimDoDia, importarAniversarios, lembretesNaHora, posReuniao, revisaoSemanal } from "./proativo.js";
 import { aoChegarMensagem, emailsEnviadosSemResposta, emailsVigiados, importantesEsperando, importantesPorEmail, vigiasVencidos } from "./vigia.js";
@@ -458,10 +458,35 @@ const auth =
       })
     : undefined;
 
+/**
+ * KoreOS Teo: confere o número que de fato conectou. O digitado na tela pode ser outro (no QR, nada o
+ * prova), e o produto usa o número para "um WhatsApp, uma conta" e para os dias grátis da indicação.
+ * A primeira mensagem do próprio dono (numa conversa individual) traz o número dele; se for outro,
+ * o produto confere e corrige (ou desconecta, se o número é de outra conta). Uma vez por processo.
+ */
+let numeroConferido = false;
+function conferirNumeroReal(payload: unknown) {
+  if (numeroConferido || !cfg.TEO_AVISOS_URL) return;
+  const m = lerMensagem(payload);
+  if (!m?.deMim || m.grupo || !m.remetenteJid?.endsWith("@s.whatsapp.net")) return;
+  numeroConferido = true;
+  const real = m.remetenteJid.split("@")[0].replace(/\D/g, "");
+  // O 9º dígito do celular vem e vai entre o WhatsApp e o cadastro: mesmo DDI+DDD e mesmos 8 finais é o mesmo número.
+  const mesmo = (x: string, y: string) => x.slice(0, 4) === y.slice(0, 4) && x.slice(-8) === y.slice(-8);
+  if (!real || mesmo(real, cfg.DONO_NUMERO)) return;
+  void fetch(cfg.TEO_AVISOS_URL.replace("/interno/avisos/", "/interno/numero-real/"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.MCP_TOKEN}` },
+    body: JSON.stringify({ numero: real }),
+    signal: AbortSignal.timeout(30_000),
+  }).catch(() => (numeroConferido = false));
+}
+
 const app = criarServidor({
   webhookToken: cfg.WEBHOOK_TOKEN,
   auth: auth && urlPublica ? { handler: auth.handler, urlPublica } : undefined,
-  aoEvento: (payload) =>
+  aoEvento: (payload) => (
+    conferirNumeroReal(payload),
     ingerir(payload, {
       db,
       jidsDoDono: jidsDoDono(cfg),
@@ -506,7 +531,7 @@ const app = criarServidor({
       },
       aoHistorico: async (n) => agendarEstudoDoHistorico(n),
       log,
-    }),
+    })),
   mcp: cfg.MCP_TOKEN
     ? {
         token: cfg.MCP_TOKEN,

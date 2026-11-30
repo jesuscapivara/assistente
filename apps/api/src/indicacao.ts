@@ -120,6 +120,8 @@ export async function recompensarVencidas(
   const r = await db.query<{ indicado_id: string }>(
     `SELECT i.indicado_id FROM indicacoes i JOIN assinaturas a ON a.usuario_id = i.indicado_id
       WHERE i.recompensado_em IS NULL AND a.status = 'ativa' AND a.primeiro_pagamento_em IS NOT NULL
+        -- Ainda pagando: estorno ou chargeback do indicado tiram o período (pago_ate) e o mês não sai.
+        AND a.pago_ate > $1::timestamptz
         AND a.primeiro_pagamento_em <= $1::timestamptz - make_interval(days => $2::int)
         -- Só indicado com WhatsApp próprio (primeira conta do número): conta "laranja" sem número, ou
         -- com o número de outra conta, não rende o mês.
@@ -177,10 +179,12 @@ export async function recompensar(
     return null;
   }
   if (!adiou) {
-    // Sem assinatura ativa (ou isento): 30 dias a mais de acesso.
+    // Sem assinatura ativa (ou isento): 30 dias a mais de acesso, somados ao que já está garantido
+    // (dias grátis ou período pago), para não se sobreporem e o mês sumir.
     await db.query(
       `INSERT INTO assinaturas (usuario_id, status, teste_ate) VALUES ($1, 'teste', $2::timestamptz + interval '30 days')
-       ON CONFLICT (usuario_id) DO UPDATE SET teste_ate = GREATEST(COALESCE(assinaturas.teste_ate, $2), $2) + interval '30 days', atualizado_em = now()`,
+       ON CONFLICT (usuario_id) DO UPDATE SET
+         teste_ate = GREATEST(COALESCE(assinaturas.teste_ate, $2), COALESCE(assinaturas.pago_ate, $2), $2) + interval '30 days', atualizado_em = now()`,
       [indicador, agora],
     );
   }

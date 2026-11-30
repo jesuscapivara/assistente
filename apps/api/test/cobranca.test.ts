@@ -28,7 +28,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
   // Status da cobrança avulsa da diferença de uma troca (cartão aprovado = CONFIRMED; Pix = PENDING).
   let ajuste = "CONFIRMED";
   let ajustesPagos: { id: string; status: string; billingType: string; value: number }[] = [];
-  let naReferencia: { id: string; status: string; externalReference: string }[] = [];
+  let naReferencia: { id: string; status: string; externalReference: string; value?: number; cycle?: string; billingType?: string }[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     const corpo = init?.body ? JSON.parse(String(init.body)) : null;
     const u = String(url);
@@ -79,7 +79,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     ajustesPagos = [];
     naReferencia = [];
     await db.query(`TRUNCATE "user" CASCADE`);
-    await db.query("TRUNCATE asaas_eventos");
+    await db.query("TRUNCATE asaas_eventos, estornos");
     await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u1', 'Ana', 'ana@x.com', true)`);
   });
 
@@ -163,7 +163,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     const c = cobranca();
     criar = "sem_resposta";
     expect(await c.assinar(ana, pix)).toMatchObject({ ok: false, status: 409, code: "ASAAS_SEM_CONFIRMACAO" });
-    naReferencia = [{ id: "sub_1", status: "ACTIVE", externalReference: "teo|u1" }];
+    naReferencia = [{ id: "sub_1", status: "ACTIVE", externalReference: "teo|u1", value: 39, cycle: "MONTHLY", billingType: "PIX" }];
     criar = "ok";
     expect(await c.assinar(ana, pix)).toMatchObject({ ok: true, pix: { copiaECola: "PIXCOPIA" } });
     expect(pedidos.filter((p) => p.metodo === "POST" && p.url.endsWith("/subscriptions"))).toHaveLength(1);
@@ -190,6 +190,12 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u2', 'Bia', 'Bia@Convidado.com', true)`);
     expect(await c.situacao("u2")).toMatchObject({ acesso: true, isento: true, status: "ativa" });
     expect(await c.situacao("u1")).toMatchObject({ acesso: false, isento: false, status: "aguardando" });
+    // Sem o e-mail confirmado, não é isento (qualquer um se cadastraria com um endereço do domínio)...
+    await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u3', 'Caio', 'caio@convidado.com', false)`);
+    expect(await c.situacao("u3")).toMatchObject({ isento: false });
+    // ...e passa a ser quando confirma.
+    await db.query(`UPDATE "user" SET "emailVerified" = true WHERE id = 'u3'`);
+    expect(await c.situacao("u3")).toMatchObject({ isento: true, acesso: true });
   });
 
   it("painel do admin: cada conta com a situação, e o resumo com pagantes e receita", async () => {
@@ -221,7 +227,7 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
 
     pedidos = [];
     expect(await c.trocarPlano("u1", "solo", "mensal")).toMatchObject({ ok: true, plano: "solo", ciclo: "mensal", cobrado_centavos: 0 });
-    const atualizou = pedidos.filter((p) => p.metodo === "POST" && /\/subscriptions\/sub_1$/.test(p.url)).at(-1);
+    const atualizou = pedidos.filter((p) => p.metodo === "POST" && /\/subscriptions\/sub_1$/.test(p.url) && p.corpo?.value).at(-1);
     expect(atualizou).toMatchObject({ corpo: { value: 39, cycle: "MONTHLY", updatePendingPayments: true } });
     expect((await c.painel()).resumo).toMatchObject({ receita_mensal_centavos: 3900, por_plano: { solo: 1, duo: 0, completo: 0 } });
   });
@@ -329,7 +335,9 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(r).toMatchObject({ ok: true, plano: "solo", pendente: true, fatura_url: "https://asaas.exemplo/i/aj" });
     expect((await c.situacao("u1")).plano).toBe("solo");
     // A fatura venceu sem pagar: a troca cai.
-    expect(await c.webhook({ id: "evt_aj_v", event: "PAYMENT_OVERDUE", payment: { id: "pay_aj", externalReference: "teo-ajuste|u1" } })).toMatchObject({ usuario: "u1" });
+    expect(await c.webhook({ id: "evt_aj_v", event: "PAYMENT_OVERDUE", payment: { id: "pay_aj", externalReference: "teo-ajuste|u1" } })).toBeNull();
+    // Vencida não derruba (boleto compensa depois); apagada, sim.
+    expect(await c.webhook({ id: "evt_aj_d", event: "PAYMENT_DELETED", payment: { id: "pay_aj", externalReference: "teo-ajuste|u1" } })).toMatchObject({ usuario: "u1" });
     expect((await db.query("SELECT troca_pendente FROM assinaturas WHERE usuario_id = 'u1'")).rows[0].troca_pendente).toBeNull();
     // De novo, e agora paga: o webhook aplica.
     await c.trocarPlano("u1", "completo", "mensal");
@@ -364,7 +372,55 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     const c = cobranca();
     await c.assinar(ana, pix);
     await pagar(c, "evt_e");
-    expect(await c.webhook({ id: "evt_estorno", event: "PAYMENT_REFUNDED", payment: { id: "pay_1", subscription: "sub_1", externalReference: "teo|u1" } })).toMatchObject({ acesso: false });
+    expect(await c.webhook({ id: "evt_estorno", event: "PAYMENT_REFUNDED", payment: { id: "pay_1", subscription: "sub_1", externalReference: "teo|u1", dueDate: new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10) } })).toMatchObject({ acesso: false });
     expect(await c.webhook({ id: "evt_fantasma", event: "PAYMENT_RECEIVED", payment: { subscription: "sub_x", externalReference: "teo|nao_existe", dueDate: "2026-12-12" } })).toBeNull();
+  });
+  it("crédito por dia: com 10 meses pagos, subir para o Completo cobra os 10 meses de diferença", async () => {
+    const c = cobranca();
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_10m");
+    await db.query("UPDATE assinaturas SET pago_ate = now() + interval '304 days' WHERE usuario_id = 'u1'");
+    expect((await c.previaDaTroca("u1", "completo", "mensal"))!.diferenca_centavos).toBeGreaterThan(98000);
+  });
+
+  it("diferença paga sem troca à espera é estornada e avisada", async () => {
+    const alertas: string[] = [];
+    const c = criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", testeDias: 0, garantiaDias: 7, ligada: true, fetcher, alertar: async (t) => void alertas.push(t) });
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_o1");
+    pedidos = [];
+    expect(await c.webhook({ id: "evt_orfa", event: "PAYMENT_RECEIVED", payment: { id: "pay_x", value: 20, externalReference: "teo-ajuste|u1" } })).toBeNull();
+    expect(pedidos.some((p) => p.url.endsWith("/payments/pay_x/refund"))).toBe(true);
+    expect(alertas.join()).toMatch(/pay_x/);
+  });
+
+  it("cancelar duas vezes na garantia não devolve em dobro, e cada devolução fica registrada", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await pagar(c, "evt_dc");
+    pagas = [{ id: "pay_m", status: "RECEIVED", billingType: "BOLETO", value: 39 }];
+    const r1 = await c.cancelar("u1", "ana@x.com");
+    expect(r1.manual).toEqual([{ id: "pay_m", valor: 39 }]);
+    expect(await c.cancelar("u1", "ana@x.com")).toEqual({ garantia: false, estornadas: [], manual: [] });
+    expect((await db.query("SELECT situacao FROM estornos WHERE pagamento_id = 'pay_m'")).rows[0].situacao).toBe("manual");
+    expect((await c.situacao("u1")).plano).toBe("solo");
+  });
+
+  it("conciliação: pagamento que o webhook perdeu libera; 15 dias de atraso encerram a assinatura", async () => {
+    const c = cobranca();
+    await c.assinar(ana, pix);
+    await db.query("UPDATE assinaturas SET atualizado_em = now() - interval '1 hour' WHERE usuario_id = 'u1'");
+    const original = fetcher;
+    const c2 = criarCobranca({
+      db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", testeDias: 0, garantiaDias: 7, ligada: true,
+      fetcher: (async (url: string, init?: RequestInit) =>
+        String(url).includes("payments?status=RECEIVED") ? Response.json({ data: [{ id: "pay_perdido", dueDate: "2026-11-29" }] }) : original(url, init)) as unknown as typeof fetch,
+    });
+    expect(await c2.conciliar()).toEqual(["u1"]);
+    expect(await c.situacao("u1")).toMatchObject({ acesso: true, status: "ativa" });
+    // Atrasada há 20 dias: sai.
+    await db.query("UPDATE assinaturas SET status = 'atrasada', pago_ate = now() - interval '20 days' WHERE usuario_id = 'u1'");
+    await c2.conciliar();
+    expect(await c.situacao("u1")).toMatchObject({ status: "cancelada", acesso: false });
   });
 });

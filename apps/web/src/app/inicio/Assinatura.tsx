@@ -21,6 +21,10 @@ const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currenc
 
 interface Situacao {
   acesso: boolean;
+  /** Há assinatura para cancelar (também o cartão agendado no fim dos dias grátis). */
+  pode_cancelar?: boolean;
+  /** Troca esperando a diferença ser paga. */
+  troca_pendente?: { plano: string; ciclo: string; pacote: boolean; centavos: number; fatura_url: string | null } | null;
   isento: boolean;
   status: "teste" | "aguardando" | "ativa" | "atrasada" | "cancelada";
   teste_ate: string | null;
@@ -212,6 +216,19 @@ export function Assinatura() {
           {selo}
         </CardHeader>
         <CardBody className="space-y-4">
+          {s.troca_pendente ? (
+            <Alert variant="warning" title="⏳ Mudança esperando o pagamento">
+              Falta pagar {reais(s.troca_pendente.centavos)} da diferença. A mudança vale assim que o pagamento cair.
+              {s.troca_pendente.fatura_url ? (
+                <>
+                  {" "}
+                  <a href={s.troca_pendente.fatura_url} target="_blank" rel="noreferrer" className="font-semibold underline">
+                    Pagar agora
+                  </a>
+                </>
+              ) : null}
+            </Alert>
+          ) : null}
           {aviso ? (
             <Alert variant="success">
               {aviso}
@@ -311,7 +328,7 @@ export function Assinatura() {
                 <ArrowLeftRight size={15} aria-hidden /> Trocar de plano
               </Button>
             ) : null}
-            {!s.isento && (s.status === "ativa" || s.status === "atrasada") ? (
+            {!s.isento && (s.pode_cancelar ?? (s.status === "ativa" || s.status === "atrasada")) ? (
               <Button type="button" variant="secondary" size="sm" className="text-[var(--state-bad-text)]" onClick={() => setCancelando(true)}>
                 Cancelar assinatura
               </Button>

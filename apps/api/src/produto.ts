@@ -30,7 +30,7 @@ import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
-import { AsaasErro, criarCobranca, type PedidoDeAssinatura } from "./cobranca.js";
+import { AsaasErro, criarCobranca, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
 import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
 import { criarFrota } from "./frota.js";
 import { MODELO_TRANSCRICAO_NUVEM, transcrever } from "./transcricao.js";
@@ -265,7 +265,7 @@ app.post<{ Body: { confirmacao?: string } }>("/api/teo/conta/excluir", async (re
   // Antes de apagar: a assinatura do Asaas é encerrada, senão o cartão seguiria sendo cobrado
   // de uma conta que não existe mais. Se o Asaas não confirmar, a conta fica e a pessoa tenta de novo.
   try {
-    const c = await cobranca.cancelar(user.id);
+    const c = await cobranca.cancelar(user.id, user.email);
     // Boleto (ou estorno recusado) na garantia: a equipe devolve por Pix. A conta some logo depois,
     // então o aviso leva o e-mail e as cobranças.
     if (c.manual.length) {
@@ -1028,8 +1028,24 @@ app.post<{ Body: { url?: string } }>("/api/teo/ajustes/webhook", async (req, rep
 
 // ─── Cobrança (Asaas do KoreOS) ───────────────────────────────────────────────────
 
+/** Avisa a equipe no Telegram (o mesmo chat dos avisos de deploy do KoreOS): dinheiro a conferir. */
+async function avisarEquipe(texto: string): Promise<void> {
+  app.log.warn({ texto }, "aviso à equipe");
+  if (cfg.TEO_TELEGRAM_BOT_TOKEN && cfg.TEO_EQUIPE_CHAT_ID) await criarTelegram(cfg.TEO_TELEGRAM_BOT_TOKEN, cfg.TEO_EQUIPE_CHAT_ID).enviarTexto(texto).catch(() => undefined);
+}
+
+/**
+ * O IP de quem pediu, para o antifraude do Asaas (cobrança no cartão). O Teo fica atrás da Cloudflare
+ * e de dois proxies: o req.ip seria o do proxy. Só serve ao Asaas: nunca para decidir acesso.
+ */
+function ipDoCliente(req: { headers: Record<string, unknown>; ip: string }): string | undefined {
+  const bruto = String(req.headers["cf-connecting-ip"] ?? req.headers["x-forwarded-for"] ?? req.ip ?? "");
+  return bruto.split(",")[0].trim() || undefined;
+}
+
 const cobranca = criarCobranca({
   db,
+  alertar: avisarEquipe,
   apiKey: cfg.ASAAS_API_KEY,
   apiUrl: cfg.ASAAS_API_URL,
   precoCentavos: cfg.TEO_PRECO_CENTAVOS,
@@ -1049,6 +1065,21 @@ async function recompensarIndicacoes() {
   for (const f of feitas) app.log.info(f, "indicação recompensada");
 }
 setInterval(() => void recompensarIndicacoes(), 60 * 60_000).unref();
+
+// Conciliação com o Asaas (cobranca.conciliar): pagamento que o webhook perdeu, inadimplência de 15
+// dias, diferença de troca esquecida e devoluções da garantia que não saíram. A cada 15 min.
+async function conciliarCobranca() {
+  const mudaram = await cobranca.conciliar().catch((err) => {
+    app.log.warn({ err: String(err).slice(0, 200) }, "conciliação com o Asaas falhou");
+    return [] as string[];
+  });
+  for (const usuario of mudaram) {
+    const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1", [usuario])).rows[0];
+    if (!a) continue;
+    if (await cobranca.temAcesso(usuario)) await reiniciarNoPlanoNovo(usuario).then(() => (a.estado === "conectado" && !supervisor.rodando(a.id) ? supervisor.iniciar(a) : undefined));
+  }
+}
+setInterval(() => void conciliarCobranca(), 15 * 60_000).unref();
 setTimeout(() => void recompensarIndicacoes(), 60_000).unref();
 
 // Indique e ganhe: o link e os números de quem indica, e o registro de quem chegou pelo link.
@@ -1105,7 +1136,7 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
   if (!cfg.ASAAS_API_KEY) return reply.code(503).send({ code: "SEM_COBRANCA", message: "A cobrança ainda não está ligada." });
   const b = req.body ?? {};
-  const ip = String(req.headers["cf-connecting-ip"] ?? req.ip ?? "").split(",")[0].trim();
+  const ip = ipDoCliente(req) ?? "";
   const r = await cobranca.assinar(
     { id: user.id, nome: user.name, email: user.email },
     {
@@ -1131,7 +1162,14 @@ app.post<{ Body: { motivo?: unknown } }>("/api/teo/assinatura/cancelar", async (
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
-  const r = await cobranca.cancelar(user.id);
+  let r: Awaited<ReturnType<typeof cobranca.cancelar>>;
+  try {
+    r = await cobranca.cancelar(user.id, user.email);
+  } catch (err) {
+    if (err instanceof TrocaEmAndamento) return reply.code(409).send({ erro: err.message });
+    req.log.warn({ err: String(err).slice(0, 200) }, "cancelamento falhou");
+    return reply.code(502).send({ erro: "Não consegui cancelar agora. Nada foi mudado: tente de novo em instantes." });
+  }
   // O motivo (opcional, do diálogo de cancelar) fica no log para a equipe ler.
   const motivo = String(req.body?.motivo ?? "").trim().slice(0, 500);
   req.log.info({ usuario: user.id, garantia: r.garantia, motivo: motivo || undefined }, "assinatura do Teo cancelada");
@@ -1155,7 +1193,7 @@ app.post<{ Body: { plano?: unknown; ciclo?: unknown } }>("/api/teo/assinatura/pl
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
-  const r = await cobranca.trocarPlano(user.id, req.body?.plano, req.body?.ciclo, { remoteIp: req.ip }).catch((err) => {
+  const r = await cobranca.trocarPlano(user.id, req.body?.plano, req.body?.ciclo, { remoteIp: ipDoCliente(req) }).catch((err) => {
     req.log.warn({ err: String(err).slice(0, 200) }, "troca de plano falhou");
     return erroDeCobranca(err, "Não consegui trocar");
   });
@@ -1171,7 +1209,7 @@ app.post<{ Body: { ativo?: unknown } }>("/api/teo/assinatura/pacote", async (req
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
-  const r = await cobranca.ligarPacote(user.id, req.body?.ativo === true, { remoteIp: req.ip }).catch((err) => {
+  const r = await cobranca.ligarPacote(user.id, req.body?.ativo === true, { remoteIp: ipDoCliente(req) }).catch((err) => {
     req.log.warn({ err: String(err).slice(0, 200) }, "pacote falhou");
     return erroDeCobranca(err, "Não consegui mudar");
   });
@@ -1464,6 +1502,29 @@ app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/i
   if (!texto) return reply.code(400).send();
   const canais = await central.entregar(req.params.id, { texto, png: req.body?.png ? Buffer.from(req.body.png, "base64") : undefined });
   return { canais };
+});
+
+// O número que de fato conectou (index.ts, `conferirNumeroReal`): o digitado na tela pode ser outro
+// (no QR, nada prova o número). Se o real é de outra conta, o WhatsApp sai; senão, ele vale.
+app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero-real/:id", async (req, reply) => {
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
+  if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
+  const numero = normalizarNumero(req.body?.numero);
+  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [req.params.id])).rows[0];
+  if (!a || !numero || numero === a.numero) return { ok: true };
+  const r = await registrarNumero(db, a.user_id, numero);
+  if (!r.ok) {
+    supervisor.parar(a.id);
+    if (evolution) await evolution.sair(cofre.decifrar(a.token_instancia)).catch(() => null);
+    await mudarEstado(db, a.id, "parado");
+    await avisarEquipe(`🚫 Teo: a conta ${a.user_id} conectou o WhatsApp ${numero}, que é de outra conta (digitou ${a.numero}). Desconectado.`);
+    return { ok: false };
+  }
+  await db.query("UPDATE assistentes SET numero = $2, atualizado_em = now() WHERE id = $1", [a.id, numero]);
+  req.log.warn({ assistente: a.id }, "número real diferente do digitado: corrigido");
+  supervisor.parar(a.id);
+  await supervisor.iniciar({ ...a, numero });
+  return { ok: true };
 });
 
 // Eventos dos números da frota (rede interna). Nada a fazer com eles por enquanto: os comandos
