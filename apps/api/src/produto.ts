@@ -1229,6 +1229,14 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   return r;
 });
 
+// Os planos com a promoção do dia, sem login: o site mostra o preço de fundador antes do cadastro
+// (lançamento, 30/11/2026). Preço é público; nada de conta, cupom ou assinatura sai daqui.
+app.get("/api/teo/catalogo", async (_req, reply) => {
+  await cobranca.precos.atualizar();
+  reply.header("Cache-Control", "public, max-age=60");
+  return { planos: cobranca.precos.catalogoComPromocao() };
+});
+
 // Confere o cupom antes de pagar: o valor com desconto e por quanto tempo (o checkout confere de novo).
 const conferidasDeCupom = new Map<string, number[]>();
 app.get<{ Querystring: { codigo?: string; plano?: string; ciclo?: string; forma?: string } }>("/api/teo/cupom", async (req, reply) => {

@@ -377,3 +377,6 @@
 .kore .fatos .grande h3{font:800 24px/1.15 var(--display);letter-spacing:-.02em}
 @container kore (max-width:960px){.kore .raiox{grid-template-columns:repeat(2,1fr)}}
 @container kore (max-width:520px){.kore .raiox{grid-template-columns:1fr}}
+/* Promoção do plano (ex.: Fundador): o rótulo e o preço cheio riscado acima do preço do dia. */
+.kore .plano .promo{display:inline-block;margin:0;font:600 12px var(--mono);letter-spacing:.04em;background:var(--lima);color:var(--preto);padding:4px 10px;border-radius:999px}
+.kore .plano .riscado{display:block;margin-top:12px;font:400 18px var(--display);opacity:.75}
