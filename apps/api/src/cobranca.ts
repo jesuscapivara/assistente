@@ -35,10 +35,12 @@ export interface OpcoesCobranca {
   convidados?: string[];
   /**
    * Vagas da turma (TEO_VAGAS; Lucas, 30/11/2026: 20 na turma de fundadores, para medir a VM). Conta
-   * quem paga ou está pagando agora; isento não conta. Sem valor, sem limite. Quem chega com a turma
-   * cheia fica com a conta criada, que é a lista de espera.
+   * quem paga ou está pagando agora e os testers isentos com acesso (pesam na VM igual). Sem valor,
+   * sem limite. Quem chega com a turma cheia fica com a conta criada, que é a lista de espera.
    */
   vagas?: number;
+  /** E-mails que não ocupam vaga (TEO_VAGAS_FORA): a conta da equipe, que já roda antes da turma. */
+  vagasFora?: string[];
   /** Avisa a equipe (Telegram): dinheiro que entrou sem destino, estorno a fazer à mão, chargeback. */
   alertar?(texto: string): Promise<void>;
   fetcher?: typeof fetch;
@@ -330,18 +332,18 @@ export function criarCobranca(o: OpcoesCobranca) {
   }
 
   /**
-   * Quantas vagas sobram (null: sem limite). Ocupa vaga quem tem acesso pago (ativa ou atrasada) e quem
-   * já tem assinatura no Asaas esperando o primeiro pagamento (Pix ou boleto em aberto), menos a própria
-   * pessoa, que pode estar tentando de novo. Dois checkouts no mesmo segundo podem passar um da conta:
+   * Quantas vagas sobram (null: sem limite). Ocupa vaga quem tem acesso (ativa ou atrasada, pagante ou
+   * tester isento) e quem já tem assinatura no Asaas esperando o primeiro pagamento (Pix ou boleto em
+   * aberto), menos a própria pessoa, que pode estar tentando de novo, e os e-mails de `vagasFora`. Dois checkouts no mesmo segundo podem passar um da conta:
    * o limite mede a VM, não é contrato, e o admin vê os assinantes.
    */
   async function vagasRestantes(usuarioId?: string): Promise<number | null> {
     if (!o.vagas || o.vagas <= 0) return null;
     const r = await db.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM assinaturas
-        WHERE NOT isento AND usuario_id <> $1
-          AND (status IN ('ativa', 'atrasada') OR (status = 'aguardando' AND assinatura_id IS NOT NULL))`,
-      [usuarioId ?? ""],
+      `SELECT count(*)::int AS n FROM assinaturas a JOIN "user" u ON u.id = a.usuario_id
+        WHERE a.usuario_id <> $1 AND NOT (lower(u.email) = ANY($2::text[]))
+          AND (a.status IN ('ativa', 'atrasada') OR (a.status = 'aguardando' AND a.assinatura_id IS NOT NULL))`,
+      [usuarioId ?? "", (o.vagasFora ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean)],
     );
     return Math.max(0, o.vagas - (r.rows[0]?.n ?? 0));
   }

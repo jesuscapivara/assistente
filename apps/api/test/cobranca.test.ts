@@ -220,18 +220,18 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(await c.situacao("u3")).toMatchObject({ isento: true, acesso: true });
   });
 
-  it("turma com vagas (TEO_VAGAS): cheia, o checkout recusa e a conta fica na lista de espera", async () => {
+  it("turma com vagas (TEO_VAGAS): testers contam, a equipe não; cheia, o checkout recusa e a conta fica na lista de espera", async () => {
     const comVagas = (vagas: number) =>
-      criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", precoCentavos: 3900, testeDias: 0, garantiaDias: 7, ligada: true, fetcher, vagas });
-    await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u2', 'Bia', 'bia@x.com', true), ('u3', 'Caio', 'caio@x.com', true)`);
-    // Bia paga; Caio é isento (convidado do beta) e não ocupa vaga.
-    await db.query(`INSERT INTO assinaturas (usuario_id, isento, status) VALUES ('u2', false, 'ativa'), ('u3', true, 'ativa')`);
-    expect(await comVagas(1).vagasRestantes()).toBe(0);
-    expect(await comVagas(1).assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" })).toMatchObject({ ok: false, code: "TURMA_CHEIA" });
+      criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", precoCentavos: 3900, testeDias: 0, garantiaDias: 7, ligada: true, fetcher, vagas, vagasFora: [" Equipe@X.com "] });
+    await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u2', 'Bia', 'bia@x.com', true), ('u3', 'Caio', 'caio@x.com', true), ('u4', 'Equipe', 'equipe@x.com', true)`);
+    // Bia paga e Caio é tester isento: os dois ocupam vaga. A conta da equipe (vagasFora) não.
+    await db.query(`INSERT INTO assinaturas (usuario_id, isento, status) VALUES ('u2', false, 'ativa'), ('u3', true, 'ativa'), ('u4', true, 'ativa')`);
+    expect(await comVagas(2).vagasRestantes()).toBe(0);
+    expect(await comVagas(2).assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" })).toMatchObject({ ok: false, code: "TURMA_CHEIA" });
     expect(pedidos.some((p) => p.url.endsWith("/subscriptions"))).toBe(false);
     // Com vaga, assina; e quem tem Pix em aberto já ocupa a vaga dele.
-    expect(await comVagas(2).assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" })).toMatchObject({ ok: true });
-    expect(await comVagas(2).vagasRestantes()).toBe(0);
+    expect(await comVagas(3).assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" })).toMatchObject({ ok: true });
+    expect(await comVagas(3).vagasRestantes()).toBe(0);
     // Sem limite configurado, não conta nada.
     expect(await cobranca().vagasRestantes()).toBeNull();
   });

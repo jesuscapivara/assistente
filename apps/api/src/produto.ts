@@ -84,6 +84,7 @@ const cfg = z
     TEO_COBRANCA: z.enum(["0", "1"]).default("0"),
     // Vagas da turma (cobranca.ts); vazio ou 0, sem limite.
     TEO_VAGAS: z.coerce.number().int().min(0).default(0),
+    TEO_VAGAS_FORA: z.string().default(""),
     // E-mail por encaminhamento: o webhook "email.received" do Resend chama
     // /api/teo/resend/entrada/<TEO_EMAIL_ENTRADA_TOKEN>. Sem o token, a entrada fica desligada.
     TEO_EMAIL_ENTRADA_TOKEN: z.string().min(24).optional(),
@@ -1080,6 +1081,7 @@ const cobranca = criarCobranca({
   ligada: cobrancaLigada,
   convidados,
   vagas: cfg.TEO_VAGAS,
+  vagasFora: cfg.TEO_VAGAS_FORA.split(","),
 });
 
 // Indique e ganhe (indicacao.ts): o mês de quem indicou sai quando o indicado pagou e passou a
