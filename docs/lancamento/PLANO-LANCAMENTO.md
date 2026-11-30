@@ -87,7 +87,7 @@ Os squads divergiram na data (Hormozi queria abrir em 14/12; C-Level e Marketing
 ## 8. Decisões que são suas
 
 1. ~~**Preço do Completo**~~ **Decidido (30/11):** R$ 197 cheio e R$ 147 para fundador, travado enquanto assinar.
-2. ~~**Tamanho da turma**~~ **Decidido (30/11):** 20 vagas, no ar (f88, `TEO_VAGAS=20`). Turma cheia: o checkout recusa e a conta criada fica como lista de espera.
+2. ~~**Tamanho da turma**~~ **Decidido (30/11):** 20 vagas, no ar (f88, `TEO_VAGAS=20`). Turma cheia: o checkout recusa e a conta criada fica como lista de espera. Os testers isentos ocupam vaga; a conta da equipe não (`TEO_VAGAS_FORA`, f90). Em 30/11 restavam 17.
 3. ~~**Servidor**~~ **Decidido (30/11):** fica a VM atual; o Lucas acompanha os clientes entrando e o uso da VM.
 4. ~~**Verba**~~ **Decidido (30/11):** versão mínima, R$ 240 (só remarketing).
 5. ~~**História de origem**~~ **Confirmada (30/11):** nasceu como o assistente do Lucas e do advogado dele; usavam para resolver os próprios problemas e decidiram oferecer. Texto final a aprovar.
