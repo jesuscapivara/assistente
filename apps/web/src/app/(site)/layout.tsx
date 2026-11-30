@@ -1,4 +1,5 @@
 import { GuardarIndicacao } from "@/componentes/indicacao/Registro";
+import { Medicao } from "@/componentes/site/Medicao";
 import type { Metadata } from "next";
 import "./marca.css";
 
@@ -16,6 +17,7 @@ export default function LayoutSite({ children }: { children: React.ReactNode }) 
   return (
     <div className="kore">
       <GuardarIndicacao />
+      <Medicao />
       {children}
     </div>
   );

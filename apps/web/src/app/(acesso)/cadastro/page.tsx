@@ -7,6 +7,8 @@ import { Button, Checkbox, Input, PasswordInput, PasswordRequirements, passwordM
 import { Aviso, TelaDeAcesso } from "@/componentes/TelaDeAcesso";
 import { authCliente, mensagemDeErro } from "@/lib/auth-cliente";
 import { avisarLogin } from "@/lib/sinaisDoLogin";
+import { cadastroExterno, medir } from "@/lib/medicao";
+import { Medicao } from "@/componentes/site/Medicao";
 
 export default function Cadastro() {
   const router = useRouter();
@@ -32,6 +34,9 @@ export default function Cadastro() {
       avisarLogin("erro");
       return setErro(mensagemDeErro(error));
     }
+    // O funil do site (medicao.ts): a sessão acabou de nascer, então a API liga o cadastro à conta.
+    medir("cadastro");
+    cadastroExterno();
     avisarLogin("entrando");
     router.replace("/inicio");
     router.refresh();
@@ -39,6 +44,7 @@ export default function Cadastro() {
 
   return (
     <TelaDeAcesso titulo="Criar conta" subtitulo="Crie a conta e assine em seguida, por Pix, boleto ou cartão.">
+      <Medicao />
       <form onSubmit={cadastrar} className="flex flex-col gap-4" noValidate>
         <Input label="Seu nome" autoComplete="name" required value={nome} onChange={(e) => setNome(e.target.value)} fullWidth />
         <Input label="E-mail" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} fullWidth />

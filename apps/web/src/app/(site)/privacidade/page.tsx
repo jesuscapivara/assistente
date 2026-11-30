@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { EMAIL_ALTERNATIVO, EMAIL_CONTATO, EMPRESA } from "@/componentes/site/constantes";
 import { PaginaLegal, type SecaoLegal } from "@/componentes/site/PaginaLegal";
+import { MudarEscolhaDeCookies } from "@/componentes/site/Medicao";
 
 export const metadata: Metadata = {
   title: "Política de privacidade · KoreOS Teo",
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
  * Mudou um escopo, um subprocessador ou a retenção? Mude aqui e nos Termos no mesmo pacote.
  */
 
-const ATUALIZADO = "28 de novembro de 2026";
+const ATUALIZADO = "30 de novembro de 2026";
 const POLITICA_GOOGLE = "https://developers.google.com/terms/api-services-user-data-policy";
 
 function Email() {
@@ -323,10 +324,21 @@ const SECOES: SecaoLegal[] = [
   {
     titulo: "12. Cookies",
     conteudo: (
-      <p>
-        O Teo usa só o cookie essencial da sua sessão (para manter você conectado) e guarda no seu navegador a escolha de tema claro ou
-        escuro. Não usamos cookies de publicidade nem de análise de terceiros.
-      </p>
+      <>
+        <p>
+          O Teo usa o cookie essencial da sua sessão (para manter você conectado) e guarda no seu navegador a escolha de tema claro ou
+          escuro.
+        </p>
+        <p>
+          Para saber de onde vêm as visitas do site, guardamos no seu navegador um número aleatório e a origem da visita (o anúncio,
+          post ou site que trouxe você). Isso vai só para o nosso servidor, não identifica você e serve para contar visitas, cliques e
+          contas criadas. Quando você cria a conta, ligamos esse número à conta, para saber qual canal trouxe quem assina.
+        </p>
+        <p>
+          Cookies do Google Analytics e do pixel da Meta, para medir os nossos anúncios, só carregam se você disser que pode no aviso do
+          site. Sem o seu sim, nada deles carrega. <MudarEscolhaDeCookies />
+        </p>
+      </>
     ),
   },
   {

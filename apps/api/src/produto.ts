@@ -43,6 +43,7 @@ import { pararVigia, vigiasAbertos } from "./vigia.js";
 import { configurarWebhook, webhookAtual } from "./webhook_saida.js";
 import { buscarContatos, NOME_SQL, nomeDe } from "./repo.js";
 import type { Db } from "./db.js";
+import { funil, registrarEvento } from "./medicao.js";
 
 const cfg = z
   .object({
@@ -85,6 +86,10 @@ const cfg = z
     // Vagas da turma (cobranca.ts); vazio ou 0, sem limite.
     TEO_VAGAS: z.coerce.number().int().min(0).default(0),
     TEO_VAGAS_FORA: z.string().default(""),
+    // GA4 e pixel da Meta do site (medicao.ts): sem o id, o site não carrega nada de terceiros. Só
+    // carregam depois do aceite da pessoa no aviso de cookies.
+    TEO_GA_ID: z.string().regex(/^G-[A-Z0-9]{4,16}$/).optional(),
+    TEO_META_PIXEL_ID: z.string().regex(/^\d{6,20}$/).optional(),
     // E-mail por encaminhamento: o webhook "email.received" do Resend chama
     // /api/teo/resend/entrada/<TEO_EMAIL_ENTRADA_TOKEN>. Sem o token, a entrada fica desligada.
     TEO_EMAIL_ENTRADA_TOKEN: z.string().min(24).optional(),
@@ -1232,6 +1237,27 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
   }
   req.log.info({ usuario: user.id, forma: r.forma, situacao: r.situacao }, "checkout do Teo");
   return r;
+});
+
+// Medição do site (medicao.ts): visita, clique e cadastro, sem cookie de terceiros. Público (o site
+// manda antes do login); a conta só entra no "cadastro", pela sessão. Responde 204 sempre: quem manda
+// lixo não aprende nada.
+app.post<{ Body: Record<string, unknown> }>("/api/teo/medir", async (req, reply) => {
+  if (!origemConfere(req)) return reply.code(204).send();
+  const corpo = req.body && typeof req.body === "object" ? req.body : {};
+  const user = corpo.evento === "cadastro" ? await usuarioDa(req) : null;
+  await registrarEvento(db, corpo, user?.id ?? null).catch((err) => req.log.warn({ err }, "medição do site"));
+  return reply.code(204).send();
+});
+// Os ids do GA4 e do pixel (públicos por natureza: vão no HTML de qualquer site que os usa).
+app.get("/api/teo/medicao/config", async (_req, reply) => {
+  reply.header("Cache-Control", "public, max-age=300");
+  return { ga: cfg.TEO_GA_ID ?? null, pixel: cfg.TEO_META_PIXEL_ID ?? null };
+});
+app.get<{ Querystring: { dias?: string } }>("/api/teo/admin/funil", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  reply.header("Cache-Control", "no-store");
+  return funil(db, Number(req.query.dias ?? 30));
 });
 
 // Os planos com a promoção do dia, sem login: o site mostra o preço de fundador antes do cadastro
