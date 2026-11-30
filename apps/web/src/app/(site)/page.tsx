@@ -19,7 +19,7 @@ import { temSessao } from "@/componentes/site/sessao";
  * como prova no lugar de depoimento.
  */
 
-const TOTAL = 10;
+const TOTAL = 11;
 
 function Carimbo({ n, nome }: { n: number; nome: string }) {
   return (
@@ -479,9 +479,28 @@ export default async function Landing() {
           </div>
         </section>
 
-        {/* 08 · Preço e garantia */}
+        {/* 08 · Quem fez: a história de origem (aprovada pelo Lucas em 30/11/2026; o advogado fica sem nome) */}
+        <section className="dobra" id="quem" aria-labelledby="t05q">
+          <Carimbo n={8} nome="Quem fez" />
+          <div className="miolo">
+            <h2 className="t-sec" id="t05q">
+              Feito para resolver os nossos problemas. <b>Agora resolve os seus.</b>
+            </h2>
+            <p className="lead">
+              O Teo começou como o assistente do Lucas, fundador do KoreOS, e de um advogado parceiro. Os dois viviam no WhatsApp
+              entre clientes, prazos e fornecedores, e mensagem importante se perdia no meio do resto. O Teo nasceu para não deixar
+              isso acontecer, e os dois usam todos os dias.
+            </p>
+            <p className="lead">
+              Se resolveu o nosso problema, vai resolver o seu. As travas que você viu acima nasceram desse uso: o que não pode
+              sair sem querer, não sai.
+            </p>
+          </div>
+        </section>
+
+        {/* 09 · Preço e garantia */}
         <section className="dobra" id="preco" aria-labelledby="t06">
-          <Carimbo n={8} nome="Preço" />
+          <Carimbo n={9} nome="Preço" />
           <div className="miolo">
             <h2 className="t-sec" id="t06">
               Dois jeitos de ter o Teo. <b>Os dois custam menos que um cliente que fecha com outro.</b>
@@ -516,9 +535,9 @@ export default async function Landing() {
           </div>
         </section>
 
-        {/* 09 · Perguntas */}
+        {/* 10 · Perguntas */}
         <section className="dobra rosa" id="faq" aria-labelledby="t07">
-          <Carimbo n={9} nome="Perguntas" />
+          <Carimbo n={10} nome="Perguntas" />
           <div className="miolo">
             <h2 className="t-sec" id="t07">
               Perguntas <b>de quem vai ligar o WhatsApp.</b>
@@ -534,9 +553,9 @@ export default async function Landing() {
           </div>
         </section>
 
-        {/* 10 · Fecho */}
+        {/* 11 · Fecho */}
         <section className="dobra noite" id="fecho" aria-labelledby="t08">
-          <Carimbo n={10} nome="Fecho" />
+          <Carimbo n={11} nome="Fecho" />
           <div className="miolo">
             <div className="mega" aria-hidden="true">
               <b>Respondido</b>
