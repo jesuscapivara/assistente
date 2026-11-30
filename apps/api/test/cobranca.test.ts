@@ -240,10 +240,10 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(await c.assinar(ana, { ...pix, plano: "duo", ciclo: "mensal" })).toMatchObject({ ok: false, code: "PLANO_EM_BREVE" });
     expect(await c.assinar(ana, { ...pix, plano: "completo", ciclo: "anual" })).toMatchObject({ ok: true });
     const criada = pedidos.find((p) => p.url.endsWith("/subscriptions") && p.metodo === "POST")!.corpo;
-    expect(criada).toMatchObject({ value: 1390, cycle: "YEARLY", description: "KoreOS Teo Completo, assinatura anual" });
+    expect(criada).toMatchObject({ value: 1970, cycle: "YEARLY", description: "KoreOS Teo Completo, assinatura anual" });
     await pagar(c, "evt_anual");
     const s = await c.situacao("u1");
-    expect(s).toMatchObject({ acesso: true, plano: "completo", ciclo: "anual", preco_centavos: 139000 });
+    expect(s).toMatchObject({ acesso: true, plano: "completo", ciclo: "anual", preco_centavos: 197000 });
     expect(new Date(s.pago_ate!).toISOString().slice(0, 10)).toBe("2027-12-12");
     expect(s.planos.find((p) => p.id === "solo")).toMatchObject({ mensal_centavos: 3900, anual_centavos: 39000 });
 
@@ -266,8 +266,8 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect((await c.painel()).resumo).toMatchObject({ receita_mensal_centavos: 6800, com_pacote: 1 });
     // No Completo o pacote já vem incluído: sai da conta e do valor.
     expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: true });
-    expect(pedidos.at(-1)!.corpo).toMatchObject({ value: 139 });
-    expect(await c.situacao("u1")).toMatchObject({ pacote_ia: false, preco_centavos: 13900 });
+    expect(pedidos.at(-1)!.corpo).toMatchObject({ value: 197 });
+    expect(await c.situacao("u1")).toMatchObject({ pacote_ia: false, preco_centavos: 19700 });
     expect(await c.ligarPacote("u1", true)).toMatchObject({ ok: false, code: "JA_INCLUIDO" });
   });
 
@@ -326,9 +326,9 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(r).toMatchObject({ ok: true, plano: "completo" });
     const avulsa = pedidos.find((p) => p.url.endsWith("/payments") && p.metodo === "POST")!.corpo;
     expect(avulsa.externalReference).toBe("teo|u1".replace("teo|", "teo-ajuste|"));
-    // (139 − 39) × ~metade = ~R$ 50
-    expect(avulsa.value).toBeGreaterThan(45);
-    expect(avulsa.value).toBeLessThan(55);
+    // (197 − 39) × ~metade = ~R$ 79
+    expect(avulsa.value).toBeGreaterThan(74);
+    expect(avulsa.value).toBeLessThan(84);
     expect((await c.situacao("u1")).plano).toBe("completo");
     // Descer: nada é cobrado agora.
     pedidos = [];
@@ -375,9 +375,9 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: true, plano: "completo", cobrado_centavos: 0 });
     const ate = new Date((await c.situacao("u1")).pago_ate!);
     const meses = (ate.getTime() - Date.now()) / (30.4 * 86400_000);
-    // R$ 390 de crédito ÷ R$ 139 por mês ≈ 2,8 meses.
-    expect(meses).toBeGreaterThan(2.5);
-    expect(meses).toBeLessThan(3.1);
+    // R$ 390 de crédito ÷ R$ 197 por mês ≈ 2 meses.
+    expect(meses).toBeGreaterThan(1.8);
+    expect(meses).toBeLessThan(2.2);
   });
 
   it("cancelar na garantia estorna também a diferença paga de uma troca", async () => {
@@ -750,9 +750,9 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     await db.query("INSERT INTO cupons (codigo, tipo, valor, duracao) VALUES ('NOVENTA', 'percentual', 90, 'primeira')");
     await c.assinar(ana, { ...pix, plano: "completo", ciclo: "anual", cupom: "NOVENTA" });
     const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
-    await c.webhook({ id: "evt_n1", event: "PAYMENT_CONFIRMED", payment: { id: "pay_n1", subscription: "sub_1", externalReference: "teo|u1|completo|anual", dueDate: hoje, value: 139 } });
+    await c.webhook({ id: "evt_n1", event: "PAYMENT_CONFIRMED", payment: { id: "pay_n1", subscription: "sub_1", externalReference: "teo|u1|completo|anual", dueDate: hoje, value: 197 } });
     const p = await c.previaDaTroca("u1", "solo", "mensal");
-    // R$ 139 pagos viram ~3,5 meses de Solo, não ~3 anos.
-    expect(new Date(p!.vale_ate!).getTime()).toBeLessThan(Date.now() + 130 * 86400_000);
+    // R$ 197 pagos viram ~5 meses de Solo, não ~3 anos.
+    expect(new Date(p!.vale_ate!).getTime()).toBeLessThan(Date.now() + 170 * 86400_000);
   });
 });

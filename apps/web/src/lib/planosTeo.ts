@@ -26,14 +26,15 @@ export function precoComPromocao(p: PlanoDoCatalogo, ciclo: Ciclo): number {
 export const CATALOGO_PADRAO: PlanoDoCatalogo[] = [
   { id: "solo", nome: "Solo", disponivel: true, mensal_centavos: 3900, anual_centavos: 39000 },
   { id: "duo", nome: "Duo", disponivel: false, mensal_centavos: 6900, anual_centavos: 69000 },
-  { id: "completo", nome: "Completo", disponivel: true, mensal_centavos: 13900, anual_centavos: 139000 },
+  { id: "completo", nome: "Completo", disponivel: true, mensal_centavos: 19700, anual_centavos: 197000 },
 ];
 
+// Texto do lançamento (copy-squad, 30/11/2026): sem "agente" nem "MCP"; o plano se escolhe pelo que a pessoa já usa.
 export const TEXTO_DO_PLANO: Record<IdPlano, { frase: string; paraQuem: string; itens: string[] }> = {
   solo: {
-    frase: "O Teo no agente de IA que você já usa.",
-    paraQuem: "Para quem já usa Claude ou ChatGPT",
-    itens: ["1 WhatsApp", "Conversa no seu Claude ou ChatGPT", "Avisos no grupo do Teo, com notificação", "Perguntas no grupo abrem o seu Claude ou ChatGPT"],
+    frase: "O Teo junto do ChatGPT ou do Claude que você já usa.",
+    paraQuem: "Para quem já usa ChatGPT ou Claude",
+    itens: ["1 WhatsApp", "Você pergunta pelo ChatGPT ou pelo Claude que já tem", "Avisos no grupo 🤖 Teo, com notificação", "Agenda, e-mail e arquivos na mesma memória"],
   },
   duo: {
     frase: "Empresa e pessoal, cada um no seu lugar.",
@@ -41,9 +42,9 @@ export const TEXTO_DO_PLANO: Record<IdPlano, { frase: string; paraQuem: string; 
     itens: ["2 WhatsApps: empresa e pessoal", "Tudo do Solo nos dois números", "A mesma pessoa reconhecida nos dois"],
   },
   completo: {
-    frase: "O Teo responde tudo direto no WhatsApp.",
+    frase: "Converse com o Teo direto no WhatsApp.",
     paraQuem: "Para quem não usa IA nenhuma",
-    itens: ["Sem precisar de Claude nem ChatGPT", "Converse no grupo do Teo, por texto ou áudio", "Uso generoso do cérebro do Teo, medido como no Claude", "Avisos, agenda e arquivos, como no Solo"],
+    itens: ["Não precisa de ChatGPT nem de Claude", "Pergunte no grupo 🤖 Teo, por texto ou áudio", "Uso generoso por dia, que você acompanha na tela", "Avisos, agenda e arquivos, como no Solo"],
   },
 };
 

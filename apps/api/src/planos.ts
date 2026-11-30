@@ -9,7 +9,7 @@ export type Ciclo = "mensal" | "anual";
 export const PLANOS: Record<Plano, { nome: string; mensalCentavos: number; disponivel: boolean }> = {
   solo: { nome: "Solo", mensalCentavos: 3900, disponivel: true },
   duo: { nome: "Duo", mensalCentavos: 6900, disponivel: false },
-  completo: { nome: "Completo", mensalCentavos: 13900, disponivel: true },
+  completo: { nome: "Completo", mensalCentavos: 19700, disponivel: true },
 };
 
 /** Meses pagos no anual: 12 com 2 de presente. */

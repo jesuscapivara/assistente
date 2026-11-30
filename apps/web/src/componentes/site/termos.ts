@@ -10,8 +10,8 @@
 
 import { DIAS_GARANTIA, EMAIL_ALTERNATIVO, EMAIL_CONTATO, EMPRESA, PRECO_MENSAL } from "./constantes";
 
-export const TERMOS_VERSAO = "1.0";
-export const TERMOS_ATUALIZADO = "29 de novembro de 2026";
+export const TERMOS_VERSAO = "1.1";
+export const TERMOS_ATUALIZADO = "30 de novembro de 2026";
 
 export const TERMOS_SECOES = [
   {
@@ -106,7 +106,7 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
   },
   {
     titulo: "10. Preço e Pagamento",
-    texto: `10.1 O Teo tem os planos Solo (R$ ${PRECO_MENSAL},00 por mês), Duo (R$ 69,00 por mês, quando estiver disponível) e Completo (R$ 139,00 por mês). No pagamento anual, você paga 10 mensalidades por 12 meses de uso. Nos planos Solo e Duo, o pacote opcional Teo responde no WhatsApp custa R$ 29,00 por mês (R$ 290,00 no anual). A cobrança começa no primeiro dia, ou ao fim do período grátis quando houver (item 10.6), sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
+    texto: `10.1 O Teo tem os planos Solo (R$ ${PRECO_MENSAL},00 por mês), Duo (R$ 69,00 por mês, quando estiver disponível) e Completo (R$ 197,00 por mês). No pagamento anual, você paga 10 mensalidades por 12 meses de uso. Nos planos Solo e Duo, o pacote opcional Teo responde no WhatsApp custa R$ 29,00 por mês (R$ 290,00 no anual). A cobrança começa no primeiro dia, ou ao fim do período grátis quando houver (item 10.6), sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
 
 10.2 O pagamento é processado pelo Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21, instituição de pagamento autorizada pelo Banco Central do Brasil), em reais, por Pix, boleto ou cartão de crédito. Você escolhe a forma de pagamento e paga na própria tela de assinatura do Teo; os dados do cartão passam pelo servidor do Teo, por conexão criptografada, só para serem entregues ao Asaas, e não são guardados nem registrados no Teo. A assinatura renova automaticamente a cada período (mês ou ano), até ser cancelada. A troca de plano (e ligar o pacote “Teo responde no WhatsApp”) vale na hora: quando o valor sobe, você paga no ato só a diferença proporcional ao que falta do período já pago (no mínimo o valor mínimo de cobrança do Asaas: R$ 5,00 no cartão e R$ 10,00 no Pix e no boleto); quando desce, não há cobrança nem devolução, e o valor novo vale a partir da próxima cobrança. O plano escolhido numa assinatura nova só passa a valer depois do pagamento.
 
