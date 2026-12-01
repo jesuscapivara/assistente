@@ -45,6 +45,7 @@ import { buscarContatos, NOME_SQL, nomeDe } from "./repo.js";
 import type { Db } from "./db.js";
 import { funil, registrarEvento } from "./medicao.js";
 import { ESCOPOS_GOOGLE_PRODUTO } from "./escopos_google.js";
+import { consultarEventos, criarRegistro } from "./registro.js";
 
 const cfg = z
   .object({
@@ -99,12 +100,34 @@ const cfg = z
     TEO_RESEND_LEITURA_KEY: z.string().optional(),
     // Leitura dos assinantes pelo admin do KoreOS (aba Teo), servidor a servidor. Sem ela, a rota some.
     TEO_ADMIN_TOKEN: z.string().min(32).optional(),
+    // Registro (registro.ts): pasta dos arquivos do dia (o compose monta ./logs aqui; o backup leva
+    // ao bucket) e o Teo que recebe os alertas (o id do assistente do Lucas). Sem o id, os alertas
+    // vão ao chat da equipe no Telegram.
+    LOG_PASTA: z.string().optional(),
+    TEO_ALERTAS_ASSISTENTE: z.string().regex(/^[0-9a-f]{12}$/).optional(),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== "")));
 
 const db = abrirDb(cfg.DATABASE_URL);
 const aplicadas = await migrar(db, pastaMigracoesProduto);
 const cofre = criarCofre(cfg.BETTER_AUTH_SECRET);
+
+// Registro e alertas (registro.ts): tudo que o produto e os assistentes escrevem no log passa por
+// aqui. O alerta vai ao Teo do Lucas pela central (montada mais abaixo) ou, sem ele, à equipe.
+const registro = criarRegistro({
+  db,
+  pasta: cfg.LOG_PASTA,
+  nomeDe: async (id) => {
+    const r = await db.query<{ nome: string }>("SELECT nome FROM assistentes WHERE id = $1", [id]);
+    return r.rows[0]?.nome.split(/\s+/)[0] ?? null;
+  },
+  alertar: async (texto) => {
+    const canais = cfg.TEO_ALERTAS_ASSISTENTE ? await central.entregar(cfg.TEO_ALERTAS_ASSISTENTE, { texto }).catch(() => []) : [];
+    if (!canais.length && cfg.TEO_TELEGRAM_BOT_TOKEN && cfg.TEO_EQUIPE_CHAT_ID) await criarTelegram(cfg.TEO_TELEGRAM_BOT_TOKEN, cfg.TEO_EQUIPE_CHAT_ID).enviarTexto(texto);
+  },
+});
+const lerLogDoProduto = registro.leitor();
+const pararRegistro = registro.iniciar();
 const origem = new URL(cfg.URL_PUBLICA).origin;
 
 const convidados = cfg.CADASTRO_PERMITIDO.split(",").filter((s) => s.trim());
@@ -126,6 +149,12 @@ const app = criarServidor({
   webhookToken: crypto.randomUUID() + crypto.randomUUID(),
   aoEvento: async () => {},
   auth: { handler: auth.handler, urlPublica: cfg.URL_PUBLICA },
+  logStream: {
+    write(linha: string) {
+      process.stdout.write(linha);
+      lerLogDoProduto(linha);
+    },
+  },
 });
 
 const evolution = cfg.EVOLUTION_GLOBAL_API_KEY ? criarEvolutionAdmin(cfg.EVOLUTION_API_URL, cfg.EVOLUTION_GLOBAL_API_KEY) : null;
@@ -143,6 +172,7 @@ const supervisor = criarSupervisor({
         : undefined,
   },
   log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m), error: (o, m) => app.log.error(o, m) },
+  registro,
 });
 
 // ─── Rotas do app (/api/teo/*): sessão do Better Auth e, no POST, a origem do Teo ───
@@ -1361,6 +1391,23 @@ function adminConfere(req: { headers: Record<string, unknown> }): boolean {
 }
 
 // Devoluções que a equipe faz à mão (boleto, estorno negado) e as que esperam autorização no Asaas.
+// Avisos e erros do registro (registro.ts), por assistente e período: o que antes pedia ssh e grep.
+// ?assistente=<id>&desde=<ISO>&ate=<ISO>&nivel=40|50&busca=<texto da msg>&limite=200
+app.get<{ Querystring: Record<string, string | undefined> }>("/api/teo/admin/erros", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const q = req.query;
+  const data = (s?: string) => (s && !Number.isNaN(Date.parse(s)) ? new Date(s) : undefined);
+  reply.header("Cache-Control", "no-store");
+  return consultarEventos(db, {
+    assistente: q.assistente && /^[0-9a-f]{12}$/.test(q.assistente) ? q.assistente : undefined,
+    desde: data(q.desde) ?? new Date(Date.now() - 24 * 3600_000),
+    ate: data(q.ate),
+    nivelMinimo: q.nivel === "50" ? 50 : 40,
+    busca: q.busca?.slice(0, 100) || undefined,
+    limite: Number(q.limite) || undefined,
+  });
+});
+
 app.get("/api/teo/admin/devolucoes", async (req, reply) => {
   if (!adminConfere(req)) return reply.code(404).send();
   return { devolucoes: await cobranca.devolucoesPendentes() };
@@ -1828,7 +1875,8 @@ async function vigiarConexoes() {
         // Teste acabou ou pagamento em atraso além da tolerância: o assistente para (a memória fica).
         await central.entregar(a.id, { texto: `O Teo está sem assinatura ativa. Para ele voltar a ler e avisar, assine em ${origem}/ajustes.` }).catch(() => []);
         supervisor.parar(a.id);
-        app.log.info({ assistente: a.id }, "assistente parado: sem assinatura");
+        // warn: entra no registro e alerta (o Teo do Heber parou assim sem ninguém saber, 01/12).
+        app.log.warn({ assistente: a.id }, "assistente parado: sem assinatura");
       }
       if (pode && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
     } catch (err) {
@@ -1874,6 +1922,8 @@ setInterval(() => void cuidarDaFrota(), 60_000).unref();
 for (const sinal of ["SIGTERM", "SIGINT"] as const) {
   process.on(sinal, async () => {
     supervisor.pararTodos();
+    pararRegistro();
+    await registro.fechar().catch(() => undefined);
     await app.close();
     await db.end();
     process.exit(0);

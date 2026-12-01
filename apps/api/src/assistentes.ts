@@ -243,6 +243,8 @@ export interface OpcoesSupervisor {
   log: { info(o: object, m: string): void; warn(o: object, m: string): void; error(o: object, m: string): void };
   /** Para os testes: o que rodar no lugar de `node dist/index.js`. */
   comando?: string[];
+  /** O registro (registro.ts): recebe o log de cada assistente, já com o id, para guardar e alertar. */
+  registro?: { leitor(origem: { assistente: string; stderr?: boolean }): (pedaco: string) => void };
 }
 
 /** Token do MCP de cada assistente, estável entre reinícios e sem precisar guardar. */
@@ -405,8 +407,16 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0 };
     processos.set(a.id, reg);
     // O log do assistente sai no log do produto, marcado com o id (nunca o número).
-    for (const fluxo of [filho.stdout, filho.stderr]) {
-      fluxo?.on("data", (b: Buffer) => process.stdout.write(b.toString().replace(/^(?=.)/gm, `[${a.id}] `)));
+    for (const [fluxo, stderr] of [
+      [filho.stdout, false],
+      [filho.stderr, true],
+    ] as const) {
+      const ler = o.registro?.leitor({ assistente: a.id, stderr });
+      fluxo?.on("data", (b: Buffer) => {
+        const texto = b.toString();
+        process.stdout.write(texto.replace(/^(?=.)/gm, `[${a.id}] `));
+        ler?.(texto);
+      });
     }
     filho.on("exit", (codigo) => {
       if (reg.parar) return;

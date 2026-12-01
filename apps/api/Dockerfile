@@ -23,6 +23,8 @@ COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY apps/api/scripts ./apps/api/scripts
 COPY apps/api/package.json ./apps/api/
 WORKDIR /app/apps/api
+# Pasta do registro (registro.ts, LOG_PASTA): o volume `logs` do compose herda este dono na criação.
+RUN mkdir -p /logs && chown node:node /logs
 USER node
 EXPOSE 3100
 CMD ["node", "dist/index.js"]

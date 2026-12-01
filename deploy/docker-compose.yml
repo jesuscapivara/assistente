@@ -59,6 +59,11 @@ services:
       DATABASE_URL: postgres://assistente:${POSTGRES_PASSWORD}@db:5432/assistente
       EVOLUTION_API_URL: http://evolution:8080
       URL_INTERNA: http://api:3100
+      # Registro (registro.ts): arquivo do dia, saneado, 30 dias. Volume próprio: sobrevive ao
+      # deploy; o backup copia para o bucket de hora em hora.
+      LOG_PASTA: /logs
+    volumes:
+      - logs:/logs
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
@@ -194,6 +199,7 @@ services:
     volumes:
       - ./backups:/backups
       - ./evolution.env:/run/evolution.env:ro
+      - logs:/logs:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -223,14 +229,23 @@ services:
         fi
         FIM
         chmod +x /usr/local/bin/dump
+        # Registro do Teo (registro.ts): de hora em hora para logs/ no bucket. O "delete --min-age 30d"
+        # do dump vale para o bucket inteiro, então os logs também ficam 30 dias lá.
+        cat > /usr/local/bin/logs <<'FIM'
+        #!/bin/sh
+        [ -n "$$BACKUP_S3_BUCKET" ] || exit 0
+        rclone copy /logs "destino:$$BACKUP_S3_BUCKET/logs" --include 'teo-*.jsonl*' -q && echo "logs no bucket: $$(date +%H:%M)"
+        FIM
+        chmod +x /usr/local/bin/logs
         dump
-        echo '30 3 * * * /usr/local/bin/dump' | crontab -
+        printf '30 3 * * * /usr/local/bin/dump\n7 * * * * /usr/local/bin/logs\n' | crontab -
         exec crond -f -l 8
     logging: *log
     networks: [interna]
 
 volumes:
   dados:
+  logs:
   whisper_modelos:
   evolution_db:
   evolution_dados:
