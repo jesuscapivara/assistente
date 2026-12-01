@@ -74,6 +74,16 @@ describe("leitura das linhas", () => {
     expect(eventos).toHaveLength(2);
     expect(eventos[0]).toMatchObject({ nivel: 50, assistente: "cccccccccccc", msg: "texto fora do formato" });
   });
+
+  it("aviso de biblioteca no stderr (leitor de PDF) é aviso, não erro: não alerta", () => {
+    const eventos: { nivel: number }[] = [];
+    const r = criarRegistro({});
+    const original = r.evento;
+    r.evento = (e) => void eventos.push(e as { nivel: number });
+    r.leitor({ assistente: "cccccccccccc", stderr: true })("Warning: TT: invalid function id: 136\n");
+    r.evento = original;
+    expect(eventos[0]?.nivel).toBe(40);
+  });
 });
 
 describe("registro", () => {

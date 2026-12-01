@@ -144,7 +144,10 @@ export function lerLinha(linha: string, origem: { assistente?: string | null; st
       // Não era JSON inteiro: cai no texto solto.
     }
   }
-  return { em: new Date(), nivel: origem.stderr ? 50 : 30, msg: "texto fora do formato", assistente, dados: { trecho: redigir(texto, 200) } };
+  // Aviso de biblioteca no stderr ("Warning: TT: invalid function id", do leitor de PDF com fonte
+  // torta) não é erro: o arquivo é lido assim mesmo. Vai como aviso (40), que fica no registro e não alerta.
+  const nivel = !origem.stderr ? 30 : /^\s*Warning\b/i.test(texto) ? 40 : 50;
+  return { em: new Date(), nivel, msg: "texto fora do formato", assistente, dados: { trecho: redigir(texto, 200) } };
 }
 
 // ─── Regras de alerta ────────────────────────────────────────────────────────────
