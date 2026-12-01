@@ -151,7 +151,7 @@ services:
 
   evolution:
     profiles: [whatsapp]
-    image: ${EVOLUTION_IMAGE:-evoapicloud/evolution-go:0.7.2}
+    image: ${EVOLUTION_IMAGE:-evoapicloud/evolution-go:0.7.3}
     restart: unless-stopped
     env_file: evolution.env
     environment:

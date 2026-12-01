@@ -15,6 +15,11 @@ export interface Evolution {
   enviarArquivo(destino: string, arquivo: { dados: Buffer; nome: string; mimetype: string }, legenda: string): Promise<string | null>;
   /** Cria um grupo com o dono e os participantes (jids); devolve o jid do grupo. */
   criarGrupo(nome: string, participantes: string[]): Promise<string>;
+  /**
+   * Troca nome, descrição e foto (JPEG já quadrado) de um grupo. O dono precisa ser admin,
+   * ou o grupo deixar qualquer membro editar os dados; senão o WhatsApp recusa.
+   */
+  ajustarGrupo(grupo: string, mudanca: MudancaDeGrupo): Promise<void>;
   /** A agenda do celular sincronizada no engine: o nome que o dono deu a cada número. */
   contatos(): Promise<ContatoDaAgenda[]>;
   /** Os grupos de que o dono participa, com o nome atual de cada um. */
@@ -22,6 +27,12 @@ export interface Evolution {
   /** Os canais do WhatsApp (newsletter) que o dono segue ou administra, com o papel dele em cada um. */
   canais(): Promise<CanalDoDono[]>;
   baixarMidia(mensagem: Record<string, unknown>): Promise<{ buffer: Buffer; mimetype: string }>;
+}
+
+export interface MudancaDeGrupo {
+  nome?: string;
+  descricao?: string;
+  foto?: Buffer;
 }
 
 export interface ContatoDaAgenda {
@@ -92,6 +103,12 @@ export function criarEvolution(baseUrl: string, tokenInstancia: string, fetcher:
       const jid = jidDoGrupo(raw);
       if (!jid) throw new Error(`o engine não devolveu o jid do grupo: ${JSON.stringify(raw).slice(0, 200)}`);
       return jid;
+    },
+    async ajustarGrupo(grupo, m) {
+      // Uma rota por campo na Evolution GO (SetGroupName, SetGroupDescription, SetGroupPhoto).
+      if (m.nome !== undefined) await chamar("/group/name", { groupJid: grupo, name: m.nome }, 30_000);
+      if (m.descricao !== undefined) await chamar("/group/description", { groupJid: grupo, description: m.descricao }, 30_000);
+      if (m.foto) await chamar("/group/photo", { groupJid: grupo, image: `data:image/jpeg;base64,${m.foto.toString("base64")}` }, 60_000);
     },
     async contatos() {
       return lerAgenda(await chamar("/user/contacts", null, 30_000, "GET"));

@@ -18,6 +18,8 @@ const ANA_2 = "5551944444444@s.whatsapp.net";
 class EnvioFalso {
   enviadas: { destino: string; texto: string }[] = [];
   grupos: { nome: string; participantes: string[] }[] = [];
+  ajustes: { grupo: string; nome?: string; descricao?: string; foto?: Buffer }[] = [];
+  recusarAjuste = false;
   avisos: string[] = [];
   canais: { jid: string; nome: string | null; papel: string | null }[] = [];
   evolution = {
@@ -33,6 +35,10 @@ class EnvioFalso {
     criarGrupo: async (nome: string, participantes: string[]) => {
       this.grupos.push({ nome, participantes });
       return "120363000000000009@g.us";
+    },
+    ajustarGrupo: async (grupo: string, m: { nome?: string; descricao?: string; foto?: Buffer }) => {
+      if (this.recusarAjuste) throw new Error("Evolution /group/name respondeu 500: {\"error\":\"server returned error 403\"}");
+      this.ajustes.push({ grupo, ...m });
     },
     contatos: async () => [],
     grupos: async () => [],
@@ -121,6 +127,7 @@ describe("protocolo do MCP", () => {
     expect(envio).toEqual([
       "acompanhar_grupo",
       "adicionar_interesse",
+      "ajustar_grupo",
       "anexar_arquivo",
       "anotar_aguardando",
       "concluir_compromisso",
@@ -354,6 +361,39 @@ describe.skipIf(!URL_TESTE)("ferramentas do MCP com banco", () => {
     await ferramenta(app2, "criar_grupo", { nome: "Obra Teste", participantes: ["Fernanda", ANA_1], confirmar: true });
     expect(envio.grupos).toEqual([{ nome: "Obra Teste", participantes: [FERNANDA, ANA_1] }]);
     expect((await ferramenta(app2, "preparar_mensagem", { contato: "Obra Teste", texto: "Bem-vindas" })).content[0].text).toMatch(/\(grupo\)/);
+  });
+
+  it("ajusta nome, descrição e foto do grupo só com confirmar, com a foto em JPEG quadrado", async () => {
+    const GRUPO = "120363000000000077@g.us";
+    await repo.garantirContato(db, GRUPO, { grupo: true });
+    await db.query("UPDATE contatos SET nome = 'Obra Velha' WHERE jid = $1", [GRUPO]);
+    await msg(FERNANDA, "Oi");
+    const envio = new EnvioFalso();
+    const app2 = servidor(db, envio);
+    const { Resvg } = await import("@resvg/resvg-js");
+    const png = Buffer.from(new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="red"/></svg>`).render().asPng());
+    const foto = await repo.criarAnexo(db, { nome: "logo.png", mimetype: "image/png", dados: png });
+
+    expect((await ferramenta(app2, "ajustar_grupo", { grupo: "Fernanda", nome: "X" })).content[0].text).toMatch(/não é um grupo/);
+    const previa = (await ferramenta(app2, "ajustar_grupo", { grupo: "Obra Velha", nome: "Obra Nova", descricao: "Reforma", foto })).content[0].text;
+    expect(previa).toMatch(/"Obra Velha" → "Obra Nova"/);
+    expect(previa).toMatch(/logo\.png, recortada quadrada/);
+    expect(envio.ajustes).toHaveLength(0);
+
+    await ferramenta(app2, "ajustar_grupo", { grupo: "Obra Velha", nome: "Obra Nova", descricao: "Reforma", foto, confirmar: true });
+    expect(envio.ajustes).toHaveLength(1);
+    const a = envio.ajustes[0];
+    expect(a).toMatchObject({ grupo: GRUPO, nome: "Obra Nova", descricao: "Reforma" });
+    expect(a.foto!.subarray(0, 3).toString("hex")).toBe("ffd8ff");
+    expect(envio.avisos.at(-1)).toMatch(/ajustado/);
+    // O nome novo já serve na busca.
+    expect((await ferramenta(app2, "preparar_mensagem", { contato: "Obra Nova", texto: "Oi" })).content[0].text).toMatch(/\(grupo\)/);
+
+    const lixo = await repo.criarAnexo(db, { nome: "nota.pdf", mimetype: "application/pdf", dados: Buffer.from("%PDF") });
+    expect((await ferramenta(app2, "ajustar_grupo", { grupo: GRUPO, foto: lixo })).content[0].text).toMatch(/Não dá para usar nota\.pdf/);
+
+    envio.recusarAjuste = true;
+    expect((await ferramenta(app2, "ajustar_grupo", { grupo: GRUPO, nome: "Outra", confirmar: true })).content[0].text).toMatch(/não é admin/);
   });
 
   it("canal: a busca acha, publica só pelo #id, sem virar conversa nem sair pela autonomia", async () => {

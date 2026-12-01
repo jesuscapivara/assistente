@@ -104,6 +104,7 @@ describe.skipIf(!URL_TESTE)("arquivos com banco", () => {
         return "D1";
       },
       criarGrupo: async () => "",
+      ajustarGrupo: async () => {},
       contatos: async () => [],
       grupos: async () => [],
       canais: async () => [],

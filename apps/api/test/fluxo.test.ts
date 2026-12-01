@@ -100,6 +100,7 @@ class WhatsFalso implements Evolution {
     this.enviadas.push({ destino: participantes.join(","), texto: `[grupo ${nome}]` });
     return "120363000000000001@g.us";
   }
+  async ajustarGrupo() {}
   async contatos() {
     return [];
   }
