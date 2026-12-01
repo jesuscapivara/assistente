@@ -204,7 +204,10 @@ services:
         dia=$$(date +%Y-%m-%d_%H%M)
         pg_dump -h db -U assistente assistente | gzip > /backups/assistente-$$dia.sql.gz.tmp
         mv /backups/assistente-$$dia.sql.gz.tmp /backups/assistente-$$dia.sql.gz
-        . /run/evolution.env
+        # Sem o \r: um evolution.env salvo no Windows (CRLF) virava usuário "evolution\r" e o
+        # dump da Evolution falhava toda noite (Fólio, 01/12/2026).
+        tr -d '\r' < /run/evolution.env > /tmp/evolution.env
+        . /tmp/evolution.env
         # Os bancos da Evolution só existem com o perfil whatsapp ligado.
         getent hosts evolution-db >/dev/null && for b in evogo_auth evogo_users; do
           PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -h evolution-db -U "$$POSTGRES_USER" $$b | gzip > /backups/$$b-$$dia.sql.gz.tmp
