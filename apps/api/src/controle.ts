@@ -101,6 +101,29 @@ export type Comando =
   | { tipo: "ajuda"; tudo: boolean; topico?: string }
   | { tipo: "pedido"; texto: string };
 
+/** Emojis que, como reação a um lembrete, querem dizer "já fiz". */
+const EMOJIS_FEITO = new Set(["✅", "✔", "☑", "👍", "👌", "🆗", "💯"]);
+/** Sem tom de pele nem seletor de variação: "👍🏽" e "✔️" valem como "👍" e "✔". */
+const semVariacao = (e: string) => e.trim().replace(/[\u{1F3FB}-\u{1F3FF}\u{FE0F}]/gu, "");
+
+/**
+ * Reação do dono a um aviso do Teo (pedido do Douglas, 01/12/2026: "um botão pra ir marcando o que já
+ * fez"). Lembrete de uma tarefa só ("_feito 136 · ignora 136_") vira o comando `feito 136`, pelo
+ * mesmo caminho do texto. Aviso com várias tarefas, ou sem nenhuma, não adivinha: devolve null, e
+ * quem chama decide se explica. Outro emoji não é "feito".
+ */
+export function comandoDaReacao(textoDoAviso: string, emoji: string): { comando: string } | { varias: number[] } | null {
+  if (!EMOJIS_FEITO.has(semVariacao(emoji))) return null;
+  // Só o rodapé que o próprio Teo escreve no lembrete (proativo.ts), na última linha: "feito 12" no
+  // meio do texto pode ser fala de terceiro (a descrição vem da conversa).
+  const rodape = /^\s*⏰[\s\S]*\n_feito (\d+) · ignora \1_\s*$/u.exec(textoDoAviso);
+  if (rodape) return { comando: `feito ${rodape[1]}` };
+  // O resumo da manhã lista várias ("#136 ..."), com o modelo "feito N" sem número.
+  const lista = [...new Set([...textoDoAviso.matchAll(/(?:^|\s)#(\d+)\b/gm)].map((m) => Number(m[1])))];
+  // Só o ✅ explícito pede explicação: 👍 em "Anotei para os próximos dias" é "ok, vi", não "fiz".
+  return lista.length > 1 && ["✅", "✔", "☑"].includes(semVariacao(emoji)) ? { varias: lista } : null;
+}
+
 export function lerComando(texto: string): Comando {
   const t = texto.trim();
   let m: RegExpMatchArray | null;
@@ -282,7 +305,7 @@ const AJUDA_TOPICOS: Record<string, { titulo: string; linhas: string[] }> = {
       "Eu anoto o que é combinado nas conversas, com número:",
       "",
       "`confirma 3` vale mesmo",
-      "`feito 3` já fez",
+      "`feito 3` já fez (ou reaja ✅ no lembrete)",
       "`ignora 3` não era compromisso",
       "`errado 3 quem vai mandar é ele` corrijo, e eu aprendo",
     ],

@@ -239,6 +239,28 @@ export async function registrarEnviada(db: Db, id: string | null): Promise<void>
   await db.query("INSERT INTO enviadas (id) VALUES ($1) ON CONFLICT DO NOTHING", [id]);
 }
 
+/** Guarda o texto de um aviso do Teo no WhatsApp, para a reação a ele saber do que se trata. */
+export async function guardarAvisoVisto(db: Db, id: string | null, texto: string): Promise<void> {
+  if (!id || !texto.trim()) return;
+  await db.query("INSERT INTO avisos_vistos (id, texto) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING", [id, texto.slice(0, 4000)]);
+  // Limpa de vez em quando (1 em 50): 14 dias bastam para reagir a um lembrete.
+  if (Math.random() < 0.02) await db.query("DELETE FROM avisos_vistos WHERE criado_em < now() - interval '14 days'");
+}
+
+/**
+ * Marca feito pela reação: só se ainda estava aberto. Trocar o emoji, o webhook repetir ou reagir a
+ * um item já decidido não regrava nada nem avisa de novo.
+ */
+export async function concluirPorReacao(db: Db, id: number): Promise<boolean> {
+  const r = await db.query("UPDATE compromissos SET status = 'feito', decidido_em = now() WHERE id = $1 AND status IN ('sugerido', 'confirmado')", [id]);
+  return (r.rowCount ?? 0) > 0;
+}
+
+export async function textoDoAviso(db: Db, id: string): Promise<string | null> {
+  const r = await db.query<{ texto: string }>("SELECT texto FROM avisos_vistos WHERE id = $1", [id]);
+  return r.rows[0]?.texto ?? null;
+}
+
 export async function foiEnviadaPeloAssistente(db: Db, id: string): Promise<boolean> {
   const r = await db.query("SELECT 1 FROM enviadas WHERE id = $1", [id]);
   return (r.rowCount ?? 0) > 0;

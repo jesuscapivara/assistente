@@ -16,7 +16,7 @@ import { ehIcs, ehNao, ehSim, eventoEmTexto, guardarPendente, lerIcs, lerPendent
 import { criarAuth } from "./auth.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { registrarUso } from "./consumo.js";
-import { depsDaPauta, lerComando, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
+import { comandoDaReacao, depsDaPauta, lerComando, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
 import { corrigirLeitura } from "./corrigir.js";
 import { atualizarCaderno, limparCaderno } from "./memoria.js";
 import { avaliarOferta } from "./ofertas.js";
@@ -167,6 +167,8 @@ async function avisar(texto: string, refs = ""): Promise<void> {
   } else {
     const id = await evolution.enviarTexto(donoJid, `🤖 ${texto}`);
     await repo.registrarEnviada(db, id);
+    // Para a reação do dono a este aviso (✅ num lembrete) saber de qual tarefa ele fala.
+    await repo.guardarAvisoVisto(db, id, texto).catch(() => undefined);
   }
   // O que o assistente disse é o contexto da próxima mensagem do dono ("sim", "o segundo").
   await repo.registrarFala(db, "assistente", texto, refs).catch(() => undefined);
@@ -231,6 +233,7 @@ async function enviarResumo(): Promise<void> {
         const url = `${urlInterna(cfg)}/midia/${guardarImagem(png)}.png`;
         const id = await evolution.enviarImagem(donoJid, url, legenda.slice(0, 1000));
         await repo.registrarEnviada(db, id);
+        await repo.guardarAvisoVisto(db, id, legenda).catch(() => undefined);
       }
       await gravarPauta(db, comLetra);
       // O que estava na imagem vai por extenso no diálogo: o agente não vê a figura.
@@ -515,6 +518,20 @@ const app = criarServidor({
       db,
       jidsDoDono: jidsDoDono(cfg),
       aoComando: (texto, msg) => (doGrupo(msg.chatJid) && void espelharFala(texto, "grupo"), comando(texto)),
+      // ✅ ou 👍 num lembrete marca a tarefa como feita, pelo mesmo comando do texto (Douglas, 01/12/2026).
+      aoReacaoDoDono: async (alvoId, emoji) => {
+        const aviso = await repo.textoDoAviso(db, alvoId);
+        if (!aviso) return;
+        const r = comandoDaReacao(aviso, emoji);
+        if (!r) return;
+        if ("comando" in r) {
+          const id = Number(r.comando.split(" ")[1]);
+          if (await repo.concluirPorReacao(db, id)) await avisar(`✅ #${id} feito.`);
+          return;
+        }
+        // Sem número de exemplo: este aviso também fica guardado e não pode parecer lembrete.
+        await avisar(`Essa mensagem tem ${r.varias.length} tarefas (${r.varias.map((n) => `#${n}`).join(", ")}). Para marcar uma, responda \`feito\` e o número dela, ou reaja ✅ no lembrete.`);
+      },
       aoComandoAudio: async (msg) => {
         if (!transcreverAudio) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
         const texto = await transcreverAudio(msg.bruto).catch(() => "");

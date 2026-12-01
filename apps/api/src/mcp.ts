@@ -14,7 +14,10 @@ import {
   MINUTOS_ANEXO,
   MINUTOS_LINK_BAIXAR,
   MINUTOS_LINK_ENVIAR,
+  modeloComProcesso,
   montarCaminho,
+  numeroDoProcesso,
+  pastaDoProcessoNoOneDrive,
   salvarNoDrive,
   salvarNoOneDrive,
   type Arquivo,
@@ -98,12 +101,37 @@ export async function salvarArquivoDaConversa(
   if (!arq) return "O WhatsApp não entregou o arquivo (pode ter expirado no celular).";
   const contato = await repo.lerContato(deps.db, info.chat_jid);
   const quando = new Date(info.enviada_em);
-  const caminho = montarCaminho(pasta ?? (alvo === "drive" ? pastas.drive : pastas.onedrive) ?? "Teo/{contato}", {
-    contato: contato ? repo.nomeDe(contato) : "sem nome",
-    tipo: info.tipo,
-    ano: String(quando.getFullYear()),
-    mes: String(quando.getMonth() + 1).padStart(2, "0"),
-  });
+  // Documento de processo (Douglas, 01/12/2026). O número vem, nesta ordem: do nome e da legenda do
+  // arquivo; do texto lido dele; das mensagens de antes dele na mesma conversa (até 6 h), nunca em
+  // grupo (lá cada um fala de um processo). Pasta pedida pelo agente manda, a não ser que peça {processo}.
+  const modelo = pasta ?? (alvo === "drive" ? pastas.drive : pastas.onedrive) ?? "Teo/{contato}";
+  const querNumero = info.tipo === "documento" && (!pasta || pasta.includes("{processo}"));
+  const [doArquivo, lido = ""] = info.texto.split(" [texto do arquivo:");
+  const antes =
+    querNumero && !contato?.grupo
+      ? (
+          await deps.db.query<{ texto: string }>(
+            `SELECT texto FROM mensagens WHERE chat_jid = $1 AND id <> $3 AND enviada_em BETWEEN $2::timestamptz - interval '6 hours' AND $2::timestamptz
+             ORDER BY enviada_em DESC LIMIT 15`,
+            [info.chat_jid, quando, info.id],
+          )
+        ).rows.map((r) => r.texto.split(" [texto do arquivo:")[0])
+      : [];
+  const processo = querNumero ? numeroDoProcesso(doArquivo, lido, ...antes) : null;
+  // No OneDrive, a pasta que a pessoa já criou para o processo; não achou (ou deu erro), a do modelo.
+  const daPessoa = processo && !pasta && alvo === "onedrive" ? await pastaDoProcessoNoOneDrive(deps.microsoft!, processo).catch(() => null) : null;
+  if (daPessoa) {
+    const r = await salvarNoOneDrive(deps.microsoft!, arq, daPessoa.nome, daPessoa.id);
+    return { destino: alvo, ...r };
+  }
+  const caminho =
+    montarCaminho(processo && !pasta ? modeloComProcesso(modelo) : modelo, {
+      contato: contato ? repo.nomeDe(contato) : "sem nome",
+      tipo: info.tipo,
+      ano: String(quando.getFullYear()),
+      mes: String(quando.getMonth() + 1).padStart(2, "0"),
+      processo: processo ?? undefined,
+    });
   const r = alvo === "drive" ? await salvarNoDrive(deps.google!, arq, caminho) : await salvarNoOneDrive(deps.microsoft!, arq, caminho);
   return { destino: alvo, ...r };
 }
@@ -1013,7 +1041,7 @@ const FERRAMENTAS = [
   ferramenta({
     nome: "salvar_arquivo",
     descricao:
-      "Salva um arquivo das conversas (id em `arquivos`) no Google Drive ou no OneDrive do dono, na pasta pedida ou na pasta padrão (pastas_arquivos). A pasta aceita {contato}, {tipo}, {ano} e {mes}, ex.: \"Teo/{contato}\". Cria as pastas que faltarem. Devolve o link.",
+      "Salva um arquivo das conversas (id em `arquivos`) no Google Drive ou no OneDrive do dono, na pasta pedida ou na pasta padrão (pastas_arquivos). A pasta aceita {contato}, {tipo}, {ano}, {mes} e {processo}, ex.: \"Teo/{contato}\". Sem pasta pedida, documento com número de processo (CNJ) no nome, na legenda ou na conversa vai para a pasta do processo: no OneDrive, a que o dono já criou com o número no nome; no Drive, Teo/Processos/<número> (o Teo não enxerga pasta do Drive que ele não criou). Cria as pastas que faltarem. Devolve o link.",
     escreve: true,
     usaArquivos: true,
     entrada: z.object({
@@ -1044,7 +1072,7 @@ const FERRAMENTAS = [
   ferramenta({
     nome: "definir_pastas_arquivos",
     descricao:
-      "Grava onde o dono quer os arquivos, para você e o Teo já saberem: destino padrão (drive ou onedrive), a pasta em cada um (aceita {contato}, {tipo}, {ano}, {mes}), a pasta no computador dele e se o Teo salva sozinho, no destino padrão, todo arquivo que chegar nas conversas individuais. Só o que vier muda. No Google Drive, o Teo só enxerga as pastas que ele mesmo criou: a pasta indicada é criada dentro do Drive da pessoa na primeira vez (uma pasta já existente com o mesmo nome não é reaproveitada).",
+      "Grava onde o dono quer os arquivos, para você e o Teo já saberem: destino padrão (drive ou onedrive), a pasta em cada um (aceita {contato}, {tipo}, {ano}, {mes}, {processo}), a pasta no computador dele e se o Teo salva sozinho, no destino padrão, todo arquivo que chegar nas conversas individuais. Só o que vier muda. No Google Drive, o Teo só enxerga as pastas que ele mesmo criou: a pasta indicada é criada dentro do Drive da pessoa na primeira vez (uma pasta já existente com o mesmo nome não é reaproveitada).",
     escreve: true,
     entrada: z.object({
       padrao: z.enum(["drive", "onedrive"]).optional(),
