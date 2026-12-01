@@ -104,6 +104,8 @@ export type Comando =
 /** Emojis que, como reação a um lembrete, querem dizer "já fiz". */
 const EMOJIS_FEITO = new Set(["✅", "✔", "☑", "👍", "👌", "🆗", "💯"]);
 /** Sem tom de pele nem seletor de variação: "👍🏽" e "✔️" valem como "👍" e "✔". */
+/** Emojis que, como reação a um rascunho, querem dizer "não manda". */
+const EMOJIS_NAO = new Set(["👎", "❌", "✖", "🚫"]);
 const semVariacao = (e: string) => e.trim().replace(/[\u{1F3FB}-\u{1F3FF}\u{FE0F}]/gu, "");
 
 /**
@@ -112,7 +114,20 @@ const semVariacao = (e: string) => e.trim().replace(/[\u{1F3FB}-\u{1F3FF}\u{FE0F
  * mesmo caminho do texto. Aviso com várias tarefas, ou sem nenhuma, não adivinha: devolve null, e
  * quem chama decide se explica. Outro emoji não é "feito".
  */
-export function comandoDaReacao(textoDoAviso: string, emoji: string): { comando: string } | { varias: number[] } | null {
+export function comandoDaReacao(
+  textoDoAviso: string,
+  emoji: string,
+): { comando: string } | { varias: number[] } | { enviar: number } | null {
+  // Rascunho (rodapé do próprio Teo, rascunho.ts e autonomia.ts): 👍 envia, 👎 descarta ou veta.
+  const rascunho = /\n`ok (\d+)` envia · `ajusta \1 <o quê>` · `descarta \1`\s*$/u.exec(textoDoAviso);
+  const janela = /\n_veta (\d+) · ok \1 \(manda já\) · ajusta \1 <o quê>_\s*$/u.exec(textoDoAviso);
+  const doRascunho = rascunho?.[1] ?? janela?.[1];
+  if (doRascunho) {
+    const e = semVariacao(emoji);
+    if (EMOJIS_FEITO.has(e)) return { enviar: Number(doRascunho) };
+    if (EMOJIS_NAO.has(e)) return { comando: `${janela ? "veta" : "descarta"} ${doRascunho}` };
+    return null;
+  }
   if (!EMOJIS_FEITO.has(semVariacao(emoji))) return null;
   // Só o rodapé que o próprio Teo escreve no lembrete (proativo.ts), na última linha: "feito 12" no
   // meio do texto pode ser fala de terceiro (a descrição vem da conversa).

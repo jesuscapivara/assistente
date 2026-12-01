@@ -46,7 +46,12 @@ export type Resultado = "ignorado" | "comando" | "excluido" | "promo" | "repetid
  */
 /** Lembrete ("⏰ ... _feito N · ignora N_") ou lista de tarefas do resumo ("#136 ..."). */
 export function pareceAvisoDoTeo(texto: string): boolean {
-  return /\n_feito \d+ · ignora \d+_\s*$/u.test(texto) || /_confirma N · feito N · ignora N_/u.test(texto);
+  return (
+    /\n_feito \d+ · ignora \d+_\s*$/u.test(texto) ||
+    /_confirma N · feito N · ignora N_/u.test(texto) ||
+    /\n`ok \d+` envia · `ajusta \d+ <o quê>` · `descarta \d+`\s*$/u.test(texto) ||
+    /\n_veta \d+ · ok \d+ \(manda já\) · ajusta \d+ <o quê>_\s*$/u.test(texto)
+  );
 }
 
 export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Resultado> {
@@ -60,7 +65,8 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
   // conversa de contato não interessa.
   const reacao = lerReacao(payload);
   if (reacao) {
-    if (reacao.deMim && reacao.emoji && deps.jidsDoDono.has(reacao.chatJid) && deps.aoReacaoDoDono) {
+    // Reação tirada (emoji vazio) também passa: cancela o envio de um rascunho aprovado com 👍.
+    if (reacao.deMim && deps.jidsDoDono.has(reacao.chatJid) && deps.aoReacaoDoDono) {
       await deps.aoReacaoDoDono(reacao.alvoId, reacao.emoji);
       return "reacao";
     }

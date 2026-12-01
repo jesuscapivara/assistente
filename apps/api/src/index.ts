@@ -183,11 +183,43 @@ const log = (o: object, t: string) => app.log.warn(o, t);
  * mensagem) e no Telegram ("tg:<id>"). Toda reação do dono vai ao log com o que se achou dela: é
  * por ali que se vê se a reação chegou e por que não fez nada.
  */
+/**
+ * Rascunho aprovado com 👍 espera 10 s antes de sair (Lucas, 01/12/2026): tirar a reação ou reagir 👎
+ * nesse tempo cancela. Fica só na memória: se o processo reiniciar no meio, nada sai (o lado seguro).
+ */
+const ESPERA_REACAO_MS = 10_000;
+const enviosPorReacao = new Map<string, { timer: NodeJS.Timeout; rascunho: number }>();
+
 async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "telegram"): Promise<void> {
+  // Tirou a reação (ou trocou por outra) dentro dos 10 s: o envio pendente daquela mensagem cai.
+  const pendente = enviosPorReacao.get(alvoId);
+  if (pendente) {
+    clearTimeout(pendente.timer);
+    enviosPorReacao.delete(alvoId);
+    if (!emoji || !["👍", "✅"].some((e) => emoji.startsWith(e))) await avisar(`↩️ Não enviei o #${pendente.rascunho}.`);
+  }
+  if (!emoji) return;
   const aviso = await repo.textoDoAviso(db, alvoId);
   const r = aviso ? comandoDaReacao(aviso, emoji) : null;
-  app.log.info({ canal, emoji, avisoGuardado: Boolean(aviso), resultado: r ? ("comando" in r ? "feito" : "varias") : "nada" }, "reação do dono");
+  app.log.info(
+    { canal, emoji, avisoGuardado: Boolean(aviso), resultado: r ? ("enviar" in r ? "enviar" : "comando" in r ? r.comando.split(" ")[0] : "varias") : "nada" },
+    "reação do dono",
+  );
   if (!r) return;
+  if ("enviar" in r) {
+    const rasc = await repo.lerRascunho(db, r.enviar);
+    if (rasc?.status !== "aguardando") return;
+    const c = await repo.lerContato(db, rasc.chat_jid);
+    await avisar(`Envio o #${r.enviar}${c ? ` para *${repo.nomeDe(c)}*` : ""} em 10 s. Tire a reação ou reaja 👎 para cancelar.`);
+    const timer = setTimeout(() => {
+      enviosPorReacao.delete(alvoId);
+      // O mesmo caminho do "ok N" digitado: executarEnvio, com todas as travas.
+      void comando(`ok ${r.enviar}`).catch((err) => log({ err: String(err), rascunho: r.enviar }, "envio por reação falhou"));
+    }, ESPERA_REACAO_MS);
+    enviosPorReacao.set(alvoId, { timer, rascunho: r.enviar });
+    return;
+  }
+  if ("comando" in r && !r.comando.startsWith("feito ")) return comando(r.comando);
   if ("comando" in r) {
     const id = Number(r.comando.split(" ")[1]);
     if (await repo.concluirPorReacao(db, id)) await avisar(`✅ #${id} feito.`);

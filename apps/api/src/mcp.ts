@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { executarEnvio } from "./controle.js";
+import { rodapeDoRascunho } from "./rascunho.js";
 import { gravarEstado, lerEstado, type Db } from "./db.js";
 import { mimeDaMidia, mimePeloNome, nomeDoArquivo } from "./arquivos.js";
 import {
@@ -642,7 +643,9 @@ const FERRAMENTAS = [
       const clipe = arquivo ? `📎 ${arquivo.nome} (${tamanho(arquivo.tamanho)})${texto.trim() ? "\n" : ""}` : "";
       const destino = c.canal ? `Publicação #${id} no canal ${nome}` : `Rascunho #${id} para ${nome}`;
       // Aparece no canal do dono também: ele vê o que está para sair e pode mandar ok ou vetar de lá.
-      await deps.envio!.avisar(`${destino}, preparado pelo Claude Code:\n\n${clipe}${texto.trim()}`);
+      // Rascunho para pessoa leva o rodapé (ok · ajusta · descarta): o dono pode aprovar com 👍 no
+      // WhatsApp. Publicação em canal não: é pública, e um toque por engano não pode publicar.
+      await deps.envio!.avisar(`${destino}, preparado pelo Claude Code:\n\n${clipe}${texto.trim()}${c.canal ? "" : `\n\n${rodapeDoRascunho(id)}`}`);
       const publico = c.canal ? " (público: todos os seguidores do canal veem)" : marca(c);
       return `${destino}${publico} [${c.jid}]:\n\n${clipe}${texto.trim()}\n\nMostre ao dono e só chame enviar_rascunho(${id}) depois do sim dele.`;
     },
