@@ -259,7 +259,7 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
               <ConexaoProvedor
                 provedor="google"
                 nome="Google"
-                descricao="A sua agenda principal, com Meet, Contatos (só leitura) e uma pasta do Teo no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente."
+                descricao="As suas agendas (a principal e as compartilhadas que você usa), com Meet, Contatos (só leitura) e uma pasta do Teo no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente."
                 politica={{ href: "/privacidade#google", texto: "Como o Teo usa os dados do Google (política de privacidade)" }}
                 situacao={c.google}
                 habilitado={whatsapp}

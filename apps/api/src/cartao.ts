@@ -53,6 +53,7 @@ function itensComRef(dia: Dia, fuso: string): { texto: string; refs: Map<string,
     refs.set(ref, txt);
     linhas.push(`${ref}: ${txt}`);
   };
+  if (dia.agendaFalhou) add("X1", "[agenda] não foi possível ler a agenda do Google agora: não se sabe se o dia está livre");
   dia.eventosHoje.forEach((e, i) =>
     add(`E${i + 1}`, `[agenda hoje] ${e.diaInteiro ? "dia inteiro" : `${hora(e.inicio, fuso)}–${hora(e.fim, fuso)}`} ${e.titulo}`),
   );
@@ -85,8 +86,9 @@ function itensComRef(dia: Dia, fuso: string): { texto: string; refs: Map<string,
 /** Sem modelo (ou se ele falhar): o mesmo cartão, com frases montadas dos dados. */
 function planoSemModelo(dia: Dia, dono: string, fuso: string): Plano {
   const n = dia.eventosHoje.filter((e) => !e.diaInteiro).length;
-  const manchete =
-    n === 0 ? `O dia inteiro é seu, ${dono}.` : n >= 4 ? `Um dia de agenda cheia, ${dono}.` : `Algumas reuniões e espaço no meio, ${dono}.`;
+  const manchete = dia.agendaFalhou
+    ? `Não consegui ler a sua agenda agora, ${dono}: confira no Google Agenda.`
+    : n === 0 ? `O dia inteiro é seu, ${dono}.` : n >= 4 ? `Um dia de agenda cheia, ${dono}.` : `Algumas reuniões e espaço no meio, ${dono}.`;
   const blocos = [
     { faixa: "manhã", de: 0, ate: 12 },
     { faixa: "tarde", de: 12, ate: 18 },
@@ -94,7 +96,7 @@ function planoSemModelo(dia: Dia, dono: string, fuso: string): Plano {
   ];
   const atos = blocos.map((b) => {
     const evs = dia.eventosHoje.filter((e) => !e.diaInteiro && horaNum(e.inicio, fuso) >= b.de && horaNum(e.inicio, fuso) < b.ate);
-    return { faixa: b.faixa, frase: evs.length ? evs.map((e) => `${hora(e.inicio, fuso)} ${e.titulo}`).join(" · ") : "Livre." };
+    return { faixa: b.faixa, frase: evs.length ? evs.map((e) => `${hora(e.inicio, fuso)} ${e.titulo}`).join(" · ") : dia.agendaFalhou ? "Agenda não lida." : "Livre." };
   });
   const precisa = [
     ...(dia.koreos?.tarefasHoje ?? []).map((t, i) => ({ ref: `T${i + 1}`, titulo: t.titulo, frase: `Tarefa do projeto ${t.projeto} no KoreOS, prazo hoje.` })),
@@ -116,7 +118,7 @@ export async function planoDoCartao(ia: Ia | null, dia: Dia, dono: string, fuso:
   const p = await ia
     .estruturar(PlanoSchema, {
       sistema: `Você escreve o resumo da manhã de ${dono}, para ele olhar em 30 segundos com o café.
-- manchete: uma frase só. Dia cheio, normal ou livre se vê pela agenda de hoje.
+- manchete: uma frase só. Dia cheio, normal ou livre se vê pela agenda de hoje. Se houver o item "[agenda] não foi possível ler", a manchete diz que a agenda não foi lida e nunca que o dia está livre.
 - atos: três blocos de horário cobrindo o dia, cada um com uma frase específica da agenda. Dia calmo: frase curta, sem enchimento.
 - precisa: o que custa ignorar até amanhã (alguém travado esperando ele, prazo hoje, preparação para algo de amanhã). Título nas palavras dele; a frase diz de onde vem (WhatsApp, e-mail, agenda, KoreOS, quem, quando) e o que querem.
 - Tarefas atrasadas do KoreOS: junte num item só ("5 tarefas atrasadas no KoreOS", citando as de prioridade alta), a não ser que uma delas seja de fato o assunto do dia.
@@ -133,7 +135,8 @@ ${VOZ}`,
   if (!p) return base;
   // O que não aponta para um item real não entra: o cartão não pode inventar pendência.
   return {
-    manchete: p.manchete || base.manchete,
+    // Agenda não lida: a frase é a fixa, não a do modelo, que poderia dizer "dia livre".
+    manchete: dia.agendaFalhou ? base.manchete : p.manchete || base.manchete,
     atos: p.atos.length === 3 ? p.atos : base.atos,
     precisa: p.precisa.filter((x) => refs.has(x.ref)).slice(0, 6),
     resolvido: p.resolvido.filter((x) => x.ref.startsWith("R") && refs.has(x.ref)).slice(0, 4),
@@ -187,7 +190,7 @@ export function relevo(dia: Dia, fuso: string): string {
     return `<circle cx="${x(c).toFixed(1)}" cy="${yEm(c).toFixed(1)}" r="${r.toFixed(1)}" fill="${COR.tinta}"/>`;
   });
   // Um acento de argila só: sol nascendo em dia livre, ou a bandeira do prazo mais próximo.
-  const acento = !evs.length
+  const acento = dia.agendaFalhou ? "" : !evs.length
     ? `<circle cx="${x(10)}" cy="${base - 46}" r="16" fill="none" stroke="${COR.argila}" stroke-width="2.5"/>`
     : dia.comData.some((c) => new Date(c.quando!) < new Date(dia.agora.getTime() + 24 * 3600_000))
       ? `<path d="M ${LARG - 40} ${base} L ${LARG - 40} ${base - 44} L ${LARG - 14} ${base - 36} L ${LARG - 40} ${base - 28}" fill="none" stroke="${COR.argila}" stroke-width="2.5" stroke-linejoin="round"/>`

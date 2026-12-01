@@ -18,12 +18,18 @@
  * dela. `auth/calendar` daria todas as agendas, o compartilhamento e as configurações, que o Teo
  * não usa. O `calendar.freebusy` vai junto porque o `/freeBusy` não aceita só `calendar.events`
  * (o `horarios_livres` daria 403).
+ *
+ * Várias agendas (Lucas, 01/12/2026: "tenho várias agendas, inclusive compartilhadas"): o
+ * `calendar.events` já alcança os eventos de toda agenda que a pessoa pode editar, mas saber
+ * quais existem pede o `calendarList`, que tem escopo próprio e só de leitura
+ * (`calendar.calendarlist.readonly`). Sem ele, só a principal (`agendas()` em google.ts).
  */
 export const ESCOPOS_GOOGLE_PRODUTO = [
   "openid",
   "email",
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/calendar.freebusy",
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
   "https://www.googleapis.com/auth/contacts.readonly",
   "https://www.googleapis.com/auth/drive.file",
 ];

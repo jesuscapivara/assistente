@@ -22,6 +22,13 @@ export interface Evento {
   meetLink?: string | null;
   /** Com mais de uma conta do Google: de qual agenda veio (`contas.ts`). */
   conta?: string;
+  /** Veio de outra agenda que não a principal (compartilhada, da família): o nome dela. */
+  agenda?: string;
+  /**
+   * A mesma reunião em agendas diferentes (a principal e a do sócio, ou duas contas): o iCalUID
+   * com o início em milissegundos. É por ele que a lista não repete o evento.
+   */
+  chave?: string;
 }
 
 export interface Email {
@@ -90,18 +97,42 @@ export function criarGoogle(
 ): Google {
   let token: { valor: string; expira: number } | null = null;
 
+  /**
+   * A rede da VM às vezes cai por segundos ("fetch failed"; 01/12/2026, o resumo da manhã saiu
+   * dizendo "agenda livre" num dia com reunião). Leitura tenta de novo duas vezes; escrita (criar,
+   * remarcar, convidar) não, porque repetir um POST que chegou ao Google criaria o evento em dobro.
+   */
+  async function comRede(fazer: () => Promise<Response>, repetivel: boolean): Promise<Response> {
+    for (let t = 0; ; t++) {
+      const ultima = !repetivel || t >= ESPERAS_REDE.length;
+      try {
+        const res = await fazer();
+        if (ultima || (res.status < 500 && res.status !== 429)) return res;
+      } catch (err) {
+        if (ultima) throw err;
+      }
+      await new Promise((r) => setTimeout(r, ESPERAS_REDE[t]));
+    }
+  }
+
   async function acesso(): Promise<string> {
     if (token && token.expira > Date.now() + 60_000) return token.valor;
-    const res = await fetcher("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: cred.clientId,
-        client_secret: cred.clientSecret,
-        refresh_token: cred.refreshToken,
-        grant_type: "refresh_token",
-      }),
-    });
+    // Trocar o refresh token por um de acesso pode repetir: não muda nada no Google.
+    const res = await comRede(
+      () =>
+        fetcher("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          signal: AbortSignal.timeout(20_000),
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            client_id: cred.clientId,
+            client_secret: cred.clientSecret,
+            refresh_token: cred.refreshToken,
+            grant_type: "refresh_token",
+          }),
+        }),
+      true,
+    );
     const j = (await res.json()) as { access_token?: string; expires_in?: number; error?: string };
     if (!res.ok || !j.access_token) throw new Error(`Google recusou o token: ${j.error ?? res.status}`);
     token = { valor: j.access_token, expira: Date.now() + (j.expires_in ?? 3600) * 1000 };
@@ -109,11 +140,18 @@ export function criarGoogle(
   }
 
   async function chamar<T>(url: string, init: RequestInit = {}): Promise<T> {
-    const res = await fetcher(url, {
-      ...init,
-      headers: { Authorization: `Bearer ${await acesso()}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
-      signal: AbortSignal.timeout(20_000),
-    });
+    // GET e o livre/ocupado (POST que só lê) podem repetir; o resto não.
+    const repetivel = !init.method || init.method === "GET" || url.endsWith("/freeBusy");
+    const auth = await acesso();
+    const res = await comRede(
+      () =>
+        fetcher(url, {
+          ...init,
+          headers: { Authorization: `Bearer ${auth}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+          signal: AbortSignal.timeout(20_000),
+        }),
+      repetivel,
+    );
     const texto = await res.text();
     if (!res.ok) throw new Error(`Google ${res.status}: ${texto.slice(0, 300)}`);
     return (texto ? JSON.parse(texto) : {}) as T;
@@ -128,6 +166,39 @@ export function criarGoogle(
 
   const CAL = "https://www.googleapis.com/calendar/v3";
   const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
+
+  /**
+   * As agendas que o Teo lê (Lucas, 01/12/2026: "tenho várias agendas, inclusive compartilhadas").
+   * A principal e as que a pessoa deixa ligadas no Google Agenda e pode editar (dona ou com
+   * permissão de editar): a compartilhada do sócio e a da família entram; feriados, fases da lua e
+   * agendas importadas só de leitura ficam de fora. A lista vem do `calendarList`, que pede o escopo
+   * `calendar.calendarlist.readonly`; conexão sem ele fica só com a principal, como antes.
+   */
+  let agendasGuardadas: { lista: { id: string; nome: string }[]; ate: number } | null = null;
+  async function agendas(): Promise<{ id: string; nome: string }[]> {
+    if (agendasGuardadas && agendasGuardadas.ate > Date.now()) return agendasGuardadas.lista;
+    const lista = [{ id: "primary", nome: "" }];
+    let validade = 30 * 60_000;
+    try {
+      const j = await chamar<{ items?: any[] }>(`${CAL}/users/me/calendarList?minAccessRole=writer&maxResults=250`);
+      for (const c of j.items ?? []) {
+        if (c.primary || !c.selected || c.hidden || c.deleted || typeof c.id !== "string") continue;
+        if (lista.length > MAX_AGENDAS) break;
+        lista.push({ id: c.id, nome: String(c.summaryOverride || c.summary || "") });
+      }
+    } catch (err) {
+      // Sem o escopo da lista (conexão antiga): só a principal. Rede ou Google fora é erro: guardar
+      // só a principal esconderia as outras agendas e o resumo diria "livre" sem saber.
+      if (!semAcesso(err)) throw err;
+      validade = 5 * 60_000;
+    }
+    agendasGuardadas = { lista, ate: Date.now() + validade };
+    return lista;
+  }
+  const urlDoEvento = (eventoId: string) => {
+    const a = deAgenda(eventoId);
+    return `${CAL}/calendars/${encodeURIComponent(a.agenda)}/events/${encodeURIComponent(a.id)}`;
+  };
 
   return {
     api: chamar,
@@ -149,16 +220,43 @@ export function criarGoogle(
         orderBy: "startTime",
         maxResults: "100",
       });
-      const j = await chamar<{ items?: any[] }>(`${CAL}/calendars/primary/events?${q}`);
-      return (j.items ?? []).filter((e) => e.status !== "cancelled").map((e) => lerEvento(e, cred.fuso));
+      const lista = await agendas();
+      // A principal falhando é erro (quem chama precisa saber que não leu); outra agenda falhando
+      // (perdeu o acesso, foi apagada) só fica de fora.
+      const porAgenda = await Promise.all(
+        lista.map((a, i) =>
+          chamar<{ items?: any[] }>(`${CAL}/calendars/${encodeURIComponent(a.id)}/events?${q}`).then(
+            (j) => (j.items ?? []).filter((e) => e.status !== "cancelled").map((e) => ({ e, a, i })),
+            (err) => {
+              // Só a agenda sem acesso ou apagada fica de fora; rede fora é erro, como na principal.
+              if (i === 0 || !semAcesso(err)) throw err;
+              return [];
+            },
+          ),
+        ),
+      );
+      // A mesma reunião aparece na principal e na agenda do sócio: fica a da principal.
+      const vistos = new Set<string>();
+      const eventos: Evento[] = [];
+      for (const { e, a, i } of porAgenda.flat()) {
+        const chave = chaveDoEvento(e);
+        if (vistos.has(chave)) continue;
+        vistos.add(chave);
+        const ev = { ...lerEvento(e, cred.fuso), chave };
+        eventos.push(i === 0 ? ev : { ...ev, id: idNaAgenda(a.id, ev.id), agenda: a.nome || undefined });
+      }
+      return eventos.sort((x, y) => x.inicio.getTime() - y.inicio.getTime());
     },
 
     async ocupado(de, ate) {
-      const j = await chamar<{ calendars?: { primary?: { busy?: { start: string; end: string }[] } } }>(`${CAL}/freeBusy`, {
+      const lista = await agendas();
+      const j = await chamar<{ calendars?: Record<string, { busy?: { start: string; end: string }[] }> }>(`${CAL}/freeBusy`, {
         method: "POST",
-        body: JSON.stringify({ timeMin: de.toISOString(), timeMax: ate.toISOString(), timeZone: cred.fuso, items: [{ id: "primary" }] }),
+        body: JSON.stringify({ timeMin: de.toISOString(), timeMax: ate.toISOString(), timeZone: cred.fuso, items: lista.map((a) => ({ id: a.id })) }),
       });
-      return (j.calendars?.primary?.busy ?? []).map((b) => ({ inicio: new Date(b.start), fim: new Date(b.end) }));
+      return Object.values(j.calendars ?? {})
+        .flatMap((c) => c.busy ?? [])
+        .map((b) => ({ inicio: new Date(b.start), fim: new Date(b.end) }));
     },
 
     async criarEvento(e) {
@@ -189,27 +287,27 @@ export function criarGoogle(
     },
 
     async remarcar(eventoId, inicio, fim) {
-      const atual = await chamar<any>(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}`);
+      const atual = await chamar<any>(urlDoEvento(eventoId));
       const avisar = (atual.attendees ?? []).length ? "all" : "none";
-      const j = await chamar<any>(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}?sendUpdates=${avisar}`, {
+      const j = await chamar<any>(`${urlDoEvento(eventoId)}?sendUpdates=${avisar}`, {
         method: "PATCH",
         body: JSON.stringify({
           start: { dateTime: inicio.toISOString(), timeZone: cred.fuso },
           end: { dateTime: fim.toISOString(), timeZone: cred.fuso },
         }),
       });
-      return lerEvento(j, cred.fuso);
+      return comoNaAgenda(eventoId, lerEvento(j, cred.fuso));
     },
 
     async cancelar(eventoId) {
-      const atual = await chamar<any>(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}`);
+      const atual = await chamar<any>(urlDoEvento(eventoId));
       const avisar = (atual.attendees ?? []).length ? "all" : "none";
-      await chamar(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}?sendUpdates=${avisar}`, { method: "DELETE" });
+      await chamar(`${urlDoEvento(eventoId)}?sendUpdates=${avisar}`, { method: "DELETE" });
     },
 
     async adicionarMeet(eventoId) {
       const j = await chamar<{ hangoutLink?: string }>(
-        `${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}?conferenceDataVersion=1&sendUpdates=none`,
+        `${urlDoEvento(eventoId)}?conferenceDataVersion=1&sendUpdates=none`,
         {
           method: "PATCH",
           body: JSON.stringify({
@@ -230,7 +328,7 @@ export function criarGoogle(
     },
 
     async convidar(eventoId, emails) {
-      const atual = await chamar<any>(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}`);
+      const atual = await chamar<any>(urlDoEvento(eventoId));
       const ja = new Set((atual.attendees ?? []).map((a: any) => String(a.email).toLowerCase()));
       const attendees = [...(atual.attendees ?? []), ...emails.filter((e) => !ja.has(e.toLowerCase())).map((email) => ({ email }))];
       // O limite do anti-disparo vale pelo evento inteiro, não por chamada: senão, de 10 em 10, um
@@ -240,11 +338,11 @@ export function criarGoogle(
           `Recusado: o evento ficaria com ${attendees.length} convidados (${(atual.attendees ?? []).length} já estão nele). No máximo ${MAX_DESTINATARIOS_EMAIL} por evento. ${RECUSA}`,
         );
       }
-      const j = await chamar<any>(`${CAL}/calendars/primary/events/${encodeURIComponent(eventoId)}?sendUpdates=all`, {
+      const j = await chamar<any>(`${urlDoEvento(eventoId)}?sendUpdates=all`, {
         method: "PATCH",
         body: JSON.stringify({ attendees }),
       });
-      return lerEvento(j, cred.fuso);
+      return comoNaAgenda(eventoId, lerEvento(j, cred.fuso));
     },
 
     async emails(busca, max = 15) {
@@ -291,6 +389,45 @@ function mensagemCrua(r: NovoEmail): string {
     ...(r.emResposta ? [`In-Reply-To: ${r.emResposta}`, `References: ${r.emResposta}`] : []),
   ];
   return Buffer.from(`${cabecalhos.join("\r\n")}\r\n\r\n${r.corpo}`, "utf8").toString("base64url");
+}
+
+/** 403/404/410 do Google: a agenda não existe mais ou a conexão não tem o escopo. Não é rede fora. */
+const semAcesso = (err: unknown) => /^Google (403|404|410):/.test(String((err as Error)?.message ?? ""));
+
+/**
+ * iCalUID mais o início em milissegundos. Cada agenda responde no fuso dela ("10:00-03:00" numa,
+ * "13:00Z" noutra), então a string crua não serve para comparar.
+ */
+export function chaveDoEvento(e: any): string {
+  const ini = e.originalStartTime?.dateTime ?? e.start?.dateTime;
+  return `${e.iCalUID ?? e.id}|${ini ? new Date(ini).getTime() : (e.originalStartTime?.date ?? e.start?.date ?? "")}`;
+}
+
+/** Esperas entre as tentativas de leitura quando a rede falha (ms). */
+const ESPERAS_REDE = [500, 2000];
+
+/** Teto de agendas além da principal: cada uma é uma chamada a mais em toda leitura. */
+const MAX_AGENDAS = 10;
+
+/**
+ * Evento de outra agenda leva o id dela na frente (`ag:<agenda>:<id>`), para remarcar, cancelar
+ * e convidar voltarem à agenda certa. Os da principal ficam como sempre foram (há ids guardados).
+ */
+export function idNaAgenda(agenda: string, id: string): string {
+  return `ag:${encodeURIComponent(agenda)}:${id}`;
+}
+export function deAgenda(id: string): { agenda: string; id: string } {
+  const m = /^ag:([^:]+):(.+)$/s.exec(id);
+  if (!m) return { agenda: "primary", id };
+  try {
+    return { agenda: decodeURIComponent(m[1]), id: m[2] };
+  } catch {
+    return { agenda: "primary", id };
+  }
+}
+/** O evento devolvido por remarcar ou convidar mantém o id composto com que foi pedido. */
+function comoNaAgenda(pedido: string, e: Evento): Evento {
+  return deAgenda(pedido).agenda === "primary" ? e : { ...e, id: pedido };
 }
 
 function lerEvento(e: any, fuso: string): Evento {

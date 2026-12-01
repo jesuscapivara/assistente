@@ -49,7 +49,8 @@ export function eventoEmTexto(e: Evento, fuso: string): string {
   const quando = e.diaInteiro ? `${dataCurta(e.inicio, fuso).slice(0, 5)} (dia todo)` : `${dataCurta(e.inicio, fuso)}–${dataCurta(e.fim, fuso).slice(6)}`;
   const quem = e.convidados.length ? ` · com ${e.convidados.map((c) => c.nome || c.email).join(", ")}` : "";
   const meet = e.meetLink ? ` · Meet: ${e.meetLink}` : "";
-  return `${quando} ${e.titulo}${e.local ? ` · ${e.local}` : ""}${meet}${quem}`;
+  const agenda = e.agenda ? ` · agenda ${e.agenda}` : "";
+  return `${quando} ${e.titulo}${agenda}${e.local ? ` · ${e.local}` : ""}${meet}${quem}`;
 }
 
 const data = (s: string) => {

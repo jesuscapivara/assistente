@@ -352,7 +352,7 @@ interface Provedor {
 }
 
 /**
- * Escopos: Google, só o que o Teo usa sozinho (agenda principal, livre/ocupado, contatos em
+ * Escopos: Google, só o que o Teo usa sozinho (agendas que a pessoa usa, livre/ocupado, contatos em
  * leitura e a pasta do Teo no Drive; ver escopos_google.ts). Microsoft: Outlook (e-mail e
  * agenda), Contatos, OneDrive e To Do. Enviar e-mail fica nas travas do
  * assistente (só para endereço que o dono digitou), não no escopo.
@@ -367,8 +367,8 @@ const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
           revogar: (refresh) => fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refresh)}`, { method: "POST" }),
           clientId: cfg.GOOGLE_CLIENT_ID,
           clientSecret: cfg.GOOGLE_CLIENT_SECRET,
-          // Escopo mínimo (verificação do Google, 30/11/2026): só a agenda principal (calendar.events)
-          // e o livre/ocupado dela (calendar.freebusy), nunca `auth/calendar`. A lista e o porquê de
+          // Escopo mínimo (verificação do Google, 30/11/2026): eventos (calendar.events), livre/ocupado
+          // (calendar.freebusy) e a lista das agendas (calendarlist.readonly), nunca `auth/calendar`. A lista e o porquê de
           // cada escopo ficam em escopos_google.ts, onde o teste confere.
           escopos: ESCOPOS_GOOGLE_PRODUTO,
           // consent: garante o refresh token mesmo para quem já autorizou antes.

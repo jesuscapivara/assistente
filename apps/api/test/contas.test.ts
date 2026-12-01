@@ -144,3 +144,24 @@ describe.skipIf(!URL_TESTE)("Outlook entrando na caixa do assistente", () => {
     expect(caixa.rows).toEqual([{ caixa: "lucas@outlook.com" }]);
   });
 });
+
+describe("várias contas: sem repetir e sem lista parcial (01/12/2026)", () => {
+  const ev = (id: string, chave?: string): Evento => ({ id, titulo: id, inicio: new Date("2026-12-01T13:00:00Z"), fim: new Date("2026-12-01T14:00:00Z"), diaInteiro: false, local: "", descricao: "", convidados: [], chave });
+  const g = (eventos: () => Promise<Evento[]>) => ({ eventos }) as unknown as Google;
+
+  it("a agenda da empresa compartilhada com a pessoal aparece uma vez", async () => {
+    const c = googleCombinado([
+      { conta: "pessoal", g: g(async () => [ev("ag:empresa:1", "u1|1")]) },
+      { conta: "empresa", g: g(async () => [ev("1", "u1|1"), ev("2", "u2|1")]) },
+    ]);
+    expect((await c.eventos(new Date(), new Date())).map((e) => e.id)).toEqual(["ag:empresa:1", "1~2"]);
+  });
+
+  it("uma conta fora é erro, não lista parcial", async () => {
+    const c = googleCombinado([
+      { conta: "a", g: g(async () => [ev("1")]) },
+      { conta: "b", g: g(async () => Promise.reject(new Error("fetch failed"))) },
+    ]);
+    await expect(c.eventos(new Date(), new Date())).rejects.toThrow("fetch failed");
+  });
+});
