@@ -105,6 +105,16 @@ describe.skipIf(!URL_TESTE)("arquivos com banco", () => {
       },
       criarGrupo: async () => "",
       ajustarGrupo: async () => {},
+      infoDoGrupo: async () => {
+        throw new Error("sem grupo no teste");
+      },
+      participantes: async () => {},
+      regraDoGrupo: async () => {},
+      linkDoGrupo: async () => "",
+      sairDoGrupo: async () => {},
+      entrarPorConvite: async () => {},
+      criarComunidade: async () => "",
+      ligarGrupos: async () => [],
       contatos: async () => [],
       grupos: async () => [],
       canais: async () => [],

@@ -101,6 +101,22 @@ class WhatsFalso implements Evolution {
     return "120363000000000001@g.us";
   }
   async ajustarGrupo() {}
+  async infoDoGrupo(): Promise<never> {
+    throw new Error("sem grupo no teste");
+  }
+  async participantes() {}
+  async regraDoGrupo() {}
+  async linkDoGrupo() {
+    return "";
+  }
+  async sairDoGrupo() {}
+  async entrarPorConvite() {}
+  async criarComunidade() {
+    return "";
+  }
+  async ligarGrupos() {
+    return [];
+  }
   async contatos() {
     return [];
   }

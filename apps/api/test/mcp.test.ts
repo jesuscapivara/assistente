@@ -7,6 +7,7 @@ import { abrirDb, migrar, type Db } from "../src/db.js";
 import { ingerir } from "../src/ingestao.js";
 import * as repo from "../src/repo.js";
 import { criarServidor } from "../src/server.js";
+import type { InfoDoGrupo } from "../src/whatsapp/evolution.js";
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE;
 const TOKEN = "t".repeat(40);
@@ -20,6 +21,14 @@ class EnvioFalso {
   grupos: { nome: string; participantes: string[] }[] = [];
   ajustes: { grupo: string; nome?: string; descricao?: string; foto?: Buffer }[] = [];
   recusarAjuste = false;
+  /** Grupos "no WhatsApp": as ferramentas de gestão leem e mudam este estado. */
+  noWhats = new Map<string, InfoDoGrupo>();
+  regras: { grupo: string; regra: string }[] = [];
+  /** Quem bloqueia ser adicionado (privacidade): a chamada passa, mas a pessoa não entra. */
+  bloqueiaAdicao = new Set<string>();
+  ligacoes: { comunidade: string; grupos: string[]; ligar: boolean }[] = [];
+  saidas: string[] = [];
+  convites: string[] = [];
   avisos: string[] = [];
   canais: { jid: string; nome: string | null; papel: string | null }[] = [];
   evolution = {
@@ -39,6 +48,29 @@ class EnvioFalso {
     ajustarGrupo: async (grupo: string, m: { nome?: string; descricao?: string; foto?: Buffer }) => {
       if (this.recusarAjuste) throw new Error("Evolution /group/name respondeu 500: {\"error\":\"server returned error 403\"}");
       this.ajustes.push({ grupo, ...m });
+    },
+    infoDoGrupo: async (grupo: string) => {
+      const g = this.noWhats.get(grupo);
+      if (!g) throw new Error("Evolution /group/info respondeu 500: item-not-found");
+      return structuredClone(g);
+    },
+    participantes: async (grupo: string, acao: string, pessoas: string[]) => {
+      const g = this.noWhats.get(grupo)!;
+      for (const j of pessoas) {
+        const p = g.participantes.find((x) => x.jid === j);
+        if (acao === "add" && !p && !this.bloqueiaAdicao.has(j)) g.participantes.push({ jid: j, admin: false, dono: false });
+        if (acao === "remove") g.participantes = g.participantes.filter((x) => x.jid !== j);
+        if (p && (acao === "promote" || acao === "demote")) p.admin = acao === "promote";
+      }
+    },
+    regraDoGrupo: async (grupo: string, regra: string) => void this.regras.push({ grupo, regra }),
+    linkDoGrupo: async (_grupo: string, novo: boolean) => (novo ? "https://chat.whatsapp.com/NOVO123456789" : "https://chat.whatsapp.com/ATUAL12345678"),
+    sairDoGrupo: async (grupo: string) => void this.saidas.push(grupo),
+    entrarPorConvite: async (codigo: string) => void this.convites.push(codigo),
+    criarComunidade: async () => "120363000000000555@g.us",
+    ligarGrupos: async (comunidade: string, grupos: string[], ligar: boolean) => {
+      this.ligacoes.push({ comunidade, grupos, ligar });
+      return grupos.filter((g) => g.endsWith("99@g.us"));
     },
     contatos: async () => [],
     grupos: async () => [],
@@ -130,19 +162,24 @@ describe("protocolo do MCP", () => {
       "ajustar_grupo",
       "anexar_arquivo",
       "anotar_aguardando",
+      "comunidade",
       "concluir_compromisso",
       "configurar_webhook",
       "criar_grupo",
       "definir_cadencia",
       "definir_importancia",
       "definir_pastas_arquivos",
+      "entrar_por_convite",
       "enviar_rascunho",
+      "gerir_participantes",
       "gravar_estudo",
       "marcar_promocao",
       "parar_vigia",
       "preparar_mensagem",
       "registrar_compromisso",
+      "regras_do_grupo",
       "remover_interesse",
+      "sair_do_grupo",
       "vigiar_conversa",
     ]);
     const ini = (await chamar(comEnvio, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} })).json();
@@ -394,6 +431,78 @@ describe.skipIf(!URL_TESTE)("ferramentas do MCP com banco", () => {
 
     envio.recusarAjuste = true;
     expect((await ferramenta(app2, "ajustar_grupo", { grupo: GRUPO, nome: "Outra", confirmar: true })).content[0].text).toMatch(/não é admin/);
+  });
+
+  it("gere grupo: info, participantes com conferência e trava de frios, regras, link, sair, convite", async () => {
+    const GRUPO = "120363000000000088@g.us";
+    await repo.garantirContato(db, GRUPO, { grupo: true });
+    await db.query("UPDATE contatos SET nome = 'Equipe Obra' WHERE jid = $1", [GRUPO]);
+    await msg(FERNANDA, "Oi");
+    await msg(ANA_1, "olá", { nome: "Ana Paula" });
+    const envio = new EnvioFalso();
+    envio.noWhats.set(GRUPO, {
+      jid: GRUPO, nome: "Equipe Obra", descricao: "", comunidade: false, daComunidade: null,
+      soAdminsEscrevem: false, soAdminsEditam: false, soAdminsAdicionam: true, aprovarEntrada: false,
+      participantes: [{ jid: DONO, admin: true, dono: true }, { jid: FERNANDA, admin: false, dono: false }],
+    });
+    const app2 = servidor(db, envio);
+    const texto = async (nome: string, args: unknown) => (await ferramenta(app2, nome, args)).content[0].text as string;
+
+    const info = await texto("info_do_grupo", { grupo: "Equipe Obra", link: true });
+    expect(info).toMatch(/Fernanda \[5551911111111@s.whatsapp.net\]/);
+    expect(info).toMatch(/adicionam pessoas: só admins/);
+    expect(info).toMatch(/chat\.whatsapp\.com\/ATUAL/);
+
+    // Adicionar: prévia sem mudar nada; quem bloqueia adição aparece como não entrou.
+    expect(await texto("gerir_participantes", { grupo: "Equipe Obra", acao: "adicionar", pessoas: ["Ana Paula", "+55 51 95555-5555"] })).toMatch(/confirmar: true/);
+    expect(envio.noWhats.get(GRUPO)!.participantes).toHaveLength(2);
+    envio.bloqueiaAdicao.add("5551955555555@s.whatsapp.net");
+    const add = await texto("gerir_participantes", { grupo: "Equipe Obra", acao: "adicionar", pessoas: ["Ana Paula", "+55 51 95555-5555"], confirmar: true });
+    expect(add).toMatch(/Não mudou para: 5551955555555@s.whatsapp.net/);
+    expect(envio.noWhats.get(GRUPO)!.participantes.map((p) => p.jid)).toContain(ANA_1);
+
+    expect(await texto("gerir_participantes", { grupo: "Equipe Obra", acao: "promover", pessoas: ["Fernanda"], confirmar: true })).toMatch(/viram admin/);
+    expect(envio.noWhats.get(GRUPO)!.participantes.find((p) => p.jid === FERNANDA)!.admin).toBe(true);
+    expect(await texto("gerir_participantes", { grupo: "Fernanda", acao: "remover", pessoas: ["Ana Paula"] })).toMatch(/não é um grupo/);
+
+    // Trava: o número cru acima já contou como frio; mais 5 desconhecidos passam do limite.
+    const frios = ["5551960000001", "5551960000002", "5551960000003", "5551960000004", "5551960000005"];
+    expect(await texto("gerir_participantes", { grupo: "Equipe Obra", acao: "adicionar", pessoas: frios })).toMatch(/nunca falou com você/);
+
+    // Regras e link novo.
+    const reg = await texto("regras_do_grupo", { grupo: "Equipe Obra", quem_escreve: "admins", aprovar_entrada: true, novo_link: true });
+    expect(reg).toMatch(/escrevem: só admins/);
+    expect(envio.regras).toHaveLength(0);
+    const feito = await texto("regras_do_grupo", { grupo: "Equipe Obra", quem_escreve: "admins", aprovar_entrada: true, novo_link: true, confirmar: true });
+    expect(envio.regras.map((r) => r.regra)).toEqual(["announcement", "approval_on"]);
+    expect(feito).toMatch(/NOVO123/);
+
+    expect(await texto("sair_do_grupo", { grupo: "Equipe Obra" })).toMatch(/confirmar: true/);
+    expect(envio.saidas).toHaveLength(0);
+    await texto("sair_do_grupo", { grupo: "Equipe Obra", confirmar: true });
+    expect(envio.saidas).toEqual([GRUPO]);
+
+    expect(await texto("entrar_por_convite", { link: "oi tudo bem" })).toMatch(/não parece um link/);
+    await texto("entrar_por_convite", { link: "https://chat.whatsapp.com/AbCdEf123456XyZ", confirmar: true });
+    expect(envio.convites).toEqual(["AbCdEf123456XyZ"]);
+  });
+
+  it("comunidade: cria, liga grupos e mostra o que o WhatsApp recusou", async () => {
+    const G1 = "120363000000000011@g.us";
+    const G2 = "120363000000000099@g.us";
+    for (const [jid, nome] of [[G1, "Obra A"], [G2, "Obra B"]]) {
+      await repo.garantirContato(db, jid, { grupo: true });
+      await db.query("UPDATE contatos SET nome = $2 WHERE jid = $1", [jid, nome]);
+    }
+    const envio = new EnvioFalso();
+    const app2 = servidor(db, envio);
+    const texto = async (nome: string, args: unknown) => (await ferramenta(app2, nome, args)).content[0].text as string;
+    expect(await texto("comunidade", { acao: "criar", nome: "Obras 2027" })).toMatch(/confirmar: true/);
+    expect(await texto("comunidade", { acao: "criar", nome: "Obras 2027", confirmar: true })).toMatch(/120363000000000555@g\.us/);
+    const r = await texto("comunidade", { acao: "adicionar_grupos", comunidade: "Obras 2027", grupos: ["Obra A", "Obra B"], confirmar: true });
+    expect(envio.ligacoes).toEqual([{ comunidade: "120363000000000555@g.us", grupos: [G1, G2], ligar: true }]);
+    expect(r).toMatch(/- Obra A/);
+    expect(r).toMatch(/recusou: Obra B/);
   });
 
   it("canal: a busca acha, publica só pelo #id, sem virar conversa nem sair pela autonomia", async () => {
