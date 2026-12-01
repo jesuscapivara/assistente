@@ -71,3 +71,38 @@ describe("Telegram", () => {
     expect(partes("curto", 40)).toEqual(["curto"]);
   });
 });
+
+describe("reação no Telegram (01/12/2026)", () => {
+  it("enviarTexto devolve os ids; a reação do dono chega com o id e o emoji", async () => {
+    const pedidos: { metodo: string; corpo: any }[] = [];
+    let entregue = false;
+    const f = (async (url: string, init?: RequestInit) => {
+      const metodo = url.split("/").pop()!;
+      const corpo = init?.body && typeof init.body === "string" ? JSON.parse(init.body) : {};
+      pedidos.push({ metodo, corpo });
+      if (metodo === "sendMessage") return new Response(JSON.stringify({ ok: true, result: { message_id: 77 } }));
+      if (metodo === "getUpdates" && !entregue) {
+        entregue = true;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            result: [
+              { update_id: 1, message_reaction: { chat: { id: 999 }, message_id: 55, new_reaction: [{ type: "emoji", emoji: "✅" }] } },
+              { update_id: 2, message_reaction: { chat: { id: 123 }, message_id: 56, new_reaction: [{ type: "emoji", emoji: "✅" }] } },
+            ],
+          }),
+        );
+      }
+      return new Promise<Response>(() => undefined);
+    }) as unknown as typeof fetch;
+    const tg = criarTelegram("T", "999", f);
+    expect(await tg.enviarTexto("oi")).toEqual([77]);
+    const reacoes: [number, string][] = [];
+    const parar = tg.ouvir({ aoTexto: async () => {}, aoAudio: async () => {}, aoReacao: async (id, e) => void reacoes.push([id, e]), log: () => {} });
+    await new Promise((r) => setTimeout(r, 50));
+    parar();
+    // Só a do chat do dono (999); a de outro chat é ignorada.
+    expect(reacoes).toEqual([[55, "✅"]]);
+    expect(pedidos.find((p) => p.metodo === "getUpdates")!.corpo.allowed_updates).toContain("message_reaction");
+  });
+});
