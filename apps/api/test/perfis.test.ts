@@ -21,6 +21,12 @@ const assistente: Assistente = {
   instancia: "teo-abc123abc123",
   porta: 3101,
   estado: "conectado",
+  // Campos do Multi WhatsApp F1: o perfil principal de sempre.
+  perfil_nome: "Pessoal",
+  perfil_letra: "P",
+  perfil_cor: "perfil-1",
+  principal: true,
+  ordem: 0,
 };
 const opcoes = { cofre, urlDoBanco: "postgres://u:s@db:5432/x", evolutionUrl: "http://evolution:8080", hostInterno: "api" };
 
