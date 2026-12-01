@@ -174,3 +174,20 @@ describe("revisão: fusos, contas e falhas parciais", () => {
     expect(await criarGoogle(cred, com(404)).eventos(new Date(), new Date(Date.now() + 86400_000))).toEqual([]);
   }, 15_000);
 });
+
+describe("agendas indicadas, sem o escopo da lista (01/12/2026)", () => {
+  it("lê a principal e as indicadas, com o nome que o events.list devolve", async () => {
+    const f = (async (url: string) => {
+      if (url.includes("oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t", expires_in: 3600 }));
+      if (url.includes("/calendarList")) return new Response('{"error":{"code":403}}', { status: 403 });
+      if (url.includes("/calendars/socio%40x.com/")) {
+        return new Response(JSON.stringify({ summary: "m a n á", items: [{ id: "s1", iCalUID: "u2", summary: "KOREOS & DE ALUGUEL", start: { dateTime: "2026-12-01T13:00:00-04:00" }, end: { dateTime: "2026-12-01T14:00:00-04:00" } }] }));
+      }
+      if (url.includes("/calendars/sumiu%40x.com/")) return new Response("{}", { status: 404 });
+      return new Response(JSON.stringify({ items: [] }));
+    }) as unknown as typeof fetch;
+    const g = criarGoogle({ ...cred, agendasIndicadas: async () => ["socio@x.com", "sumiu@x.com", "primary"] }, f);
+    const evs = await g.eventos(new Date("2026-12-01T04:00:00Z"), new Date("2026-12-02T04:00:00Z"));
+    expect(evs.map((e) => [e.titulo, e.agenda, e.id])).toEqual([["KOREOS & DE ALUGUEL", "m a n á", "ag:socio%40x.com:s1"]]);
+  });
+});

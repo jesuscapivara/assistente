@@ -78,6 +78,7 @@ export function googleCombinado(contas: { conta: string; g: Google }[]): Google 
       const listas = await Promise.all(contas.map((c) => c.g.ocupado(de, ate).catch(() => [])));
       return listas.flat();
     },
+    esquecerAgendas: () => contas.forEach((c) => c.g.esquecerAgendas?.()),
     criarEvento: (e) => padrao.criarEvento(e),
     async convidar(eventoId, emails) {
       const x = daConta(eventoId);

@@ -398,7 +398,7 @@ const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
           clientId: cfg.GOOGLE_CLIENT_ID,
           clientSecret: cfg.GOOGLE_CLIENT_SECRET,
           // Escopo mínimo (verificação do Google, 30/11/2026): eventos (calendar.events), livre/ocupado
-          // (calendar.freebusy) e a lista das agendas (calendarlist.readonly), nunca `auth/calendar`. A lista e o porquê de
+          // (calendar.freebusy), nunca `auth/calendar` nem a lista das agendas (a pessoa indica as outras). A lista e o porquê de
           // cada escopo ficam em escopos_google.ts, onde o teste confere.
           escopos: ESCOPOS_GOOGLE_PRODUTO,
           // consent: garante o refresh token mesmo para quem já autorizou antes.

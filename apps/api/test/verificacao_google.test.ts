@@ -18,6 +18,7 @@ describe("escopos do produto", () => {
     expect(ESCOPOS_GOOGLE_PRODUTO).toContain("https://www.googleapis.com/auth/calendar.events");
     expect(ESCOPOS_GOOGLE_PRODUTO).toContain("https://www.googleapis.com/auth/calendar.freebusy");
     expect(ESCOPOS_GOOGLE_PRODUTO).not.toContain("https://www.googleapis.com/auth/calendar");
+    expect(ESCOPOS_GOOGLE_PRODUTO).not.toContain("https://www.googleapis.com/auth/calendar.calendarlist.readonly");
   });
 
   it("sem escopo restrito: nada de Gmail, Drive inteiro nem Meet avulso", () => {

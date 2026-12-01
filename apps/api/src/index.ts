@@ -21,13 +21,13 @@ import { corrigirLeitura } from "./corrigir.js";
 import { atualizarCaderno, limparCaderno } from "./memoria.js";
 import { avaliarOferta } from "./ofertas.js";
 import { proporResposta } from "./rascunho.js";
-import { abrirDb, gravarEstado, migrar } from "./db.js";
+import { abrirDb, gravarEstado, lerEstado, migrar } from "./db.js";
 import { relogio } from "./formato.js";
 import { lerSituacoesPendentes, rodadaDeExtracao } from "./extracao.js";
 import { criarKoreosDireto } from "./koreos.js";
 import { guardarImagem } from "./midia.js";
 import { cuidarDoItem, gravarPauta, pautaDoCartao } from "./pauta.js";
-import { criarGoogle } from "./google.js";
+import { CHAVE_AGENDAS, criarGoogle, lerAgendasIndicadas } from "./google.js";
 import { criarIa } from "./ia.js";
 import { criarMicrosoft } from "./ferramentas_microsoft.js";
 import { comTeto, criarTetoDeIa } from "./teto_ia.js";
@@ -92,7 +92,15 @@ const googleBruto = contasGoogle.length
   ? googleCombinado(
       contasGoogle.map((c) => ({
         conta: c.conta,
-        g: criarGoogle({ clientId: cfg.GOOGLE_CLIENT_ID!, clientSecret: cfg.GOOGLE_CLIENT_SECRET!, refreshToken: c.refresh, fuso: cfg.FUSO }),
+        g: criarGoogle({
+          clientId: cfg.GOOGLE_CLIENT_ID!,
+          clientSecret: cfg.GOOGLE_CLIENT_SECRET!,
+          refreshToken: c.refresh,
+          fuso: cfg.FUSO,
+          // As agendas que a pessoa indicou (agendas_do_google no MCP) valem para todas as contas:
+          // a que não tiver acesso devolve 404 e fica de fora.
+          agendasIndicadas: async () => lerAgendasIndicadas(await lerEstado(db, CHAVE_AGENDAS)),
+        }),
       })),
     )
   : undefined;

@@ -64,6 +64,11 @@ export interface Google {
   adicionarMeet(eventoId: string): Promise<string>;
   /** Cria uma sala do Meet avulsa (sem evento). Devolve o link. */
   meetAvulso(): Promise<string>;
+  /**
+   * Esquece a lista de agendas guardada (30 min), para valer na hora a que a pessoa acabou de
+   * indicar (`agendas_do_google` no MCP).
+   */
+  esquecerAgendas?(): void;
   /** Chamada autenticada a qualquer API do Google (Drive, Docs, Planilhas, Contatos, Tarefas). */
   api<T>(url: string, init?: RequestInit): Promise<T>;
   /** Como `api`, mas devolve o corpo em texto (exportar Docs e Planilhas). */
@@ -92,7 +97,14 @@ export const ESCOPOS_GOOGLE = [
 ];
 
 export function criarGoogle(
-  cred: { clientId: string; clientSecret: string; refreshToken: string; fuso: string },
+  cred: {
+    clientId: string;
+    clientSecret: string;
+    refreshToken: string;
+    fuso: string;
+    /** As agendas que a pessoa indicou além da principal (ids do Google Agenda). */
+    agendasIndicadas?: () => Promise<string[]>;
+  },
   fetcher: typeof fetch = fetch,
 ): Google {
   let token: { valor: string; expira: number } | null = null;
@@ -172,10 +184,10 @@ export function criarGoogle(
 
   /**
    * As agendas que o Teo lê (Lucas, 01/12/2026: "tenho várias agendas, inclusive compartilhadas").
-   * A principal e as que a pessoa deixa ligadas no Google Agenda e pode editar (dona ou com
-   * permissão de editar): a compartilhada do sócio e a da família entram; feriados, fases da lua e
-   * agendas importadas só de leitura ficam de fora. A lista vem do `calendarList`, que pede o escopo
-   * `calendar.calendarlist.readonly`; conexão sem ele fica só com a principal, como antes.
+   * A principal, mais as que a pessoa indicou (`agendasIndicadas`, sem escopo novo: o
+   * `calendar.events` já lê qualquer agenda a que ela tem acesso). Conexão antiga com `auth/calendar`
+   * também traz as do `calendarList` que ela deixa ligadas e pode editar (feriados, fases da lua e
+   * agendas importadas só de leitura ficam de fora); nas novas, o `calendarList` dá 403 e é ignorado.
    */
   let agendasGuardadas: { lista: { id: string; nome: string }[]; ate: number } | null = null;
   async function agendas(): Promise<{ id: string; nome: string }[]> {
@@ -190,10 +202,13 @@ export function criarGoogle(
         lista.push({ id: c.id, nome: String(c.summaryOverride || c.summary || "") });
       }
     } catch (err) {
-      // Sem o escopo da lista (conexão antiga): só a principal. Rede ou Google fora é erro: guardar
-      // só a principal esconderia as outras agendas e o resumo diria "livre" sem saber.
+      // Sem o escopo da lista (as conexões do produto): seguem as indicadas. Rede ou Google fora é
+      // erro: guardar só a principal esconderia as outras agendas e o resumo diria "livre" sem saber.
       if (!semAcesso(err)) throw err;
-      validade = 5 * 60_000;
+    }
+    for (const id of (await cred.agendasIndicadas?.()) ?? []) {
+      if (lista.length > MAX_AGENDAS) break;
+      if (id && id !== "primary" && !lista.some((a) => a.id === id)) lista.push({ id, nome: "" });
     }
     agendasGuardadas = { lista, ate: Date.now() + validade };
     return lista;
@@ -206,6 +221,9 @@ export function criarGoogle(
   return {
     api: chamar,
     apiTexto: chamarTexto,
+    esquecerAgendas() {
+      agendasGuardadas = null;
+    },
     async bruto(url, init = {}) {
       const res = await fetcher(url, {
         ...init,
@@ -228,8 +246,10 @@ export function criarGoogle(
       // (perdeu o acesso, foi apagada) só fica de fora.
       const porAgenda = await Promise.all(
         lista.map((a, i) =>
-          chamar<{ items?: any[] }>(`${CAL}/calendars/${encodeURIComponent(a.id)}/events?${q}`).then(
-            (j) => (j.items ?? []).filter((e) => e.status !== "cancelled").map((e) => ({ e, a, i })),
+          chamar<{ items?: any[]; summary?: string }>(`${CAL}/calendars/${encodeURIComponent(a.id)}/events?${q}`).then(
+            // O events.list devolve o nome da agenda em `summary`: é por ele que a indicada ganha nome.
+            (j: { items?: any[]; summary?: string }) =>
+              (j.items ?? []).filter((e) => e.status !== "cancelled").map((e) => ({ e, a: a.nome ? a : { ...a, nome: String(j.summary ?? "") }, i })),
             (err) => {
               // Só a agenda sem acesso ou apagada fica de fora; rede fora é erro, como na principal.
               if (i === 0 || !semAcesso(err)) throw err;
@@ -392,6 +412,19 @@ function mensagemCrua(r: NovoEmail): string {
     ...(r.emResposta ? [`In-Reply-To: ${r.emResposta}`, `References: ${r.emResposta}`] : []),
   ];
   return Buffer.from(`${cabecalhos.join("\r\n")}\r\n\r\n${r.corpo}`, "utf8").toString("base64url");
+}
+
+/** Chave no `estado` com as agendas que a pessoa indicou (JSON: lista de ids). */
+export const CHAVE_AGENDAS = "google_agendas";
+
+/** Lê a lista guardada; lixo ou vazio vira lista vazia. */
+export function lerAgendasIndicadas(valor: string | null): string[] {
+  try {
+    const l = JSON.parse(valor ?? "[]");
+    return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, MAX_AGENDAS) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** O que está por trás de um "fetch failed" do Node (undici põe a causa em `cause`). */

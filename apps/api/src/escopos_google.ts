@@ -20,16 +20,17 @@
  * (o `horarios_livres` daria 403).
  *
  * Várias agendas (Lucas, 01/12/2026: "tenho várias agendas, inclusive compartilhadas"): o
- * `calendar.events` já alcança os eventos de toda agenda que a pessoa pode editar, mas saber
- * quais existem pede o `calendarList`, que tem escopo próprio e só de leitura
- * (`calendar.calendarlist.readonly`). Sem ele, só a principal (`agendas()` em google.ts).
+ * `calendar.events` já alcança os eventos de toda agenda a que a pessoa tem acesso. Saber quais
+ * existem pediria o `calendarList` (escopo `calendar.calendarlist.readonly`), que o Lucas decidiu
+ * não pedir para não aumentar a verificação: a pessoa (ou o agente dela, pelo conector do Google
+ * dele) indica as agendas pelo id, na ferramenta `agendas_do_google` do MCP. Conexão antiga com
+ * `auth/calendar` ainda lê a lista sozinha (`agendas()` em google.ts).
  */
 export const ESCOPOS_GOOGLE_PRODUTO = [
   "openid",
   "email",
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/calendar.freebusy",
-  "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
   "https://www.googleapis.com/auth/contacts.readonly",
   "https://www.googleapis.com/auth/drive.file",
 ];

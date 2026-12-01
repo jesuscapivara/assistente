@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { executarEnvio } from "./controle.js";
-import type { Db } from "./db.js";
+import { gravarEstado, lerEstado, type Db } from "./db.js";
 import { mimeDaMidia, mimePeloNome, nomeDoArquivo } from "./arquivos.js";
 import {
   assinarLink,
@@ -29,7 +29,7 @@ import * as repo from "./repo.js";
 import { conversasParaEstudar } from "./estudo.js";
 import { buscarChatsTelegram, marcarPromoTelegramPeloNome } from "./telegram_conta.js";
 import type { Evolution } from "./whatsapp/evolution.js";
-import type { Google } from "./google.js";
+import { CHAVE_AGENDAS, lerAgendasIndicadas, type Google } from "./google.js";
 import { relogio } from "./formato.js";
 import { padroesDaSemana, radar } from "./proativo.js";
 import { pararVigia, vigiarConversa, vigiarEmail, vigiasAbertos } from "./vigia.js";
@@ -1176,6 +1176,35 @@ const FERRAMENTAS = [
       ]
         .filter(Boolean)
         .join("\n");
+    },
+  }),
+  ferramenta({
+    nome: "agendas_do_google",
+    descricao:
+      "Quais agendas do Google o Teo lê, além da principal: as compartilhadas (de um sócio, da família, da empresa). Sem argumentos, lista as que ele lê hoje. Com `agendas` (os ids, como aparecem em Configurações da agenda > Integrar agenda > ID da agenda, ou no list_calendars do conector do Google do agente), troca a lista inteira; lista vazia volta a só a principal. Use quando o dono disser que tem outras agendas ou que um compromisso não apareceu.",
+    usaGoogle: true,
+    escreve: true,
+    exige: "rascunhar",
+    entrada: z.object({ agendas: z.array(z.string().min(3).max(300)).max(10).optional() }),
+    async rodar(a, deps) {
+      if (!deps.google) return "O Google não está ligado: ligue em Conexões.";
+      if (a.agendas) {
+        const limpas = [...new Set(a.agendas.map((x) => x.trim()).filter((x) => x && x !== "primary"))];
+        await gravarEstado(deps.db, CHAVE_AGENDAS, JSON.stringify(limpas));
+        deps.google.esquecerAgendas?.();
+      }
+      const indicadas = lerAgendasIndicadas(await lerEstado(deps.db, CHAVE_AGENDAS));
+      // Lê uma semana para dizer o nome de cada agenda e quais o Google recusou (sem acesso ou id errado).
+      const agora = new Date();
+      const evs = await deps.google.eventos(agora, new Date(agora.getTime() + 7 * 86400_000)).catch((err: unknown) => err);
+      if (!Array.isArray(evs)) return `Não consegui ler a agenda agora (${String((evs as Error)?.message ?? evs).slice(0, 160)}). As indicadas: ${indicadas.join(", ") || "nenhuma"}.`;
+      const comEvento = new Map<string, string>();
+      for (const e of evs) {
+        const m = /^(?:\d+~)?ag:([^:]+):/.exec(e.id);
+        if (m) comEvento.set(decodeURIComponent(m[1]), e.agenda ?? "");
+      }
+      const linhas = indicadas.map((id) => `- ${id}${comEvento.has(id) ? ` (${comEvento.get(id) || "com eventos esta semana"})` : " (sem eventos nos próximos 7 dias, ou sem acesso)"}`);
+      return [`O Teo lê a agenda principal${indicadas.length ? " e mais estas:" : ", e nenhuma outra."}`, ...linhas].join("\n");
     },
   }),
   ferramenta({

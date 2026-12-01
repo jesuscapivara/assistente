@@ -401,7 +401,7 @@ export default async function Landing() {
               </li>
             </ol>
             <p className="miudo" style={{ marginTop: 28 }}>
-              Quer mais? Ligue o Google: a agenda principal e as compartilhadas que você usa, para lembrar 30 minutos antes de cada reunião, resumir o dia e marcar,
+              Quer mais? Ligue o Google: a agenda principal e as compartilhadas que você indicar, para lembrar 30 minutos antes de cada reunião, resumir o dia e marcar,
               remarcar ou cancelar o que você pedir; os Contatos, só leitura, para reconhecer quem escreve e lembrar aniversários;
               e uma pasta do Teo no seu Drive, para guardar os arquivos que você mandar. Ou ligue o Outlook e o OneDrive da
               Microsoft. <Link href="/privacidade#google">Como o Teo usa os dados do Google</Link>.

@@ -183,12 +183,11 @@ const SECOES: SecaoLegal[] = [
             <strong>Sua identificação:</strong> o e-mail da conta Google, só para saber qual conta está ligada.
           </li>
           <li>
-            <strong>Google Agenda e Meet:</strong> ler os compromissos da agenda principal de cada conta Google que você liga e das agendas que você deixa marcadas no Google Agenda e pode editar, como a de um sócio ou a da família (título,
+            <strong>Google Agenda e Meet:</strong> ler os compromissos da agenda principal de cada conta Google que você liga e das outras agendas que você indicar ao Teo, como a de um sócio ou a da família (título,
             horário, local, descrição e convidados, pelo e-mail e pelo nome) para o lembrete 30 minutos antes, o acompanhamento depois
             da reunião, os resumos do dia e da semana e as respostas ao que você pergunta sobre a sua agenda; consultar horários livres; e criar, remarcar, cancelar e convidar pessoas para
-            eventos, com Meet, só quando você pede e aprova (o Google avisa os convidados por e-mail). Para saber quais agendas ler, o Teo
-            consulta a lista das suas agendas (nome e permissão), só leitura. Não lê agendas só de consulta (feriados, importadas), não
-            muda o compartilhamento de nenhuma agenda nem as configurações dela.
+            eventos, com Meet, só quando você pede e aprova (o Google avisa os convidados por e-mail). O Teo não consulta a lista das suas
+            agendas: lê só a principal e as que você indicar, e não muda o compartilhamento nem as configurações de nenhuma agenda.
           </li>
           <li>
             <strong>Contatos (só leitura):</strong> nomes, telefones, e-mails, aniversários e empresa, para reconhecer quem está escrevendo e
