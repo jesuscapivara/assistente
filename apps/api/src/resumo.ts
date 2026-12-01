@@ -1,7 +1,7 @@
 import type { Db } from "./db.js";
 import { eventoEmTexto } from "./ferramentas_google.js";
 import { dataCurta, relogio } from "./formato.js";
-import type { Email, Evento, Google } from "./google.js";
+import { causaDoErro, type Email, type Evento, type Google } from "./google.js";
 import type { Ia } from "./ia.js";
 import { diaMes, koreosDoDia, type KoreosDireto, type KoreosDoDia } from "./koreos.js";
 import { emailsOcultos, emailVisivel, pautaDoTexto, type Item } from "./pauta.js";
@@ -29,6 +29,11 @@ export interface Dia {
   emails: Email[];
   resolvidos: { descricao: string; contato: string; quando: Date }[];
   koreos: KoreosDoDia | null;
+  /**
+   * A agenda não pôde ser lida (rede ou Google fora). Sem isto, a lista vazia virava "agenda livre"
+   * num dia com reunião (01/12/2026).
+   */
+  agendaFalhou?: boolean;
   /** Na segunda: o que vence e as reuniões do resto da semana (depois de amanhã até domingo). */
   semana?: { compromissos: repo.Compromisso[]; eventos: Evento[] } | null;
 }
@@ -49,11 +54,18 @@ export async function coletarDia(deps: DepsResumo, agora = new Date()): Promise<
   let eventosHoje: Evento[] = [];
   let eventosAmanha: Evento[] = [];
   let emails: Email[] = [];
+  let agendaFalhou = false;
   if (deps.google) {
-    const evs = await deps.google.eventos(hoje0, depois0).catch(() => [] as Evento[]);
+    const evs = await deps.google.eventos(hoje0, depois0).catch((err: unknown) => {
+      console.warn(JSON.stringify({ level: 40, time: Date.now(), msg: "resumo: agenda não lida", ...causaDoErro(err) }));
+      agendaFalhou = true;
+      return [] as Evento[];
+    });
     eventosHoje = evs.filter((e) => e.inicio < amanha0);
     eventosAmanha = evs.filter((e) => e.inicio >= amanha0);
-    // Só a caixa principal: promoção e rede social não pedem nada de ninguém.
+    // Só a caixa principal: promoção e rede social não pedem nada de ninguém. Sem o Gmail nos
+    // escopos (o produto), `emails` é a caixa encaminhada ao Teo (comCaixaEncaminhada, index.ts):
+    // nada aqui chama a API do Gmail.
     emails = await deps.google.emails("in:inbox is:unread category:primary newer_than:2d", 8).catch(() => [] as Email[]);
     const ocultos = await emailsOcultos(deps.db);
     emails = emails.filter((e) => emailVisivel(ocultos, e.id, agora));
@@ -81,7 +93,12 @@ export async function coletarDia(deps: DepsResumo, agora = new Date()): Promise<
   if (new Intl.DateTimeFormat("en-US", { timeZone: deps.fuso, weekday: "short" }).format(agora) === "Mon") {
     const fimDaSemana = new Date(hoje0.getTime() + 7 * 24 * 3600_000);
     const daSemana = (await repo.compromissosAbertos(deps.db, fimDaSemana)).filter((c) => c.quando && new Date(c.quando) >= depois0);
-    const eventosDaSemana = deps.google ? await deps.google.eventos(depois0, fimDaSemana).catch(() => [] as Evento[]) : [];
+    const eventosDaSemana = deps.google
+      ? await deps.google.eventos(depois0, fimDaSemana).catch(() => {
+          agendaFalhou = true;
+          return [] as Evento[];
+        })
+      : [];
     if (daSemana.length || eventosDaSemana.length) semana = { compromissos: daSemana, eventos: eventosDaSemana };
   }
 
@@ -97,6 +114,7 @@ export async function coletarDia(deps: DepsResumo, agora = new Date()): Promise<
     emails,
     resolvidos,
     koreos,
+    agendaFalhou,
   };
 }
 
@@ -154,6 +172,7 @@ export function resumoEmTexto(dia: Dia, dono: string, fuso: string): { texto: st
     ];
     blocos.push(`🗓️ *Sua semana*\n${linhasDaSemana.join("\n")}`);
   }
+  if (dia.agendaFalhou) blocos.push("⚠️ *Não consegui ler a sua agenda agora.* Confira no Google Agenda; tento de novo nos lembretes.");
   if (dia.eventosHoje.length) blocos.push(`*Na agenda hoje*\n${dia.eventosHoje.map((e) => eventoEmTexto(e, fuso)).join("\n")}`);
   if (dia.datas.length) {
     blocos.push(

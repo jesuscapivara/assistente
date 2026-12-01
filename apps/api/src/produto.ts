@@ -6,7 +6,8 @@
  * roda o `index.ts` com o ambiente dela (ver `assistentes.ts`).
  */
 import { numeroEmOutraConta, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "./indicacao.js";
-import { limitesDo, situacaoDoUso } from "./franquia.js";
+import { limitesDosDireitos, situacaoDoUso } from "./franquia.js";
+import { ehPlano, ehRecurso, RECURSOS, recursosDoCatalogo, type AjusteDeDireitos } from "./planos.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
@@ -32,7 +33,7 @@ import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
-import { AsaasErro, criarCobranca, TOLERANCIA_DIAS, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
+import { AsaasErro, criarCobranca, definirSegredoDoHash, TOLERANCIA_DIAS, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
 import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
 import { criarFrota } from "./frota.js";
 import { MODELO_TRANSCRICAO_NUVEM, transcrever } from "./transcricao.js";
@@ -49,6 +50,9 @@ import { opcoesDePerfil, perfilEfetivo, perfilValido } from "./perfis.js";
 import { lerOabs, oabEmTexto } from "./djen.js";
 import { chavePropriaPermitida, finalDaChave, listaDePermitidos, SEM_LIMITE, validarChaveAnthropic } from "./chave_propria.js";
 import { planoFixoDaInstancia } from "./planos.js";
+import { funil, registrarEvento } from "./medicao.js";
+import { ESCOPOS_GOOGLE_PRODUTO } from "./escopos_google.js";
+import { consultarEventos, criarRegistro } from "./registro.js";
 
 const cfg = z
   .object({
@@ -88,6 +92,13 @@ const cfg = z
     // Chat da equipe no Telegram (o mesmo dos avisos de deploy do KoreOS): estorno manual.
     TEO_EQUIPE_CHAT_ID: z.string().optional(),
     TEO_COBRANCA: z.enum(["0", "1"]).default("0"),
+    // Vagas da turma (cobranca.ts); vazio ou 0, sem limite.
+    TEO_VAGAS: z.coerce.number().int().min(0).default(0),
+    TEO_VAGAS_FORA: z.string().default(""),
+    // GA4 e pixel da Meta do site (medicao.ts): sem o id, o site não carrega nada de terceiros. Só
+    // carregam depois do aceite da pessoa no aviso de cookies.
+    TEO_GA_ID: z.string().regex(/^G-[A-Z0-9]{4,16}$/).optional(),
+    TEO_META_PIXEL_ID: z.string().regex(/^\d{6,20}$/).optional(),
     // E-mail por encaminhamento: o webhook "email.received" do Resend chama
     // /api/teo/resend/entrada/<TEO_EMAIL_ENTRADA_TOKEN>. Sem o token, a entrada fica desligada.
     TEO_EMAIL_ENTRADA_TOKEN: z.string().min(24).optional(),
@@ -108,12 +119,34 @@ const cfg = z
       .string()
       .optional()
       .refine((v) => !v || perfilValido(v), { message: "perfil desconhecido (veja apps/api/src/perfis.ts)" }),
+    // Registro (registro.ts): pasta dos arquivos do dia (o compose monta ./logs aqui; o backup leva
+    // ao bucket) e o Teo que recebe os alertas (o id do assistente do Lucas). Sem o id, os alertas
+    // vão ao chat da equipe no Telegram.
+    LOG_PASTA: z.string().optional(),
+    TEO_ALERTAS_ASSISTENTE: z.string().regex(/^[0-9a-f]{12}$/).optional(),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== "")));
 
 const db = abrirDb(cfg.DATABASE_URL);
 const aplicadas = await migrar(db, pastaMigracoesProduto);
 const cofre = criarCofre(cfg.BETTER_AUTH_SECRET);
+
+// Registro e alertas (registro.ts): tudo que o produto e os assistentes escrevem no log passa por
+// aqui. O alerta vai ao Teo do Lucas pela central (montada mais abaixo) ou, sem ele, à equipe.
+const registro = criarRegistro({
+  db,
+  pasta: cfg.LOG_PASTA,
+  nomeDe: async (id) => {
+    const r = await db.query<{ nome: string }>("SELECT nome FROM assistentes WHERE id = $1", [id]);
+    return r.rows[0]?.nome.split(/\s+/)[0] ?? null;
+  },
+  alertar: async (texto) => {
+    const canais = cfg.TEO_ALERTAS_ASSISTENTE ? await central.entregar(cfg.TEO_ALERTAS_ASSISTENTE, { texto }).catch(() => []) : [];
+    if (!canais.length && cfg.TEO_TELEGRAM_BOT_TOKEN && cfg.TEO_EQUIPE_CHAT_ID) await criarTelegram(cfg.TEO_TELEGRAM_BOT_TOKEN, cfg.TEO_EQUIPE_CHAT_ID).enviarTexto(texto);
+  },
+});
+const lerLogDoProduto = registro.leitor();
+const pararRegistro = registro.iniciar();
 const origem = new URL(cfg.URL_PUBLICA).origin;
 
 const convidados = cfg.CADASTRO_PERMITIDO.split(",").filter((s) => s.trim());
@@ -137,6 +170,12 @@ const app = criarServidor({
   webhookToken: crypto.randomUUID() + crypto.randomUUID(),
   aoEvento: async () => {},
   auth: { handler: auth.handler, urlPublica: cfg.URL_PUBLICA },
+  logStream: {
+    write(linha: string) {
+      process.stdout.write(linha);
+      lerLogDoProduto(linha);
+    },
+  },
 });
 
 const evolution = cfg.EVOLUTION_GLOBAL_API_KEY ? criarEvolutionAdmin(cfg.EVOLUTION_API_URL, cfg.EVOLUTION_GLOBAL_API_KEY) : null;
@@ -157,6 +196,7 @@ const supervisor = criarSupervisor({
   planoFixo,
   // Instância fixa no Completo e sem cobrança (o Fólio): a franquia não corta (o teto é IA_TETO_DIARIO_USD).
   usoLivre: !cobrancaLigada && planoFixo === "completo",
+  registro,
 });
 
 // ─── Rotas do app (/api/teo/*): sessão do Better Auth e, no POST, a origem do Teo ───
@@ -367,10 +407,10 @@ interface Provedor {
 }
 
 /**
- * Escopos: o que um usuário comum tem de cada suíte. Google: Gmail (ler, organizar,
- * rascunhos), Agenda, Drive, Docs, Planilhas, Apresentações, Contatos e Tarefas.
- * Microsoft: Outlook (e-mail e agenda), Contatos, OneDrive e To Do. Enviar e-mail fica
- * nas travas do assistente (só para endereço que o dono digitou), não no escopo.
+ * Escopos: Google, só o que o Teo usa sozinho (agendas que a pessoa usa, livre/ocupado, contatos em
+ * leitura e a pasta do Teo no Drive; ver escopos_google.ts). Microsoft: Outlook (e-mail e
+ * agenda), Contatos, OneDrive e To Do. Enviar e-mail fica nas travas do
+ * assistente (só para endereço que o dono digitou), não no escopo.
  */
 const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
   google:
@@ -382,20 +422,10 @@ const PROVEDORES: Record<"google" | "microsoft", Provedor | null> = {
           revogar: (refresh) => fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refresh)}`, { method: "POST" }),
           clientId: cfg.GOOGLE_CLIENT_ID,
           clientSecret: cfg.GOOGLE_CLIENT_SECRET,
-          escopos: [
-            "openid",
-            "email",
-            // Sem Gmail e sem o Drive inteiro (28/11/2026): são escopos restritos, e a verificação
-            // exige avaliação de segurança paga todo ano. E-mail é com o conector do Gmail do
-            // agente da pessoa, mais o encaminhamento ao Teo (caixa_email.ts); no Drive, o Teo
-            // trabalha na pasta que ele mesmo cria (drive.file).
-            // Só o que o Teo usa sozinho (29/11/2026): agenda (com o Meet dos eventos), contatos para as
-            // fichas e aniversários, e a pasta do Teo no Drive. Docs, Planilhas, Apresentações e Tarefas
-            // ficam com o conector do Google do agente da pessoa.
-            "https://www.googleapis.com/auth/calendar",
-            "https://www.googleapis.com/auth/contacts.readonly",
-            "https://www.googleapis.com/auth/drive.file",
-          ],
+          // Escopo mínimo (verificação do Google, 30/11/2026): eventos (calendar.events), livre/ocupado
+          // (calendar.freebusy), nunca `auth/calendar` nem a lista das agendas (a pessoa indica as outras). A lista e o porquê de
+          // cada escopo ficam em escopos_google.ts, onde o teste confere.
+          escopos: ESCOPOS_GOOGLE_PRODUTO,
           // consent: garante o refresh token mesmo para quem já autorizou antes.
           extras: { access_type: "offline", prompt: "consent select_account", include_granted_scopes: "false" },
         }
@@ -835,7 +865,8 @@ app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLi
 // Ditado do site (o mesmo jeito do assistente do KoreOS, useAssistantSpeech): o navegador grava
 // e manda o áudio cru; aqui ele vira texto no Whisper da VM, com a OpenAI de reserva. Nada é
 // guardado. Com sessão, até 20 por minuto por pessoa e 25 MB (90 s de fala cabem com folga).
-app.addContentTypeParser(/^audio\//, { parseAs: "buffer", bodyLimit: 25 * 1024 * 1024 }, (_req, corpo, feito) => feito(null, corpo));
+// 90 s de fala (o limite da gravação) dão menos de 1 MB em Opus; 2 MB deixa folga sem virar transcritor de arquivos.
+app.addContentTypeParser(/^audio\//, { parseAs: "buffer", bodyLimit: 2 * 1024 * 1024 }, (_req, corpo, feito) => feito(null, corpo));
 const ditados = new Map<string, number[]>();
 app.post("/api/teo/transcrever", async (req, reply) => {
   const user = await usuarioDa(req);
@@ -845,11 +876,26 @@ app.post("/api/teo/transcrever", async (req, reply) => {
   const recentes = (ditados.get(user.id) ?? []).filter((t) => agora - t < 60_000);
   if (recentes.length >= 20) return reply.code(429).send({ message: "Muitas gravações em sequência. Aguarde um instante." });
   ditados.set(user.id, [...recentes, agora]);
+  // Teto diário no banco: a OpenAI custa por minuto. Sem acesso pago (no começo, antes de assinar) o ditado
+  // vale para testar; quem paga usa à vontade dentro de um teto alto. Por IP também, contra um script com várias contas.
+  const pago = await cobranca.temAcesso(user.id).catch(() => false);
+  const ip = ipDoCliente(req);
+  // Conta o tamanho do áudio (a OpenAI cobra por minuto), não só os pedidos: ~40 MB por dia são perto
+  // de uma hora de fala para quem paga; sem pagar, uns poucos minutos para testar.
+  const hoje = async (chave: string) =>
+    (await db.query<{ n: number; bytes: number }>("SELECT count(*)::int AS n, COALESCE(sum(bytes), 0)::int AS bytes FROM ditados WHERE chave = $1 AND em > now() - interval '24 hours'", [chave])).rows[0] ?? { n: 0, bytes: 0 };
   const corpo = req.body;
   const tipo = String(req.headers["content-type"] ?? "").split(";")[0].trim();
   if (!Buffer.isBuffer(corpo) || corpo.length < 800 || !tipo.startsWith("audio/")) {
     return reply.code(400).send({ message: "Áudio incompleto. Fale um pouco mais e tente de novo." });
   }
+  const daConta = await hoje(`u:${user.id}`);
+  const doIp = ip ? await hoje(`ip:${ip}`) : { n: 0, bytes: 0 };
+  const teto = pago ? { n: 300, bytes: 40 * 1024 * 1024 } : { n: 15, bytes: 3 * 1024 * 1024 };
+  if (daConta.n >= teto.n || daConta.bytes + corpo.length > teto.bytes || doIp.n >= 400 || doIp.bytes + corpo.length > 120 * 1024 * 1024)
+    return reply.code(429).send({ message: pago ? "Você usou muito o ditado hoje. Ele volta amanhã." : "O ditado fica livre depois de assinar. Por hoje, digite." });
+  // Conta só o áudio que vai mesmo para a transcrição.
+  for (const k of [`u:${user.id}`, ip ? `ip:${ip}` : ""]) if (k) await db.query("INSERT INTO ditados (chave, bytes) VALUES ($1, $2)", [k, corpo.length]).catch(() => undefined);
   // Ao contrário do áudio do WhatsApp (fila de fundo, Whisper local primeiro), aqui a pessoa está
   // esperando na tela: a OpenAI responde em 1 a 2 s e o Whisper da VM levou 17 s numa frase
   // (29/11/2026). Então a OpenAI vem primeiro e o local é a reserva.
@@ -1120,9 +1166,10 @@ app.get("/api/teo/uso", async (req, reply) => {
   reply.header("Cache-Control", "no-store");
   const { plano, pacote_ia } = await cobranca.situacao(a.user_id);
   // Com a chave própria ou sem cobrança, o processo não tem limite (chave_propria.ts): o card fica em 0%.
+  // Os outros, pelos direitos do plano (com o ajuste da conta no admin).
   const conta = await dadosDaConta(db, a.user_id).catch(() => ({}) as DadosDaConta);
   const comChave = Boolean(conta.chave && chavePropriaPermitida(conta.email, permitidosChave));
-  const limites = comChave || !cobrancaLigada ? SEM_LIMITE : limitesDo(plano, 1, pacote_ia);
+  const limites = comChave || !cobrancaLigada ? SEM_LIMITE : limitesDosDireitos(await cobranca.direitos(a.user_id));
   const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limites)).catch(() => null);
   return s ? { plano, pacote_ia, ...s } : { plano, pacote_ia, pct_dia: 0, pct_semana: 0, renova_dia: null, renova_semana: null, esgotado: null };
 });
@@ -1196,6 +1243,9 @@ function ipDoCliente(req: { headers: Record<string, unknown>; ip: string }): str
   return bruto.split(",")[0].trim() || undefined;
 }
 
+// CPF e número guardados como hash (garantias usadas), com um segredo do cofre.
+definirSegredoDoHash(cofre.derivar("garantias-usadas"));
+
 const cobranca = criarCobranca({
   db,
   alertar: avisarEquipe,
@@ -1207,12 +1257,14 @@ const cobranca = criarCobranca({
   ligada: cobrancaLigada,
   planoFixo,
   convidados,
+  vagas: cfg.TEO_VAGAS,
+  vagasFora: cfg.TEO_VAGAS_FORA.split(","),
 });
 
 // Indique e ganhe (indicacao.ts): o mês de quem indicou sai quando o indicado pagou e passou a
 // garantia sem cancelar. Confere a cada hora.
 async function recompensarIndicacoes() {
-  const feitas = await recompensarVencidas(db, cfg.TEO_GARANTIA_DIAS, (id) => cobranca.adiarProximaCobranca(id)).catch((err) => {
+  const feitas = await recompensarVencidas(db, cfg.TEO_GARANTIA_DIAS, (id) => cobranca.adiarProximaCobranca(id), new Date(), avisarEquipe).catch((err) => {
     app.log.warn({ err: String(err).slice(0, 200) }, "recompensa de indicação falhou");
     return [];
   });
@@ -1220,7 +1272,7 @@ async function recompensarIndicacoes() {
 }
 setInterval(() => void recompensarIndicacoes(), 60 * 60_000).unref();
 
-// Conciliação com o Asaas (cobranca.conciliar): pagamento que o webhook perdeu, inadimplência de 15
+// Conciliação com o Asaas (cobranca.conciliar): pagamento que o webhook perdeu, inadimplência de 2
 // dias úteis, plano pedido que começa, diferença de troca pendente e devoluções da garantia. A cada 15 min.
 async function conciliarCobranca() {
   const mudaram = await cobranca.conciliar().catch((err) => {
@@ -1315,13 +1367,10 @@ app.get<{ Querystring: { plano?: string; ciclo?: string; pacote?: string } }>("/
  * Recusas de cartão por conta e por IP (em memória: reiniciar zera). Sem limite, o checkout servia para
  * testar cartão roubado na conta do Asaas, que é a mesma do KoreOS (risco de bloqueio e de chargeback).
  */
-const recusasDeCartao = new Map<string, number[]>();
 const LIMITE_RECUSAS_HORA = 5;
-function recusasRecentes(chave: string): number {
-  const agora = Date.now();
-  const lista = (recusasDeCartao.get(chave) ?? []).filter((t) => agora - t < 3600_000);
-  recusasDeCartao.set(chave, lista);
-  return lista.length;
+async function recusasRecentes(chave: string): Promise<number> {
+  const r = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM recusas_cartao WHERE chave = $1 AND em > now() - interval '1 hour'", [chave]);
+  return r.rows[0]?.n ?? 0;
 }
 
 app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async (req, reply) => {
@@ -1335,7 +1384,7 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
     // Cartão só com o e-mail confirmado (Pix e boleto não, que não servem para testar cartão).
     if (!user.emailVerified)
       return reply.code(403).send({ code: "EMAIL_NAO_CONFIRMADO", message: "Confirme o seu e-mail para pagar com cartão (mandamos um link). Pix e boleto já funcionam." });
-    if (recusasRecentes(`u:${user.id}`) >= LIMITE_RECUSAS_HORA || (ip && recusasRecentes(`ip:${ip}`) >= LIMITE_RECUSAS_HORA))
+    if ((await recusasRecentes(`u:${user.id}`)) >= LIMITE_RECUSAS_HORA || (ip && (await recusasRecentes(`ip:${ip}`)) >= LIMITE_RECUSAS_HORA))
       return reply.code(429).send({ code: "MUITAS_RECUSAS", message: "Muitas tentativas com cartão recusado. Tente de novo em uma hora, ou pague por Pix." });
   }
   const r = await cobranca.assinar(
@@ -1348,16 +1397,64 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
       cartao: (b.cartao ?? undefined) as PedidoDeAssinatura["cartao"],
       titular: (b.titular ?? undefined) as PedidoDeAssinatura["titular"],
       remoteIp: ip || undefined,
+      cupom: typeof b.cupom === "string" ? b.cupom : undefined,
     },
   );
   reply.header("Cache-Control", "no-store");
   if (!r.ok) {
-    if (r.code === "CARTAO_RECUSADO") for (const chave of [`u:${user.id}`, ip ? `ip:${ip}` : ""]) if (chave) recusasDeCartao.set(chave, [...(recusasDeCartao.get(chave) ?? []), Date.now()]);
+    if (r.code === "CARTAO_RECUSADO")
+      for (const chave of [`u:${user.id}`, ip ? `ip:${ip}` : ""]) if (chave) await db.query("INSERT INTO recusas_cartao (chave) VALUES ($1)", [chave]).catch(() => undefined);
     req.log.warn({ usuario: user.id, code: r.code }, `checkout do ${MARCA.nome} recusado`);
     return reply.code(r.status).send({ code: r.code, message: r.message });
   }
   req.log.info({ usuario: user.id, forma: r.forma, situacao: r.situacao }, `checkout do ${MARCA.nome}`);
   return r;
+});
+
+// Medição do site (medicao.ts): visita, clique e cadastro, sem cookie de terceiros. Público (o site
+// manda antes do login); a conta só entra no "cadastro", pela sessão. Responde 204 sempre: quem manda
+// lixo não aprende nada.
+app.post<{ Body: Record<string, unknown> }>("/api/teo/medir", async (req, reply) => {
+  if (!origemConfere(req)) return reply.code(204).send();
+  const corpo = req.body && typeof req.body === "object" ? req.body : {};
+  const user = corpo.evento === "cadastro" ? await usuarioDa(req) : null;
+  await registrarEvento(db, corpo, user?.id ?? null).catch((err) => req.log.warn({ err }, "medição do site"));
+  return reply.code(204).send();
+});
+// Os ids do GA4 e do pixel (públicos por natureza: vão no HTML de qualquer site que os usa).
+app.get("/api/teo/medicao/config", async (_req, reply) => {
+  reply.header("Cache-Control", "public, max-age=300");
+  return { ga: cfg.TEO_GA_ID ?? null, pixel: cfg.TEO_META_PIXEL_ID ?? null };
+});
+app.get<{ Querystring: { dias?: string } }>("/api/teo/admin/funil", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  reply.header("Cache-Control", "no-store");
+  return funil(db, Number(req.query.dias ?? 30));
+});
+
+// Os planos com a promoção do dia, sem login: o site mostra o preço de fundador antes do cadastro
+// (lançamento, 30/11/2026), e quantas vagas da turma sobram. Preço e vagas são públicos; nada de
+// conta, cupom ou assinatura sai daqui.
+app.get("/api/teo/catalogo", async (_req, reply) => {
+  await cobranca.precos.atualizar();
+  reply.header("Cache-Control", "public, max-age=60");
+  const restantes = await cobranca.vagasRestantes();
+  return { planos: cobranca.precos.catalogoComPromocao(), vagas: restantes === null ? null : { total: cfg.TEO_VAGAS, restantes } };
+});
+
+// Confere o cupom antes de pagar: o valor com desconto e por quanto tempo (o checkout confere de novo).
+const conferidasDeCupom = new Map<string, number[]>();
+app.get<{ Querystring: { codigo?: string; plano?: string; ciclo?: string; forma?: string } }>("/api/teo/cupom", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
+  // Sem isto, dava para descobrir códigos por tentativa.
+  const agora = Date.now();
+  const recentes = (conferidasDeCupom.get(user.id) ?? []).filter((t) => agora - t < 600_000);
+  if (recentes.length >= 15) return reply.code(429).send({ code: "MUITAS_TENTATIVAS", message: "Muitas tentativas. Tente de novo em alguns minutos." });
+  conferidasDeCupom.set(user.id, [...recentes, agora]);
+  reply.header("Cache-Control", "no-store");
+  const r = await cobranca.conferirCupom(user.id, req.query.codigo, req.query.plano, req.query.ciclo, req.query.forma);
+  return r.ok ? r : reply.code(400).send({ code: r.code, message: r.message });
 });
 
 app.post<{ Body: { motivo?: unknown; reembolso?: unknown } }>("/api/teo/assinatura/cancelar", async (req, reply) => {
@@ -1433,11 +1530,108 @@ async function reiniciarNoPlanoNovo(usuarioId: string): Promise<void> {
 
 // Admin do KoreOS (aba Teo), servidor a servidor com TEO_ADMIN_TOKEN: a chave fica no servidor
 // do admin (Vercel), nunca no navegador. Chave errada responde 404 (não anuncia a rota).
+/** Quem fez a mudança no admin (o admin manda o e-mail no cabeçalho; só para o registro). */
+function quemNoAdmin(req: { headers: Record<string, unknown> }): string {
+  return String(req.headers["x-admin-email"] ?? "admin").slice(0, 120);
+}
+
 function adminConfere(req: { headers: Record<string, unknown> }): boolean {
   const esperado = Buffer.from(cfg.TEO_ADMIN_TOKEN ?? "");
   const recebido = Buffer.from(String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
   return Boolean(esperado.length) && recebido.length === esperado.length && timingSafeEqual(recebido, esperado);
 }
+
+// Devoluções que a equipe faz à mão (boleto, estorno negado) e as que esperam autorização no Asaas.
+// Avisos e erros do registro (registro.ts), por assistente e período: o que antes pedia ssh e grep.
+// ?assistente=<id>&desde=<ISO>&ate=<ISO>&nivel=40|50&busca=<texto da msg>&limite=200
+app.get<{ Querystring: Record<string, string | undefined> }>("/api/teo/admin/erros", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const q = req.query;
+  const data = (s?: string) => (s && !Number.isNaN(Date.parse(s)) ? new Date(s) : undefined);
+  reply.header("Cache-Control", "no-store");
+  return consultarEventos(db, {
+    assistente: q.assistente && /^[0-9a-f]{12}$/.test(q.assistente) ? q.assistente : undefined,
+    desde: data(q.desde) ?? new Date(Date.now() - 24 * 3600_000),
+    ate: data(q.ate),
+    nivelMinimo: q.nivel === "50" ? 50 : 40,
+    busca: q.busca?.slice(0, 100) || undefined,
+    limite: Number(q.limite) || undefined,
+  });
+});
+
+app.get("/api/teo/admin/devolucoes", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  return { devolucoes: await cobranca.devolucoesPendentes() };
+});
+app.post<{ Params: { pagamento: string } }>("/api/teo/admin/devolucoes/:pagamento/devolvido", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const ok = await cobranca.marcarDevolvido(req.params.pagamento);
+  return ok ? { ok: true } : reply.code(404).send({ code: "NAO_ACHEI", message: "Não há devolução manual pendente com esse id." });
+});
+
+// Preço, promoção, cupom e direitos (como no admin do KoreOS): o preço cheio e os recursos de cada
+// plano são do código; a promoção, os cupons e o ajuste de cada conta, do admin.
+app.get("/api/teo/admin/catalogo", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  reply.header("Cache-Control", "no-store");
+  return { promocoes: await cobranca.precos.listarPromocoes(), recursos: RECURSOS, planos: recursosDoCatalogo() };
+});
+app.put<{ Params: { plano: string }; Body: Record<string, unknown> }>("/api/teo/admin/promocoes/:plano", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  if (!ehPlano(req.params.plano)) return reply.code(400).send({ code: "PLANO_INVALIDO", message: "Plano inválido." });
+  const r = await cobranca.precos.salvarPromocao(req.params.plano, req.body ?? {}, quemNoAdmin(req));
+  if (!r.ok) return reply.code(400).send({ code: "PROMOCAO_INVALIDA", message: r.erro });
+  req.log.info({ plano: req.params.plano, quem: quemNoAdmin(req) }, "promoção do Teo salva");
+  return { promocoes: await cobranca.precos.listarPromocoes() };
+});
+app.get("/api/teo/admin/cupons", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  reply.header("Cache-Control", "no-store");
+  return { cupons: await cobranca.precos.listarCupons() };
+});
+app.post<{ Body: Record<string, unknown> }>("/api/teo/admin/cupons", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const r = await cobranca.precos.criarCupom(req.body ?? {}, quemNoAdmin(req));
+  if (!r.ok) return reply.code(400).send({ code: "CUPOM_INVALIDO", message: r.erro });
+  req.log.info({ codigo: r.cupom.codigo, quem: quemNoAdmin(req) }, "cupom do Teo criado");
+  return { cupom: r.cupom };
+});
+app.patch<{ Params: { codigo: string }; Body: Record<string, unknown> }>("/api/teo/admin/cupons/:codigo", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const r = await cobranca.precos.alterarCupom(req.params.codigo, req.body ?? {});
+  if (!r.ok) return reply.code(r.status ?? 400).send({ code: "CUPOM_INVALIDO", message: r.erro });
+  req.log.info({ codigo: r.cupom.codigo, quem: quemNoAdmin(req) }, "cupom do Teo alterado");
+  return { cupom: r.cupom };
+});
+app.get<{ Params: { usuario: string } }>("/api/teo/admin/assinantes/:usuario/direitos", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  reply.header("Cache-Control", "no-store");
+  const existe = await db.query('SELECT 1 FROM "user" WHERE id = $1', [req.params.usuario]);
+  if (!existe.rowCount) return reply.code(404).send({ code: "SEM_CONTA", message: "Conta não encontrada." });
+  return { direitos: await cobranca.direitos(req.params.usuario), ajuste: await cobranca.ajusteDeDireitos(req.params.usuario), recursos: RECURSOS };
+});
+app.put<{ Params: { usuario: string }; Body: { recursos?: unknown; limites?: unknown; nota?: unknown } }>("/api/teo/admin/assinantes/:usuario/direitos", async (req, reply) => {
+  if (!adminConfere(req)) return reply.code(404).send();
+  const existe = await db.query('SELECT 1 FROM "user" WHERE id = $1', [req.params.usuario]);
+  if (!existe.rowCount) return reply.code(404).send({ code: "SEM_CONTA", message: "Conta não encontrada." });
+  // Só o que existe: recurso true/false (ausente segue o plano) e limite em dólares de 0 a 50 (ausente segue o plano).
+  const recursos: NonNullable<AjusteDeDireitos["recursos"]> = {};
+  for (const [k, v] of Object.entries((req.body?.recursos ?? {}) as Record<string, unknown>)) if (ehRecurso(k) && typeof v === "boolean") recursos[k] = v;
+  const limites: NonNullable<AjusteDeDireitos["limites"]> = {};
+  for (const k of ["iaDiaUsd", "iaSemanaUsd"] as const) {
+    const v = (req.body?.limites as Record<string, unknown> | undefined)?.[k];
+    if (v === undefined || v === null || v === "") continue;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 50) return reply.code(400).send({ code: "LIMITE_INVALIDO", message: "Limite de IA: de 0 a 50 dólares." });
+    limites[k] = n;
+  }
+  const nota = req.body?.nota ? String(req.body.nota).slice(0, 200) : null;
+  const direitos = await cobranca.ajustarDireitos(req.params.usuario, { recursos, limites }, nota, quemNoAdmin(req));
+  req.log.info({ usuario: req.params.usuario, quem: quemNoAdmin(req) }, "direitos do Teo ajustados pelo admin");
+  // O assistente rodando reinicia para pegar os direitos novos (cérebro e franquia).
+  await reiniciarNoPlanoNovo(req.params.usuario);
+  return { direitos };
+});
 
 app.get("/api/teo/admin/assinantes", async (req, reply) => {
   if (!adminConfere(req)) return reply.code(404).send();
@@ -1716,6 +1910,8 @@ app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero
   const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [req.params.id])).rows[0];
   if (!a || !numero) return { ok: true };
   const r = await registrarNumero(db, a.user_id, numero);
+  // Comprovado: se este WhatsApp já usou a garantia nos últimos 12 meses, a garantia desta conta acaba.
+  if (r.ok && (await cobranca.reconferirGarantia(a.user_id).catch(() => false))) req.log.warn({ assistente: a.id }, "garantia anulada: WhatsApp já usou uma");
   // O mesmo número digitado: só fica comprovado (e passa a valer para a indicação).
   if (r.ok && numero === a.numero) return { ok: true };
   if (!r.ok) {
@@ -1807,7 +2003,8 @@ app.post("/api/teo/avisos/testar", async (req, reply) => {
 await app.listen({ port: cfg.PORT, host: "0.0.0.0" });
 const pararTelegramDoTeo = central.ouvirTelegram();
 process.on("SIGTERM", () => pararTelegramDoTeo());
-const n = await supervisor.iniciarTodos();
+// Só quem tem acesso: sem isto, a cada deploy quem não paga rodava (e lia com IA) até o vigia parar.
+const n = await supervisor.iniciarTodos((a) => cobranca.temAcesso(a.user_id).catch(() => false));
 app.log.info({ assistentes: n }, "assistentes iniciados");
 
 // Vigia do WhatsApp: a cada 3 min confere a sessão de cada número conectado na Evolution
@@ -1829,7 +2026,8 @@ async function vigiarConexoes() {
         // Teste acabou ou pagamento em atraso além da tolerância: o assistente para (a memória fica).
         await central.entregar(a.id, { texto: `O ${MARCA.nome} está sem assinatura ativa. Para ele voltar a ler e avisar, assine em ${origem}/ajustes.` }).catch(() => []);
         supervisor.parar(a.id);
-        app.log.info({ assistente: a.id }, "assistente parado: sem assinatura");
+        // warn: entra no registro e alerta (o Teo do Heber parou assim sem ninguém saber, 01/12).
+        app.log.warn({ assistente: a.id }, "assistente parado: sem assinatura");
       }
       if (pode && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
     } catch (err) {
@@ -1875,6 +2073,8 @@ setInterval(() => void cuidarDaFrota(), 60_000).unref();
 for (const sinal of ["SIGTERM", "SIGINT"] as const) {
   process.on(sinal, async () => {
     supervisor.pararTodos();
+    pararRegistro();
+    await registro.fechar().catch(() => undefined);
     await app.close();
     await db.end();
     process.exit(0);

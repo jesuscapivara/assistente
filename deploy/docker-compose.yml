@@ -72,6 +72,11 @@ services:
       DATABASE_URL: postgres://assistente:${POSTGRES_PASSWORD}@db:5432/assistente
       EVOLUTION_API_URL: http://evolution:8080
       URL_INTERNA: http://api:3100
+      # Registro (registro.ts): arquivo do dia, saneado, 30 dias. Volume próprio: sobrevive ao
+      # deploy; o backup copia para o bucket de hora em hora.
+      LOG_PASTA: /logs
+    volumes:
+      - logs:/logs
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
@@ -207,6 +212,7 @@ services:
     volumes:
       - ./backups:/backups
       - ./evolution.env:/run/evolution.env:ro
+      - logs:/logs:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -217,7 +223,10 @@ services:
         dia=$$(date +%Y-%m-%d_%H%M)
         pg_dump -h db -U assistente assistente | gzip > /backups/assistente-$$dia.sql.gz.tmp
         mv /backups/assistente-$$dia.sql.gz.tmp /backups/assistente-$$dia.sql.gz
-        . /run/evolution.env
+        # Sem o \r: um evolution.env salvo no Windows (CRLF) virava usuário "evolution\r" e o
+        # dump da Evolution falhava toda noite (Fólio, 01/12/2026).
+        tr -d '\r' < /run/evolution.env > /tmp/evolution.env
+        . /tmp/evolution.env
         # Os bancos da Evolution só existem com o perfil whatsapp ligado.
         getent hosts evolution-db >/dev/null && for b in evogo_auth evogo_users; do
           PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -h evolution-db -U "$$POSTGRES_USER" $$b | gzip > /backups/$$b-$$dia.sql.gz.tmp
@@ -233,14 +242,23 @@ services:
         fi
         FIM
         chmod +x /usr/local/bin/dump
+        # Registro do Teo (registro.ts): de hora em hora para logs/ no bucket. O "delete --min-age 30d"
+        # do dump vale para o bucket inteiro, então os logs também ficam 30 dias lá.
+        cat > /usr/local/bin/logs <<'FIM'
+        #!/bin/sh
+        [ -n "$$BACKUP_S3_BUCKET" ] || exit 0
+        rclone copy /logs "destino:$$BACKUP_S3_BUCKET/logs" --include 'teo-*.jsonl*' -q && echo "logs no bucket: $$(date +%H:%M)"
+        FIM
+        chmod +x /usr/local/bin/logs
         dump
-        echo '30 3 * * * /usr/local/bin/dump' | crontab -
+        printf '30 3 * * * /usr/local/bin/dump\n7 * * * * /usr/local/bin/logs\n' | crontab -
         exec crond -f -l 8
     logging: *log
     networks: [interna]
 
 volumes:
   dados:
+  logs:
   whisper_modelos:
   evolution_db:
   evolution_dados:

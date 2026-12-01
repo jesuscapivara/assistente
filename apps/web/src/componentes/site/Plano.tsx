@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { CATALOGO_PADRAO, precoNoCard, TEXTO_DO_PLANO, type Ciclo, type IdPlano } from "@/lib/planosTeo";
+import { useEffect, useState } from "react";
+import { CATALOGO_PADRAO, precoNoCard, TEXTO_DO_PLANO, type Ciclo, type IdPlano, type PlanoDoCatalogo } from "@/lib/planosTeo";
 import { DIAS_GARANTIA } from "./constantes";
 
 /** Lembra no navegador o plano que a pessoa escolheu no site: a tela de assinar abre nele. */
@@ -14,6 +14,18 @@ export const CHAVE_PLANO_ESCOLHIDO = "teo_plano_escolhido";
  */
 export function Plano() {
   const [ciclo, setCiclo] = useState<Ciclo>("anual");
+  // Começa no preço cheio (o do código) e troca pelo da API, que traz a promoção do dia (ex.: Fundador).
+  const [catalogo, setCatalogo] = useState<PlanoDoCatalogo[]>(CATALOGO_PADRAO);
+  // Vagas da turma (TEO_VAGAS na API); null: sem limite, nada aparece.
+  const [vagas, setVagas] = useState<{ total: number; restantes: number } | null>(null);
+  useEffect(() => {
+    void (async () => {
+      const r = await fetch("/api/teo/catalogo").catch(() => null);
+      const j = r?.ok ? ((await r.json().catch(() => null)) as { planos?: PlanoDoCatalogo[]; vagas?: { total: number; restantes: number } | null } | null) : null;
+      if (j?.planos?.length) setCatalogo(j.planos);
+      if (j?.vagas) setVagas(j.vagas);
+    })();
+  }, []);
   const escolher = (plano: IdPlano) => {
     try {
       localStorage.setItem(CHAVE_PLANO_ESCOLHIDO, JSON.stringify({ plano, ciclo }));
@@ -32,7 +44,7 @@ export function Plano() {
         ))}
       </div>
       <div className="planos-grade">
-        {CATALOGO_PADRAO.map((p) => {
+        {catalogo.map((p) => {
           const t = TEXTO_DO_PLANO[p.id];
           const preco = precoNoCard(p, ciclo);
           return (
@@ -41,7 +53,13 @@ export function Plano() {
               <div>
                 <p className="sup">{t.paraQuem}</p>
                 <h3 id={`plano-${p.id}`}>{p.nome}</h3>
-                <div className="preco" style={{ marginTop: 12 }}>
+                {preco.rotulo ? (
+                  <p className="promo" style={{ marginTop: 10 }}>
+                    🏷️ {preco.rotulo} · preço travado enquanto assinar
+                  </p>
+                ) : null}
+                {preco.riscado ? <s className="riscado">{preco.riscado}</s> : null}
+                <div className="preco" style={{ marginTop: preco.riscado ? 2 : 12 }}>
                   {preco.grande}
                   <small> {preco.pequeno}</small>
                 </div>
@@ -72,6 +90,13 @@ export function Plano() {
           );
         })}
       </div>
+      {vagas ? (
+        <p className={`vagas${vagas.restantes === 0 ? " cheia" : ""}`}>
+          {vagas.restantes > 0
+            ? `🎟️ Turma de fundadores: ${vagas.restantes === 1 ? "resta 1 vaga" : `restam ${vagas.restantes} vagas`} de ${vagas.total}.`
+            : "🎟️ A turma de fundadores está cheia. Crie a sua conta para entrar na lista de espera da próxima."}
+        </p>
+      ) : null}
       <p className="sup planos-rodape">Pix, boleto ou cartão · sem fidelidade · {DIAS_GARANTIA} dias de garantia em todos os planos</p>
     </div>
   );

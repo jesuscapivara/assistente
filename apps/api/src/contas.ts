@@ -63,13 +63,22 @@ export function googleCombinado(contas: { conta: string; g: Google }[]): Google 
 
   return {
     async eventos(de, ate) {
-      const listas = await Promise.all(contas.map((c, i) => c.g.eventos(de, ate).then((l) => l.map((e) => marcar(e, i))).catch(() => [] as Evento[])));
-      return listas.flat().sort((a, b) => new Date(a.inicio).getTime() - new Date(b.inicio).getTime());
+      // Uma conta que não respondeu é erro, como no google.ts: lista parcial passaria por completa e
+      // o resumo diria "livre" sem a reunião dela (01/12/2026). Conta sem acesso já vem como erro
+      // de token; reconectar resolve, e até lá o resumo avisa que não leu a agenda.
+      const listas = await Promise.all(contas.map((c, i) => c.g.eventos(de, ate).then((l) => l.map((e) => marcar(e, i)))));
+      // A agenda da empresa compartilhada com a conta pessoal aparece nas duas: fica a primeira.
+      const vistos = new Set<string>();
+      return listas
+        .flat()
+        .filter((e) => !e.chave || (!vistos.has(e.chave) && Boolean(vistos.add(e.chave))))
+        .sort((a, b) => new Date(a.inicio).getTime() - new Date(b.inicio).getTime());
     },
     async ocupado(de, ate) {
       const listas = await Promise.all(contas.map((c) => c.g.ocupado(de, ate).catch(() => [])));
       return listas.flat();
     },
+    esquecerAgendas: () => contas.forEach((c) => c.g.esquecerAgendas?.()),
     criarEvento: (e) => padrao.criarEvento(e),
     async convidar(eventoId, emails) {
       const x = daConta(eventoId);

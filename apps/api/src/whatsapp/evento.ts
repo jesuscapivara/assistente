@@ -111,6 +111,37 @@ export function chatDeRuido(jid: string): boolean {
   return jid === "status@broadcast" || jid.endsWith("@broadcast") || jid.endsWith("@newsletter");
 }
 
+export interface ReacaoRecebida {
+  chatJid: string;
+  deMim: boolean;
+  /** O id da mensagem que recebeu a reação. */
+  alvoId: string;
+  /** O emoji; vazio quando a reação foi tirada. */
+  emoji: string;
+}
+
+/**
+ * Reação a uma mensagem (`reactionMessage` do whatsmeow): quem reagiu, onde e em qual mensagem.
+ * `null` quando o evento não é reação. O `lerMensagem` continua ignorando reações.
+ */
+export function lerReacao(payload: unknown): ReacaoRecebida | null {
+  if (!isObj(payload) || tipoDoEvento(payload) !== "MESSAGE") return null;
+  const data = obj(payload, "data") ?? payload;
+  const info = obj(data, "Info", "info") ?? data;
+  const r = campo(obj(data, "Message", "message"), "reactionMessage");
+  if (!isObj(r)) return null;
+  const chave = campo(r, "key");
+  const alvoId = texto(campo(chave, "ID")) ?? texto(campo(chave, "id"));
+  const chatJid = str(info, "Chat", "chat");
+  if (!alvoId || !chatJid) return null;
+  return {
+    chatJid,
+    deMim: info.IsFromMe === true || info.isFromMe === true,
+    alvoId,
+    emoji: typeof campo(r, "text") === "string" ? String(campo(r, "text")).trim() : "",
+  };
+}
+
 /**
  * Converte o evento numa mensagem, ou `null` quando não há o que guardar: evento que
  * não é mensagem, reação, apagar/editar (protocolMessage), figurinha, ou chat de ruído.

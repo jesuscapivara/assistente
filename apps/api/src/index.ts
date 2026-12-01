@@ -2,6 +2,8 @@ import { avisarResumoDosGrupos, respostaDoComandoGrupos, type DepsResumoGrupos }
 import { avisarOrcamentos } from "./orcamentos.js";
 import { primeiroRaioX } from "./raio_x.js";
 import { estudarEscolhidas, situacaoDoEstudo, type Escolha } from "./estudo.js";
+import { limitesDosDireitos } from "./franquia.js";
+import { direitosDe, type Direitos } from "./planos.js";
 import { iniciarAgenda, type TarefaDiaria } from "./agenda.js";
 import { enviarAgendados, responderSozinho } from "./autonomia.js";
 import { desenharCartao, planoDoCartao } from "./cartao.js";
@@ -14,18 +16,18 @@ import { ehIcs, ehNao, ehSim, eventoEmTexto, guardarPendente, lerIcs, lerPendent
 import { criarAuth } from "./auth.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { registrarUso } from "./consumo.js";
-import { depsDaPauta, lerComando, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
+import { comandoDaReacao, depsDaPauta, lerComando, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
 import { corrigirLeitura } from "./corrigir.js";
 import { atualizarCaderno, limparCaderno } from "./memoria.js";
 import { avaliarOferta } from "./ofertas.js";
 import { proporResposta } from "./rascunho.js";
-import { abrirDb, gravarEstado, migrar } from "./db.js";
+import { abrirDb, gravarEstado, lerEstado, migrar } from "./db.js";
 import { relogio } from "./formato.js";
 import { lerSituacoesPendentes, rodadaDeExtracao } from "./extracao.js";
 import { criarKoreosDireto } from "./koreos.js";
 import { guardarImagem } from "./midia.js";
 import { cuidarDoItem, gravarPauta, pautaDoCartao } from "./pauta.js";
-import { criarGoogle } from "./google.js";
+import { CHAVE_AGENDAS, criarGoogle, lerAgendasIndicadas } from "./google.js";
 import { criarIa } from "./ia.js";
 import { criarMicrosoft } from "./ferramentas_microsoft.js";
 import { comTeto, criarTetoDeIa } from "./teto_ia.js";
@@ -48,7 +50,7 @@ import { transcrever } from "./transcricao.js";
 import { criarEvolution } from "./whatsapp/evolution.js";
 import { MARCA } from "./marca.js";
 import { trechoDoPerfil } from "./perfis.js";
-import { franquiaDoProcesso, planoEnxutoDoProcesso, tetoDoProcesso } from "./chave_propria.js";
+import { SEM_LIMITE, tetoDoProcesso } from "./chave_propria.js";
 import { ehOiDoGrupo } from "./frota.js";
 import { criarDjen, lerOabs } from "./djen.js";
 import { armazemPg, consultarPublicacoes, HORARIOS_DJEN, varrerDjen, type DepsPublicacoes } from "./publicacoes.js";
@@ -68,7 +70,19 @@ const tetoIa = tetoDoDia > 0 ? criarTetoDeIa({ db, teto: tetoDoDia, fuso: cfg.FU
  * no modelo leve (o retrato e os rascunhos também; benchmark de 29/11/2026: o Haiku com bom
  * prompt chega perto do Sonnet a 1/25 do custo). Quem paga a própria IA fica como no Completo.
  */
-const planoEnxuto = planoEnxutoDoProcesso({ produto: process.env.TEO_PRODUTO === "1", plano: cfg.TEO_PLANO, chavePropria });
+// Os direitos vêm do produto (TEO_DIREITOS: plano, pacote e o ajuste da conta no admin); sem eles,
+// saem do plano e do pacote.
+const direitos: Direitos = (() => {
+  try {
+    const d = process.env.TEO_DIREITOS ? (JSON.parse(process.env.TEO_DIREITOS) as Direitos) : null;
+    if (d && Array.isArray(d.recursos) && d.limites) return d;
+  } catch {
+    /* cai no plano */
+  }
+  return direitosDe(cfg.TEO_PLANO, cfg.TEO_PACOTE_IA);
+})();
+// Quem paga a própria IA (chave própria) fica no modelo de sempre, como no Completo.
+const planoEnxuto = process.env.TEO_PRODUTO === "1" && !direitos.recursos.includes("cerebro_completo") && !chavePropria;
 
 const iaBase = criarIa({
   modelo: planoEnxuto ? cfg.MODELO_LEVE : cfg.MODELO,
@@ -89,7 +103,15 @@ const googleBruto = contasGoogle.length
   ? googleCombinado(
       contasGoogle.map((c) => ({
         conta: c.conta,
-        g: criarGoogle({ clientId: cfg.GOOGLE_CLIENT_ID!, clientSecret: cfg.GOOGLE_CLIENT_SECRET!, refreshToken: c.refresh, fuso: cfg.FUSO }),
+        g: criarGoogle({
+          clientId: cfg.GOOGLE_CLIENT_ID!,
+          clientSecret: cfg.GOOGLE_CLIENT_SECRET!,
+          refreshToken: c.refresh,
+          fuso: cfg.FUSO,
+          // As agendas que a pessoa indicou (agendas_do_google no MCP) valem para todas as contas:
+          // a que não tiver acesso devolve 404 e fica de fora.
+          agendasIndicadas: async () => lerAgendasIndicadas(await lerEstado(db, CHAVE_AGENDAS)),
+        }),
       })),
     )
   : undefined;
@@ -156,6 +178,8 @@ async function avisar(texto: string, refs = ""): Promise<void> {
   } else {
     const id = await evolution.enviarTexto(donoJid, `🤖 ${texto}`);
     await repo.registrarEnviada(db, id);
+    // Para a reação do dono a este aviso (✅ num lembrete) saber de qual tarefa ele fala.
+    await repo.guardarAvisoVisto(db, id, texto).catch(() => undefined);
   }
   // O que o assistente disse é o contexto da próxima mensagem do dono ("sim", "o segundo").
   await repo.registrarFala(db, "assistente", texto, refs).catch(() => undefined);
@@ -180,7 +204,8 @@ const contasMicrosoft: ContaMicrosoft[] =
       }))
     : [];
 const microsoft = contasMicrosoft[0]?.ms;
-const base = { db, ia, dono: cfg.DONO_NOME, fuso: cfg.FUSO, avisar, google, microsoft, koreosDireto, log };
+// googleEscopos vai junto: o pós-reunião só procura a transcrição no Drive com escopo que a alcance.
+const base = { db, ia, dono: cfg.DONO_NOME, fuso: cfg.FUSO, avisar, google, googleEscopos, microsoft, koreosDireto, log };
 
 /**
  * O resumo da manhã: o cartão em imagem, com o essencial e os #N na legenda (é por eles
@@ -219,6 +244,7 @@ async function enviarResumo(): Promise<void> {
         const url = `${urlInterna(cfg)}/midia/${guardarImagem(png)}.png`;
         const id = await evolution.enviarImagem(donoJid, url, legenda.slice(0, 1000));
         await repo.registrarEnviada(db, id);
+        await repo.guardarAvisoVisto(db, id, legenda).catch(() => undefined);
       }
       await gravarPauta(db, comLetra);
       // O que estava na imagem vai por extenso no diálogo: o agente não vê a figura.
@@ -298,16 +324,20 @@ const depsControle: DepsControle = {
   ...(depsPublicacoes ? { publicacoes: (processo?: string) => consultarPublicacoes(depsPublicacoes, processo) } : {}),
   ...base,
   // KoreOS Teo: limite de uso das perguntas pelo plano; Solo e Duo desviam para o agente da pessoa.
-  // Quem paga a própria IA (chave própria) responde como no Completo, sem limite.
-  franquia: franquiaDoProcesso({
-    produto: process.env.TEO_PRODUTO === "1",
-    plano: cfg.TEO_PLANO,
-    chavePropria,
-    // Instância sem cobrança (o Fólio): o produto passa TEO_USO_LIVRE=1 e nada corta as perguntas.
-    usoLivre: process.env.TEO_USO_LIVRE === "1",
-    multiplicador: cfg.TEO_USO_MULTIPLICADOR,
-    pacote: cfg.TEO_PACOTE_IA,
-  }),
+  // Quem paga a própria IA (chave própria) e a instância sem cobrança (TEO_USO_LIVRE, o Fólio)
+  // respondem como no Completo, sem limite; os outros, pelos direitos do plano.
+  franquia:
+    process.env.TEO_PRODUTO !== "1"
+      ? null
+      : chavePropria || process.env.TEO_USO_LIVRE === "1"
+        ? { limites: SEM_LIMITE, desviar: false, pacote: false }
+        : {
+            limites: limitesDosDireitos(direitos, cfg.TEO_USO_MULTIPLICADOR),
+            // Sem "Teo responde": tudo vai ao agente da pessoa. Com ele e sem o cérebro completo (o pacote),
+            // o Teo responde até o limite e, esgotado, manda ao agente.
+            desviar: !direitos.recursos.includes("teo_responde"),
+            pacote: direitos.recursos.includes("teo_responde") && !direitos.recursos.includes("cerebro_completo"),
+          },
   enviarResumo,
   evolution,
   expediente: expediente(cfg),
@@ -513,6 +543,20 @@ const app = criarServidor({
       db,
       jidsDoDono: jidsDoDono(cfg),
       aoComando: (texto, msg) => (doGrupo(msg.chatJid) && void espelharFala(texto, "grupo"), comando(texto)),
+      // ✅ ou 👍 num lembrete marca a tarefa como feita, pelo mesmo comando do texto (Douglas, 01/12/2026).
+      aoReacaoDoDono: async (alvoId, emoji) => {
+        const aviso = await repo.textoDoAviso(db, alvoId);
+        if (!aviso) return;
+        const r = comandoDaReacao(aviso, emoji);
+        if (!r) return;
+        if ("comando" in r) {
+          const id = Number(r.comando.split(" ")[1]);
+          if (await repo.concluirPorReacao(db, id)) await avisar(`✅ #${id} feito.`);
+          return;
+        }
+        // Sem número de exemplo: este aviso também fica guardado e não pode parecer lembrete.
+        await avisar(`Essa mensagem tem ${r.varias.length} tarefas (${r.varias.map((n) => `#${n}`).join(", ")}). Para marcar uma, responda \`feito\` e o número dela, ou reaja ✅ no lembrete.`);
+      },
       aoComandoAudio: async (msg) => {
         if (!transcreverAudio) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
         const texto = await transcreverAudio(msg.bruto).catch(() => "");

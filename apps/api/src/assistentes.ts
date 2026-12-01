@@ -8,6 +8,7 @@
  * outra pessoa. O produto (`produto.ts`) guarda a tabela `assistentes`, sobe e vigia os
  * processos e faz o pareamento do WhatsApp.
  */
+import { direitosDe, type AjusteDeDireitos, type Direitos } from "./planos.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -280,6 +281,8 @@ export interface OpcoesSupervisor {
   planoFixo?: Plano | null;
   /** Sem limite de uso nas perguntas (TEO_USO_LIVRE): a instância sem cobrança, como o Fólio. */
   usoLivre?: boolean;
+  /** O registro (registro.ts): recebe o log de cada assistente, já com o id, para guardar e alertar. */
+  registro?: { leitor(origem: { assistente: string; stderr?: boolean }): (pedaco: string) => void };
 }
 
 /** Token do MCP de cada assistente, estável entre reinícios e sem precisar guardar. */
@@ -341,6 +344,7 @@ export function ambienteDoAssistente(
   conta: DadosDaConta = {},
   plano: Plano = "solo",
   pacote = false,
+  direitos?: Direitos,
 ): Record<string, string> {
   const google = conexoes.find((c) => c.provedor === "google");
   const microsoft = conexoes.find((c) => c.provedor === "microsoft");
@@ -391,6 +395,9 @@ export function ambienteDoAssistente(
     TEO_PACOTE_IA: pacote ? "1" : "0",
     // Instância sem cobrança (o Fólio): a franquia não corta as perguntas (franquia.ts, chave_propria.ts).
     TEO_USO_LIVRE: o.usoLivre ? "1" : "0",
+    // Os direitos (planos.ts: recursos e limites, com o ajuste da conta feito no admin): o processo
+    // decide por eles, não pelo nome do plano.
+    TEO_DIREITOS: JSON.stringify(direitos ?? direitosDe(plano, pacote)),
     // Avisos vão para a central do produto (Telegram do Teo, notificação do site, WhatsApp do
     // KoreOS), no mesmo container; sem canal ligado, o assistente usa o chat consigo mesmo.
     TEO_AVISOS_URL: `http://127.0.0.1:${base.PORT || 3100}/interno/avisos/${a.id}`,
@@ -420,11 +427,14 @@ export function ambienteDoAssistente(
   };
 }
 
-/** O plano da assinatura da pessoa; sem linha (ou sem a tabela, nos testes), Solo. */
-async function planoDoUsuario(db: Db, usuarioId: string): Promise<{ plano: Plano; pacote: boolean }> {
+/** O plano da assinatura da pessoa e os direitos (com o ajuste do admin); sem linha (ou sem a tabela, nos testes), Solo. */
+async function planoDoUsuario(db: Db, usuarioId: string): Promise<{ plano: Plano; pacote: boolean; direitos: Direitos }> {
   const r = await db.query<{ plano: string; pacote_ia: boolean }>("SELECT plano, pacote_ia FROM assinaturas WHERE usuario_id = $1", [usuarioId]).catch(() => null);
   const p = r?.rows[0]?.plano;
-  return { plano: p === "duo" || p === "completo" ? p : "solo", pacote: Boolean(r?.rows[0]?.pacote_ia) };
+  const plano = p === "duo" || p === "completo" ? p : "solo";
+  const pacote = Boolean(r?.rows[0]?.pacote_ia);
+  const aj = await db.query<AjusteDeDireitos>("SELECT recursos, limites FROM direitos_conta WHERE usuario_id = $1", [usuarioId]).catch(() => null);
+  return { plano, pacote, direitos: direitosDe(plano, pacote, aj?.rows[0] ?? null) };
 }
 
 export function criarSupervisor(o: OpcoesSupervisor) {
@@ -440,7 +450,8 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     iniciando.add(a.id);
     let conexoes: Conexao[];
     let conta: DadosDaConta;
-    let plano: { plano: Plano; pacote: boolean } = { plano: "solo", pacote: false };
+    // Plano fixo da instância (o Fólio) vem sem direitos: o ambiente os tira do plano (direitosDe).
+    let plano: { plano: Plano; pacote: boolean; direitos?: Direitos } = { plano: "solo", pacote: false };
     try {
       [conexoes, conta, plano] = await Promise.all([
         conexoesDe(o.db, a.id),
@@ -453,12 +464,23 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     }
     if (processos.has(a.id)) return;
     const [cmd, ...args] = o.comando ?? [process.execPath, entrada];
-    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes, conta, plano.plano, plano.pacote), stdio: ["ignore", "pipe", "pipe"] });
+    const filho = spawn(cmd!, args, {
+      env: ambienteDoAssistente(a, o, process.env, conexoes, conta, plano.plano, plano.pacote, plano.direitos),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0 };
     processos.set(a.id, reg);
     // O log do assistente sai no log do produto, marcado com o id (nunca o número).
-    for (const fluxo of [filho.stdout, filho.stderr]) {
-      fluxo?.on("data", (b: Buffer) => process.stdout.write(b.toString().replace(/^(?=.)/gm, `[${a.id}] `)));
+    for (const [fluxo, stderr] of [
+      [filho.stdout, false],
+      [filho.stderr, true],
+    ] as const) {
+      const ler = o.registro?.leitor({ assistente: a.id, stderr });
+      fluxo?.on("data", (b: Buffer) => {
+        const texto = b.toString();
+        process.stdout.write(texto.replace(/^(?=.)/gm, `[${a.id}] `));
+        ler?.(texto);
+      });
     }
     filho.on("exit", (codigo) => {
       if (reg.parar) return;
@@ -489,10 +511,12 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     iniciar,
     parar,
     /** Na subida do produto: todo assistente pareando ou conectado volta a rodar. */
-    async iniciarTodos() {
+    /** Sobe os assistentes; `pode` filtra (por exemplo, só quem tem acesso pago). */
+    async iniciarTodos(pode?: (a: Assistente) => Promise<boolean>) {
       const r = await o.db.query<Assistente>("SELECT * FROM assistentes WHERE estado IN ('pareando', 'conectado')");
-      for (const a of r.rows) await iniciar(a);
-      return r.rowCount ?? 0;
+      let n = 0;
+      for (const a of r.rows) if (!pode || (await pode(a))) (await iniciar(a), n++);
+      return n;
     },
     pararTodos() {
       for (const id of [...processos.keys()]) parar(id);

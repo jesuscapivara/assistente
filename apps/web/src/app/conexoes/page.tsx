@@ -129,7 +129,8 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
             <ConexaoProvedor
               provedor="google"
               nome="Google"
-              descricao={`Agenda com Meet, Contatos (só leitura) e uma pasta do ${MARCA.nome} no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente.`}
+              descricao={`As suas agendas (a principal e as compartilhadas que você indicar), com Meet, Contatos (só leitura) e uma pasta do ${MARCA.nome} no Drive. Gmail, Docs e Planilhas ficam com o conector do seu agente.`}
+              politica={{ href: "/privacidade#google", texto: `Como o ${MARCA.nome} usa os dados do Google (política de privacidade)` }}
               situacao={conexoes.google}
               habilitado={pronto}
               aviso={RESULTADO[q.google ?? ""]}

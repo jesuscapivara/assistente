@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 /*
  * Política de reembolso do Teo, adaptada da 3.2 do KoreOS (koreos-landing-next,
- * RefundPolicy.tsx) para um plano só, mensal, com garantia de 7 dias. Descreve o que
+ * RefundPolicy.tsx) para os planos do Teo (mensal ou anual), com garantia de 7 dias. Descreve o que
  * `cancelar` faz em apps/api/src/cobranca.ts: dentro da garantia, corta o acesso e estorna
  * cartão e Pix pelo Asaas; boleto volta por Pix. Mudou o fluxo? Mude aqui e na cláusula 11
  * dos Termos (componentes/site/termos.ts) no mesmo pacote.
@@ -32,6 +32,12 @@ const SECOES: SecaoLegal[] = [
         <p>
           Quem assina o Teo, pessoa física ou jurídica, pode cancelar em até <strong>{DIAS_GARANTIA} (sete) dias corridos</strong> depois
           do primeiro pagamento e recebe de volta <strong>tudo o que pagou, sem pergunta</strong>.
+        </p>
+        <p>
+          A garantia vale uma vez por assinatura nova. Uma nova assinatura só ganha garantia 30 (trinta) dias depois do início da
+          anterior, e não ganha se o mesmo CPF/CNPJ ou o mesmo número de WhatsApp já tiver usado a garantia nos últimos 12 (doze)
+          meses, mesmo em outra conta. Quando não houver garantia, a tela de assinar não a mostra. Excluir a conta dentro da garantia
+          também devolve o valor.
         </p>
         <p>
           A garantia inclui o direito de arrependimento de 7 (sete) dias do art. 49 do Código de Defesa do Consumidor (Lei nº
@@ -118,7 +124,7 @@ const SECOES: SecaoLegal[] = [
               <tr>
                 <td>Garantia, pago no Pix</td>
                 <td>Devolução para a conta de origem, pelo Asaas (automático)</td>
-                <td>Na hora do cancelamento</td>
+                <td>Pedido na hora do cancelamento; o Pix volta em alguns dias, depois de o Asaas processar</td>
               </tr>
               <tr>
                 <td>Garantia, pago no boleto</td>

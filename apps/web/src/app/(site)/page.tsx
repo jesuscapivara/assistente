@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Footer } from "@/componentes/site/Footer";
 import { Header } from "@/componentes/site/Header";
 import { Limao } from "@/componentes/site/Limao";
-import { MascoteKore } from "@/componentes/mascote/MascoteKore";
 import { TeoConversa } from "@/componentes/site/TeoConversa";
 import { DemoWhatsApp } from "@/componentes/site/DemoWhatsApp";
 import { Plano } from "@/componentes/site/Plano";
@@ -17,9 +16,12 @@ import { MARCA } from "@/lib/marca";
  * da landing do KoreOS (carimbo, lima uma vez por dobra, fio só no que é ligado no
  * produto). No lugar de telas reais, conversas desenhadas em HTML com nomes de
  * exemplo. Sem depoimento, número de cliente ou logo de empresa: o Teo está em beta.
+ * Texto do lançamento (copy-squad e brand-squad, 30/11/2026, docs/lancamento): dois caminhos
+ * desde o topo (Solo com o ChatGPT ou Claude da pessoa, Completo sem IA nenhuma) e o Raio-X
+ * como prova no lugar de depoimento.
  */
 
-const TOTAL = 9;
+const TOTAL = 11;
 
 function Carimbo({ n, nome }: { n: number; nome: string }) {
   return (
@@ -38,12 +40,12 @@ function Chamada({ segundo }: { segundo?: React.ReactNode }) {
     <>
       <div className="botoes">
         <Link className="btn lima" href="/cadastro">
-          Criar minha conta →
+          Quero o meu Raio-X →
         </Link>
         {segundo}
       </div>
       <p className="miudo garante">
-        R$ 39/mês por Pix, boleto ou cartão. Sem fidelidade e com {DIAS_GARANTIA} dias de garantia.
+        A partir de R$ 39/mês. Pix, boleto ou cartão. Sem fidelidade e com {DIAS_GARANTIA} dias de garantia.
       </p>
     </>
   );
@@ -66,21 +68,41 @@ export default async function Landing() {
           </div>
           <div className="miolo hero">
             <div>
-              <span className="pilula">Memória do WhatsApp para o seu agente de IA</span>
+              <span className="pilula">Assistente do seu WhatsApp</span>
               <h1 className="t-hero" id="t01" style={{ marginTop: 26 }}>
-                O seu WhatsApp, finalmente <b className="grifo">com memória.</b>
+                Quem está esperando resposta sua no WhatsApp? <b className="grifo">O Teo sabe.</b>
               </h1>
               <p className="lead">
-                O Teo lê o seu WhatsApp, o e-mail e a agenda e avisa na hora: quem espera resposta sua, o que você prometeu e o
-                que ficou de chegar. Você pergunta pelo Claude ou pelo ChatGPT que já usa. Nada sai sem o seu sim.
+                O Teo acompanha as conversas que você já tem no WhatsApp, junto com a agenda e o e-mail que você encaminha a ele. Ele avisa quem está
+                esperando você, o que você prometeu e o que ficou de chegar, e deixa a resposta pronta no seu tom. Nada sai sem o
+                seu sim.
               </p>
+              <ul className="caminhos" role="list">
+                <li>
+                  <span className="ic" aria-hidden="true">
+                    💬
+                  </span>
+                  <span>
+                    <b>Já usa ChatGPT ou Claude?</b> O Teo trabalha com o seu.
+                  </span>
+                </li>
+                <li>
+                  <span className="ic" aria-hidden="true">
+                    🤖
+                  </span>
+                  <span>
+                    <b>Não usa IA?</b> O Teo responde direto no WhatsApp.
+                  </span>
+                </li>
+              </ul>
               <Chamada
                 segundo={
-                  <Link className="btn" href="#como">
-                    Como funciona
+                  <Link className="btn" href="#veja">
+                    Ver o Teo em ação
                   </Link>
                 }
               />
+              <p className="miudo selo-zap">Não é um número novo nem um robô a mais: é o seu WhatsApp, com o histórico que já existe.</p>
             </div>
             <div>
               <div className="fatia conversa" aria-hidden="true">
@@ -97,12 +119,12 @@ export default async function Landing() {
               </div>
               <figure className="celular" style={{ margin: 0 }}>
                 <figcaption className="cab">
-                  <span>Seu agente de IA</span>
+                  <span>Você e o Teo</span>
                   <span>exemplo</span>
                 </figcaption>
                 <p className="balao meu">Quem tá esperando resposta minha?</p>
                 <div className="balao">
-                  <span className="quem">Agente, com o Teo</span>
+                  <span className="quem">Teo</span>
                   Três pessoas:
                   <ul>
                     <li>Carla pediu o orçamento da reforma na quinta.</li>
@@ -124,8 +146,8 @@ export default async function Landing() {
               Seu WhatsApp virou uma <b>caixa de entrada infinita.</b>
             </h2>
             <p className="lead">
-              Arquiteto, engenheiro, corretor, consultor: cliente, fornecedor, família e grupo da obra, tudo na mesma tela. O que importa chega no meio do resto, e some
-              para cima em meia hora.
+              Cliente, fornecedor, família, grupo da obra e grupo da escola, tudo na mesma tela. Quem trabalha pelo WhatsApp sabe: o
+              que importa chega no meio do resto e some para cima em meia hora.
             </p>
             <div className="onde">
               <div>
@@ -159,88 +181,79 @@ export default async function Landing() {
             <p className="virada">
               Você não é desorganizado. <b>O WhatsApp é que não tem memória.</b>
             </p>
+            <p className="lead ponte">O Teo é essa memória. E ela começa a trabalhar no primeiro dia.</p>
           </div>
         </section>
 
-        {/* 03 · Como funciona */}
-        <section className="dobra quadriculado" id="como" aria-labelledby="t03">
-          <Carimbo n={3} nome="Como funciona" />
+        {/* 03 · Raio-X: a prova é o próprio WhatsApp da pessoa (exemplo com nomes fictícios) */}
+        <section className="dobra" id="raio-x" aria-labelledby="t03r">
+          <Carimbo n={3} nome="Raio-X" />
           <div className="miolo">
-            <span className="pilula">Três partes, ligadas</span>
-            <h2 className="t-sec" id="t03" style={{ marginTop: 22 }}>
-              Seu agente pensa. <b className="grifo">O Teo lembra e faz.</b>
+            <span className="pilula">Logo no começo</span>
+            <h2 className="t-sec" id="t03r" style={{ marginTop: 22 }}>
+              Primeiro, o Teo te mostra <b className="grifo">o que já escapou.</b>
             </h2>
             <p className="lead">
-              O cérebro é o agente de IA que você já usa, no plano que você já paga. O Teo fica no meio: lê as suas contas,
-              organiza e põe tudo à mão do agente, que pergunta e pede por você.
+              Assim que você conecta o WhatsApp e escolhe algumas conversas para ele estudar, o Teo monta o Raio-X do seu WhatsApp:
+              quem ficou sem resposta, o que você prometeu e quem esfriou. E manda no seu grupo 🤖 Teo, pronto para agir.
             </p>
-
-            <div className="fluxo">
-              <div className="parte">
-                <span className="ancora d" id="w1" />
-                <span className="rot">Suas contas</span>
-                <h3>Onde a conversa acontece</h3>
+            <div className="raiox" role="img" aria-label="Exemplo de Raio-X do WhatsApp com nomes fictícios">
+              <div className="cartao alerta">
+                <span className="ic" aria-hidden="true">
+                  ⏳
+                </span>
+                <b className="num">5</b>
+                <span className="rot">sem resposta sua</span>
                 <ul role="list">
-                  <li>WhatsApp</li>
-                  <li>E-mail</li>
-                  <li>Agenda e Meet</li>
-                  <li>Drive</li>
-                  <li>Outlook</li>
-                  <li>OneDrive</li>
+                  <li>
+                    <b>A.</b> Carla · há 3 dias
+                  </li>
+                  <li>
+                    <b>B.</b> Seu Jorge · ontem
+                  </li>
+                  <li>
+                    <b>C.</b> Fornecedor do piso · há 5 dias
+                  </li>
                 </ul>
               </div>
-              <div className="seta" aria-hidden="true">
-                ↓
-              </div>
-              <div className="parte meio">
-                <span className="ancora e" id="t1" />
-                <span className="ancora d" id="t2" />
-                <div className="lim" aria-hidden="true">
-                  <MascoteKore className="mascote" tamanho={150} olhaCursor />
-                </div>
-                <span className="rot">No meio</span>
-                <h3>Teo</h3>
-                <p>A memória e as mãos.</p>
+              <div className="cartao info">
+                <span className="ic" aria-hidden="true">
+                  🤝
+                </span>
+                <b className="num">3</b>
+                <span className="rot">coisas que você prometeu</span>
                 <ul role="list">
-                  <li>fichas</li>
-                  <li>compromissos</li>
-                  <li>avisos</li>
-                  <li>rascunhos</li>
+                  <li>Carla: “te mando o orçamento amanhã”</li>
                 </ul>
               </div>
-              <div className="seta" aria-hidden="true">
-                ↓
+              <div className="cartao frio">
+                <span className="ic" aria-hidden="true">
+                  ❄️
+                </span>
+                <b className="num">2</b>
+                <span className="rot">conversas que esfriaram</span>
+                <ul role="list">
+                  <li>Marina · 42 dias sem conversa</li>
+                </ul>
               </div>
-              <div className="parte">
-                <span className="ancora e" id="a1" />
-                <span className="rot">O cérebro</span>
-                <h3>Seu agente de IA</h3>
-                <p>Claude, ChatGPT ou outro compatível com MCP. É com ele que você conversa.</p>
+              <div className="cartao ok">
+                <span className="ic" aria-hidden="true">
+                  💬
+                </span>
+                <b className="num">1.284</b>
+                <span className="rot">mensagens no mês</span>
               </div>
-              <svg className="liga" data-arco="-18" data-de="w1" data-para="t1" aria-hidden="true" />
-              <svg className="liga" data-arco="18" data-de="t2" data-para="a1" aria-hidden="true" />
             </div>
-
-            <ol className="passos3" role="list">
-              <li>
-                <h3>Conecte o WhatsApp</h3>
-                <p>
-                  Com um código ou QR code, como no WhatsApp Web. O Teo lê o histórico que já existe e monta a ficha de cada pessoa: quem é,
-                  como você fala com ela e o que está em aberto.
-                </p>
-              </li>
-              <li>
-                <h3>Ligue o Google ou a Microsoft</h3>
-                <p>Agenda com Meet e Drive, ou Outlook e OneDrive. A agenda entra na mesma memória, e o e-mail chega por encaminhamento para o Teo avisar o que importa.</p>
-              </li>
-              <li>
-                <h3>Ligue o seu agente</h3>
-                <p>
-                  Claude, ChatGPT ou outro compatível com MCP, no plano que você já tem. Esse passo é obrigatório: sem agente, o
-                  Teo não tem com quem conversar.
-                </p>
-              </li>
-            </ol>
+            <p className="aviso acao-grupo">
+              <span className="ic" aria-hidden="true">
+                🤖
+              </span>
+              <span>
+                <span className="quando">No seu grupo 🤖 Teo</span>
+                Responda <b>responde A</b> e o Teo prepara a resposta. Ou <b>resolvi A</b>, e ele tira da lista.
+              </span>
+            </p>
+            <p className="miudo">Exemplo com nomes fictícios. O seu Raio-X usa as suas conversas e só você vê.</p>
           </div>
         </section>
 
@@ -252,10 +265,10 @@ export default async function Landing() {
               <div>
                 <span className="pilula">Demonstração</span>
                 <h2 className="t-sec" id="t04d" style={{ marginTop: 22 }}>
-                  Veja o Teo <b className="grifo">trabalhando.</b>
+                  Veja o Teo salvar <b className="grifo">o cliente de sexta.</b>
                 </h2>
                 <p className="lead">
-                  Este é o grupo “🤖 Teo” no seu WhatsApp. Ele avisa quem está esperando, prepara a resposta no seu tom e só envia
+                  Este é o grupo 🤖 Teo no seu WhatsApp. Ele avisa quem está esperando, prepara a resposta no seu tom e só envia
                   quando você diz ok. Escolha uma situação e acompanhe.
                 </p>
               </div>
@@ -272,41 +285,42 @@ export default async function Landing() {
               Ele avisa <b className="grifo">na hora que importa.</b>
             </h2>
             <p className="lead">
-              No grupo do Teo no seu WhatsApp, no Telegram ou por notificação no celular. Não é um resumo de tudo: é o recado certo, quando faz diferença.
+              No grupo 🤖 Teo do seu WhatsApp, com notificação como qualquer conversa. Não é um resumo de tudo: é o recado certo,
+              quando faz diferença.
             </p>
             <div className="faz">
               <div className="fatos">
-                <div>
-                  <h3>A resposta chegou</h3>
-                  <p>Você esperava o retorno de alguém? O Teo avisa quando ele vem, e cobra quando não vem.</p>
+                <div className="grande">
+                  <h3>🔔 A resposta chegou</h3>
+                  <p>Esperava o retorno de alguém? O Teo avisa quando vem, e lembra você quando não vem.</p>
+                </div>
+                <div className="grande">
+                  <h3>⏳ Alguém espera você</h3>
+                  <p>Cliente, sócio, quem você marcar como importante. O Teo te chama antes de virar “desculpa a demora”.</p>
+                </div>
+                <div className="grande">
+                  <h3>🤝 Você prometeu</h3>
+                  <p>“Te mando amanhã sem falta.” O Teo anota o que você combinou e cobra você no dia.</p>
                 </div>
                 <div>
-                  <h3>Pessoa importante escreveu</h3>
-                  <p>Cliente, sócio, quem você marcar. O resto pode esperar você abrir o WhatsApp.</p>
+                  <h3>📅 Antes e depois da reunião</h3>
+                  <p>Antes, quem vem e o que está em aberto. Depois, a pergunta: o que ficou definido?</p>
                 </div>
                 <div>
-                  <h3>Cheiro de golpe</h3>
-                  <p>“Mudei de número, me faz um pix”: o Teo desconfia por você e te avisa.</p>
+                  <h3>✍️ Rascunho no seu tom</h3>
+                  <p>Escrito como você escreve para aquela pessoa. Você lê, ajusta e aprova.</p>
                 </div>
                 <div>
-                  <h3>Antes e depois da reunião</h3>
-                  <p>Antes, um resumo de quem vem e do que está em aberto. Depois, a pergunta: o que ficou definido?</p>
+                  <h3>🎙️ Áudio vira texto</h3>
+                  <p>O áudio de quatro minutos vira texto, e o endereço do minuto três aparece na busca.</p>
                 </div>
                 <div>
-                  <h3>A ficha de cada pessoa</h3>
-                  <p>Quem é, como você fala com ela, o que ela pediu e o que você prometeu, achado nas conversas.</p>
+                  <h3>⚠️ Cheiro de golpe</h3>
+                  <p>“Mudei de número, me faz um pix.” O Teo desconfia por você.</p>
                 </div>
                 <div>
-                  <h3>Rascunho no seu tom</h3>
-                  <p>O agente escreve como você escreve para aquela pessoa. Você lê, ajusta e aprova.</p>
-                </div>
-                <div>
-                  <h3>Áudio vira texto</h3>
-                  <p>O áudio é transcrito e a foto é descrita, para o agente achar o que foi dito.</p>
-                </div>
-                <div>
-                  <h3>Arquivo no lugar certo</h3>
-                  <p>Peça e o arquivo da conversa vai para a pasta certa do seu Drive ou OneDrive, ou ligue para ir sozinho. O arquivo não fica guardado no servidor do Teo.</p>
+                  <h3>📁 Arquivo no lugar certo</h3>
+                  <p>O arquivo da conversa vai para a pasta do Teo no seu Drive, ou para o OneDrive. Não fica guardado no Teo.</p>
                 </div>
               </div>
               <div>
@@ -339,33 +353,76 @@ export default async function Landing() {
                   </div>
                 </div>
                 <p className="miudo" style={{ marginTop: 28, textTransform: "uppercase", letterSpacing: ".14em" }}>
-                  E é só pedir ao seu agente
+                  E é só perguntar
                 </p>
                 <ul className="perguntas" role="list">
                   <li>o que tem de pendente?</li>
                   <li>quem tá esperando resposta minha?</li>
                   <li>me avisa quando o Bruno responder</li>
-                  <li>manda o orçamento pro cliente</li>
+                  <li>prepara o orçamento pro cliente</li>
                 </ul>
+                <p className="miudo" style={{ marginTop: 16 }}>
+                  Pergunte no grupo 🤖 Teo (plano Completo) ou no ChatGPT ou Claude que você já usa (plano Solo).
+                </p>
               </div>
             </div>
             <p className="virada">
               Os assistentes que “têm WhatsApp” são, quase sempre, um contato-robô a mais, num número novo.{" "}
-              <b>O Teo lê as conversas que você já tem.</b>
+              <b>O Teo conhece as conversas que você já tem.</b>
             </p>
           </div>
         </section>
 
-        {/* 05 · Nada sai sem você */}
+        {/* 06 · Como começa (sem diagrama técnico: os dois caminhos em linguagem de gente) */}
+        <section className="dobra quadriculado" id="como" aria-labelledby="t06c">
+          <Carimbo n={6} nome="Como começa" />
+          <div className="miolo">
+            <span className="pilula">Três passos, no celular</span>
+            <h2 className="t-sec" id="t06c" style={{ marginTop: 22 }}>
+              Liga numa tarde. <b className="grifo">Trabalha todo dia.</b>
+            </h2>
+            <ol className="passos3" role="list">
+              <li>
+                <h3>Conecte o WhatsApp</h3>
+                <p>
+                  Com um código, do mesmo jeito que o WhatsApp Web. Funciona no WhatsApp comum e no Business. O seu WhatsApp
+                  continua no seu celular, como sempre.
+                </p>
+              </li>
+              <li>
+                <h3>Escolha como conversar</h3>
+                <p>
+                  Já usa ChatGPT ou Claude? Ligue o seu, e é por ele que você pergunta. Não usa? No plano Completo você conversa com
+                  o Teo direto no grupo 🤖 Teo, por texto ou áudio.
+                </p>
+              </li>
+              <li>
+                <h3>Veja o seu Raio-X</h3>
+                <p>
+                  O Teo estuda as conversas que você escolher, conhece as suas pessoas e mostra o que está pendente. Daí em diante,
+                  ele avisa sozinho.
+                </p>
+              </li>
+            </ol>
+            <p className="miudo" style={{ marginTop: 28 }}>
+              Quer mais? Ligue o Google: a agenda principal e as compartilhadas que você indicar, para lembrar 30 minutos antes de cada reunião, resumir o dia e marcar,
+              remarcar ou cancelar o que você pedir; os Contatos, só leitura, para reconhecer quem escreve e lembrar aniversários;
+              e uma pasta do Teo no seu Drive, para guardar os arquivos que você mandar. Ou ligue o Outlook e o OneDrive da
+              Microsoft. <Link href="/privacidade#google">Como o Teo usa os dados do Google</Link>.
+            </p>
+          </div>
+        </section>
+
+        {/* 07 · Nada sai sem você */}
         <section className="dobra polpa" id="sem-voce" aria-labelledby="t05">
-          <Carimbo n={6} nome="Travas" />
+          <Carimbo n={7} nome="Travas" />
           <div className="miolo">
             <h2 className="t-sec" id="t05">
               Nada sai <b>sem o seu sim.</b>
             </h2>
             <p className="lead">
-              O Teo se liga como o WhatsApp Web e foi feito para usar o WhatsApp como uma pessoa usa: lê muito e envia pouco. As
-              travas abaixo valem para todo mundo, desde o primeiro dia. Feito pela equipe do KoreOS, com o mesmo login.
+              O Teo foi feito para usar o WhatsApp como uma pessoa usa: lê muito e envia pouco. As travas abaixo valem para todo
+              mundo, desde o primeiro dia, e ninguém desliga. Nem você.
             </p>
             <div className="travas">
               <ol className="credos" role="list">
@@ -401,7 +458,7 @@ export default async function Landing() {
                   <span className="n">05</span>
                   <p>
                     Seus dados <b>são seus.</b>
-                    <small>Não usamos os seus dados para treinar IA. Você baixa tudo e exclui quando quiser. Arquivo fica no seu Drive ou OneDrive.</small>
+                    <small>Não usamos as suas conversas para treinar IA, e ninguém da equipe lê o que você conversa. Você baixa tudo e exclui quando quiser.</small>
                   </p>
                 </li>
               </ol>
@@ -423,16 +480,41 @@ export default async function Landing() {
                 </div>
               </div>
             </div>
+            <p className="miudo" style={{ marginTop: 28 }}>
+              Feito pela equipe do KoreOS, o sistema de gestão de escritórios de arquitetura e engenharia.
+            </p>
           </div>
         </section>
 
-        {/* 06 · Preço e garantia */}
+        {/* 08 · Quem fez: a história de origem (aprovada pelo Lucas em 30/11/2026; o advogado fica sem nome) */}
+        <section className="dobra" id="quem" aria-labelledby="t05q">
+          <Carimbo n={8} nome="Quem fez" />
+          <div className="miolo">
+            <h2 className="t-sec" id="t05q">
+              Feito para resolver os nossos problemas. <b>Agora resolve os seus.</b>
+            </h2>
+            <p className="lead">
+              O Teo começou como o assistente do Lucas, fundador do KoreOS, e de um advogado parceiro. Os dois viviam no WhatsApp
+              entre clientes, prazos e fornecedores, e mensagem importante se perdia no meio do resto. O Teo nasceu para não deixar
+              isso acontecer, e os dois usam todos os dias.
+            </p>
+            <p className="lead">
+              Se resolveu o nosso problema, vai resolver o seu. As travas que você viu acima nasceram desse uso: o que não pode
+              sair sem querer, não sai.
+            </p>
+          </div>
+        </section>
+
+        {/* 09 · Preço e garantia */}
         <section className="dobra" id="preco" aria-labelledby="t06">
-          <Carimbo n={7} nome="Preço" />
+          <Carimbo n={9} nome="Preço" />
           <div className="miolo">
             <h2 className="t-sec" id="t06">
-              A partir de R$ 39 por mês. <b>Menos que um cliente que fecha com outro.</b>
+              Dois jeitos de ter o Teo. <b>Os dois custam menos que um cliente que fecha com outro.</b>
             </h2>
+            <p className="lead">
+              Escolha pelo que você já usa. Os dois leem o seu WhatsApp, avisam no grupo 🤖 Teo e só enviam com o seu sim.
+            </p>
             <Plano />
             <div className="preco-grade so-garantia">
               <div className="garantia">
@@ -443,26 +525,26 @@ export default async function Landing() {
                   </b>
                 </h3>
                 <p className="lead">
-                  Assine, conecte o WhatsApp e ligue o seu agente. Se nos {DIAS_GARANTIA} primeiros dias não fizer sentido,
-                  cancele e devolvemos tudo o que você pagou, sem pergunta.
+                  Assine, conecte o WhatsApp e veja o seu Raio-X. Se nos {DIAS_GARANTIA} primeiros dias o Teo não mostrar nada
+                  que valha o que você pagou, cancele e devolvemos tudo, sem pergunta.
                 </p>
                 <ol className="passos" role="list">
                   <li>Crie a conta e assine por Pix, boleto ou cartão.</li>
-                  <li>Conecte o WhatsApp, o Google ou a Microsoft e o seu agente.</li>
-                  <li>Pergunte ao agente o que está pendente e veja o que volta.</li>
+                  <li>Conecte o WhatsApp e escolha como conversar.</li>
+                  <li>Veja o Raio-X e pergunte o que está pendente.</li>
                 </ol>
                 <p className="miudo" style={{ marginTop: 22 }}>
-                  Os R$ 39 são só do Teo. A IA você já paga no Claude, no ChatGPT ou em outro compatível com MCP, e não
-                  cobramos por ela de novo.
+                  No Solo, a inteligência é a do ChatGPT ou do Claude que você já assina, e não cobramos por ela de novo. No
+                  Completo, ela já vem incluída.
                 </p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* 07 · Perguntas */}
+        {/* 10 · Perguntas */}
         <section className="dobra rosa" id="faq" aria-labelledby="t07">
-          <Carimbo n={8} nome="Perguntas" />
+          <Carimbo n={10} nome="Perguntas" />
           <div className="miolo">
             <h2 className="t-sec" id="t07">
               Perguntas <b>de quem vai ligar o WhatsApp.</b>
@@ -478,9 +560,9 @@ export default async function Landing() {
           </div>
         </section>
 
-        {/* 08 · Fecho */}
+        {/* 11 · Fecho */}
         <section className="dobra noite" id="fecho" aria-labelledby="t08">
-          <Carimbo n={9} nome="Fecho" />
+          <Carimbo n={11} nome="Fecho" />
           <div className="miolo">
             <div className="mega" aria-hidden="true">
               <b>Respondido</b>
@@ -491,7 +573,14 @@ export default async function Landing() {
             <h2 className="t-sec" id="t08" style={{ marginTop: 12 }}>
               <span className="sr">Respondido. </span>O Teo lembra. <b className="grifo">Você decide.</b>
             </h2>
-            <Chamada />
+            <p className="lead">Hoje, alguém está esperando resposta sua. Amanhã, o Teo avisa você antes.</p>
+            <Chamada
+              segundo={
+                <Link className="btn" href="#preco">
+                  Comparar os planos
+                </Link>
+              }
+            />
           </div>
         </section>
       </main>

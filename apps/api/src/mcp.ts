@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { executarEnvio } from "./controle.js";
-import type { Db } from "./db.js";
+import { gravarEstado, lerEstado, type Db } from "./db.js";
 import { mimeDaMidia, mimePeloNome, nomeDoArquivo } from "./arquivos.js";
 import {
   assinarLink,
@@ -14,7 +14,10 @@ import {
   MINUTOS_ANEXO,
   MINUTOS_LINK_BAIXAR,
   MINUTOS_LINK_ENVIAR,
+  modeloComProcesso,
   montarCaminho,
+  numeroDoProcesso,
+  pastaDoProcessoNoOneDrive,
   salvarNoDrive,
   salvarNoOneDrive,
   type Arquivo,
@@ -29,7 +32,7 @@ import * as repo from "./repo.js";
 import { conversasParaEstudar } from "./estudo.js";
 import { buscarChatsTelegram, marcarPromoTelegramPeloNome } from "./telegram_conta.js";
 import type { Evolution } from "./whatsapp/evolution.js";
-import type { Google } from "./google.js";
+import { CHAVE_AGENDAS, lerAgendasIndicadas, type Google } from "./google.js";
 import { relogio } from "./formato.js";
 import { padroesDaSemana, radar } from "./proativo.js";
 import { pararVigia, vigiarConversa, vigiarEmail, vigiasAbertos } from "./vigia.js";
@@ -100,12 +103,37 @@ export async function salvarArquivoDaConversa(
   if (!arq) return "O WhatsApp não entregou o arquivo (pode ter expirado no celular).";
   const contato = await repo.lerContato(deps.db, info.chat_jid);
   const quando = new Date(info.enviada_em);
-  const caminho = montarCaminho(pasta ?? (alvo === "drive" ? pastas.drive : pastas.onedrive) ?? `${MARCA.nome}/{contato}`, {
-    contato: contato ? repo.nomeDe(contato) : "sem nome",
-    tipo: info.tipo,
-    ano: String(quando.getFullYear()),
-    mes: String(quando.getMonth() + 1).padStart(2, "0"),
-  });
+  // Documento de processo (Douglas, 01/12/2026). O número vem, nesta ordem: do nome e da legenda do
+  // arquivo; do texto lido dele; das mensagens de antes dele na mesma conversa (até 6 h), nunca em
+  // grupo (lá cada um fala de um processo). Pasta pedida pelo agente manda, a não ser que peça {processo}.
+  const modelo = pasta ?? (alvo === "drive" ? pastas.drive : pastas.onedrive) ?? `${MARCA.nome}/{contato}`;
+  const querNumero = info.tipo === "documento" && (!pasta || pasta.includes("{processo}"));
+  const [doArquivo, lido = ""] = info.texto.split(" [texto do arquivo:");
+  const antes =
+    querNumero && !contato?.grupo
+      ? (
+          await deps.db.query<{ texto: string }>(
+            `SELECT texto FROM mensagens WHERE chat_jid = $1 AND id <> $3 AND enviada_em BETWEEN $2::timestamptz - interval '6 hours' AND $2::timestamptz
+             ORDER BY enviada_em DESC LIMIT 15`,
+            [info.chat_jid, quando, info.id],
+          )
+        ).rows.map((r) => r.texto.split(" [texto do arquivo:")[0])
+      : [];
+  const processo = querNumero ? numeroDoProcesso(doArquivo, lido, ...antes) : null;
+  // No OneDrive, a pasta que a pessoa já criou para o processo; não achou (ou deu erro), a do modelo.
+  const daPessoa = processo && !pasta && alvo === "onedrive" ? await pastaDoProcessoNoOneDrive(deps.microsoft!, processo).catch(() => null) : null;
+  if (daPessoa) {
+    const r = await salvarNoOneDrive(deps.microsoft!, arq, daPessoa.nome, daPessoa.id);
+    return { destino: alvo, ...r };
+  }
+  const caminho =
+    montarCaminho(processo && !pasta ? modeloComProcesso(modelo) : modelo, {
+      contato: contato ? repo.nomeDe(contato) : "sem nome",
+      tipo: info.tipo,
+      ano: String(quando.getFullYear()),
+      mes: String(quando.getMonth() + 1).padStart(2, "0"),
+      processo: processo ?? undefined,
+    });
   const r = alvo === "drive" ? await salvarNoDrive(deps.google!, arq, caminho) : await salvarNoOneDrive(deps.microsoft!, arq, caminho);
   return { destino: alvo, ...r };
 }
@@ -700,6 +728,8 @@ const FERRAMENTAS = [
     }),
     async rodar({ email, horas, motivo }, deps) {
       const g = deps.google!;
+      // `porEncaminhamento` = sem Gmail nos escopos (index.ts): a API do Gmail abaixo só roda
+      // no assistente pessoal antigo, que ainda tem o Gmail autorizado.
       if (g.porEncaminhamento) {
         // Sem o Gmail: casa a resposta que chegar encaminhada pelo Message-ID ou pelo assunto.
         const achado = await g.email(email.trim()).catch(() => null);
@@ -927,6 +957,7 @@ const FERRAMENTAS = [
       if (mud.rows.length) blocos.push(`Mudanças recentes:\n${mud.rows.map((x) => `- ${dataComAno(new Date(x.criado_em), deps.fuso)}: ${x.descricao}`).join("\n")}`);
       if (deps.google && !c.grupo) {
         const termo = nome.split(" ").slice(0, 2).join(" ");
+        // Sem o Gmail nos escopos (o produto), `emails` lê a caixa encaminhada ao Teo, não o Gmail.
         const [emails, eventos] = await Promise.all([
           deps.google.emails(`"${termo}"`, 5).catch(() => []),
           deps.google.eventos(new Date(), new Date(Date.now() + 30 * 86400_000)).catch(() => []),
@@ -1012,7 +1043,7 @@ const FERRAMENTAS = [
   ferramenta({
     nome: "salvar_arquivo",
     descricao:
-      `Salva um arquivo das conversas (id em \`arquivos\`) no Google Drive ou no OneDrive do dono, na pasta pedida ou na pasta padrão (pastas_arquivos). A pasta aceita {contato}, {tipo}, {ano} e {mes}, ex.: \"${MARCA.nome}/{contato}\". Cria as pastas que faltarem. Devolve o link.`,
+      `Salva um arquivo das conversas (id em \`arquivos\`) no Google Drive ou no OneDrive do dono, na pasta pedida ou na pasta padrão (pastas_arquivos). A pasta aceita {contato}, {tipo}, {ano}, {mes} e {processo}, ex.: \"${MARCA.nome}/{contato}\". Sem pasta pedida, documento com número de processo (CNJ) no nome, na legenda ou na conversa vai para a pasta do processo: no OneDrive, a que o dono já criou com o número no nome; no Drive, ${MARCA.nome}/Processos/<número> (o ${MARCA.nome} não enxerga pasta do Drive que ele não criou). Cria as pastas que faltarem. Devolve o link.`,
     escreve: true,
     usaArquivos: true,
     entrada: z.object({
@@ -1043,7 +1074,7 @@ const FERRAMENTAS = [
   ferramenta({
     nome: "definir_pastas_arquivos",
     descricao:
-      `Grava onde o dono quer os arquivos, para você e o ${MARCA.nome} já saberem: destino padrão (drive ou onedrive), a pasta em cada um (aceita {contato}, {tipo}, {ano}, {mes}), a pasta no computador dele e se o ${MARCA.nome} salva sozinho, no destino padrão, todo arquivo que chegar nas conversas individuais. Só o que vier muda. No Google Drive, o ${MARCA.nome} só enxerga as pastas que ele mesmo criou: a pasta indicada é criada dentro do Drive da pessoa na primeira vez (uma pasta já existente com o mesmo nome não é reaproveitada).`,
+      `Grava onde o dono quer os arquivos, para você e o ${MARCA.nome} já saberem: destino padrão (drive ou onedrive), a pasta em cada um (aceita {contato}, {tipo}, {ano}, {mes}, {processo}), a pasta no computador dele e se o ${MARCA.nome} salva sozinho, no destino padrão, todo arquivo que chegar nas conversas individuais. Só o que vier muda. No Google Drive, o Teo só enxerga as pastas que ele mesmo criou: a pasta indicada é criada dentro do Drive da pessoa na primeira vez (uma pasta já existente com o mesmo nome não é reaproveitada).`,
     escreve: true,
     entrada: z.object({
       padrao: z.enum(["drive", "onedrive"]).optional(),
@@ -1175,6 +1206,35 @@ const FERRAMENTAS = [
       ]
         .filter(Boolean)
         .join("\n");
+    },
+  }),
+  ferramenta({
+    nome: "agendas_do_google",
+    descricao:
+      "Quais agendas do Google o Teo lê, além da principal: as compartilhadas (de um sócio, da família, da empresa). Sem argumentos, lista as que ele lê hoje. Com `agendas` (os ids, como aparecem em Configurações da agenda > Integrar agenda > ID da agenda, ou no list_calendars do conector do Google do agente), troca a lista inteira; lista vazia volta a só a principal. Use quando o dono disser que tem outras agendas ou que um compromisso não apareceu.",
+    usaGoogle: true,
+    escreve: true,
+    exige: "rascunhar",
+    entrada: z.object({ agendas: z.array(z.string().min(3).max(300)).max(10).optional() }),
+    async rodar(a, deps) {
+      if (!deps.google) return "O Google não está ligado: ligue em Conexões.";
+      if (a.agendas) {
+        const limpas = [...new Set(a.agendas.map((x) => x.trim()).filter((x) => x && x !== "primary"))];
+        await gravarEstado(deps.db, CHAVE_AGENDAS, JSON.stringify(limpas));
+        deps.google.esquecerAgendas?.();
+      }
+      const indicadas = lerAgendasIndicadas(await lerEstado(deps.db, CHAVE_AGENDAS));
+      // Lê uma semana para dizer o nome de cada agenda e quais o Google recusou (sem acesso ou id errado).
+      const agora = new Date();
+      const evs = await deps.google.eventos(agora, new Date(agora.getTime() + 7 * 86400_000)).catch((err: unknown) => err);
+      if (!Array.isArray(evs)) return `Não consegui ler a agenda agora (${String((evs as Error)?.message ?? evs).slice(0, 160)}). As indicadas: ${indicadas.join(", ") || "nenhuma"}.`;
+      const comEvento = new Map<string, string>();
+      for (const e of evs) {
+        const m = /^(?:\d+~)?ag:([^:]+):/.exec(e.id);
+        if (m) comEvento.set(decodeURIComponent(m[1]), e.agenda ?? "");
+      }
+      const linhas = indicadas.map((id) => `- ${id}${comEvento.has(id) ? ` (${comEvento.get(id) || "com eventos esta semana"})` : " (sem eventos nos próximos 7 dias, ou sem acesso)"}`);
+      return [`O Teo lê a agenda principal${indicadas.length ? " e mais estas:" : ", e nenhuma outra."}`, ...linhas].join("\n");
     },
   }),
   ferramenta({

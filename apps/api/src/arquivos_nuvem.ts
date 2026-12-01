@@ -79,14 +79,48 @@ export async function gravarPastas(db: Db, p: Pastas): Promise<void> {
   await gravarEstado(db, "pastas_arquivos", JSON.stringify(p));
 }
 
+/**
+ * Número de processo no padrão CNJ (NNNNNNN-DD.AAAA.J.TR.OOOO), com ou sem pontuação, no primeiro
+ * texto que tiver um. Devolve sempre formatado, para virar nome de pasta igual em todo arquivo do
+ * mesmo processo (pedido do Douglas, 01/12/2026: documentos de processo organizados na nuvem).
+ */
+export function numeroDoProcesso(...textos: (string | null | undefined)[]): string | null {
+  // Só espaço comum entre as partes (quebra de linha juntaria números de linhas diferentes).
+  const re = /(?<!\d)(\d{7})[- ]?(\d{2})[. ]?(\d{4})[. ]?(\d)[. ]?(\d{2})[. ]?(\d{4})(?!\d)/g;
+  for (const t of textos) {
+    for (const m of t ? t.matchAll(re) : []) {
+      // O dígito verificador (Res. CNJ 65/2008, módulo 97) separa processo de boleto, Pix ou telefone.
+      if (digitoCnjConfere(m[1], m[2], m[3], m[4], m[5], m[6])) return `${m[1]}-${m[2]}.${m[3]}.${m[4]}.${m[5]}.${m[6]}`;
+    }
+  }
+  return null;
+}
+
+/** NNNNNNN-DD.AAAA.J.TR.OOOO: 98 - (NNNNNNN AAAA J TR OOOO 00 mod 97) tem de dar DD. */
+function digitoCnjConfere(n: string, dd: string, a: string, j: string, tr: string, o: string): boolean {
+  const resto = BigInt(`${n}${a}${j}${tr}${o}00`) % 97n;
+  return 98n - resto === BigInt(dd);
+}
+
+/**
+ * Onde salvar um arquivo de processo quando o modelo de pasta não fala em `{processo}`: uma pasta
+ * "Processos/<número>" dentro da raiz do modelo ("Teo/{contato}" → "Teo/Processos/<número>").
+ */
+export function modeloComProcesso(modelo: string): string {
+  if (modelo.includes("{processo}")) return modelo;
+  const raiz = modelo.split("/").filter(Boolean)[0] ?? "Teo";
+  return `${raiz.includes("{") ? "Teo" : raiz}/Processos/{processo}`;
+}
+
 /** "Teo/{contato}/{tipo}" → "Teo/Bruno/documento". Barra no nome do contato não abre pasta. */
-export function montarCaminho(modelo: string, v: { contato?: string; tipo?: string; ano?: string; mes?: string }): string {
+export function montarCaminho(modelo: string, v: { contato?: string; tipo?: string; ano?: string; mes?: string; processo?: string }): string {
   const limpo = (s: string) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "sem nome";
   return modelo
     .replace(/\{contato\}/g, limpo(v.contato ?? "sem nome"))
     .replace(/\{tipo\}/g, limpo(v.tipo ?? "arquivo"))
     .replace(/\{ano\}/g, v.ano ?? "")
     .replace(/\{mes\}/g, v.mes ?? "")
+    .replace(/\{processo\}/g, limpo(v.processo ?? "sem número"))
     .split("/")
     .map((p) => p.trim())
     .filter(Boolean)
@@ -146,14 +180,43 @@ export async function baixarDoDrive(g: Google, id: string): Promise<Arquivo> {
 
 // ─── OneDrive ─────────────────────────────────────────────────────────────────
 
+/**
+ * A pasta que a própria pessoa criou para o processo, em qualquer lugar do OneDrive dela: a que tem o
+ * número no nome (o escopo Files.ReadWrite.All enxerga tudo; no Google, o drive.file não enxerga
+ * pasta que o Teo não criou). Devolve o caminho a partir da raiz, ou null.
+ */
+export async function pastaDoProcessoNoOneDrive(ms: Microsoft, numero: string): Promise<{ id: string; nome: string } | null> {
+  const so = (s: string) => s.replace(/\D/g, "");
+  // A pessoa pode ter escrito o número formatado ou só os dígitos: procura dos dois jeitos.
+  for (const q of [numero, so(numero)]) {
+    const r = await ms.api<{ value?: { id?: string; name?: string; folder?: unknown }[] }>(
+      `/me/drive/root/search(q='${encodeURIComponent(q)}')?$select=id,name,folder&$top=50`,
+    );
+    const pasta = (r.value ?? []).find((i) => i.folder && i.id && i.name && so(i.name).includes(so(numero)));
+    if (pasta) return { id: pasta.id!, nome: pasta.name! };
+  }
+  return null;
+}
+
 const caminhoOneDrive = (c: string) => c.split("/").filter(Boolean).map(encodeURIComponent).join("/");
 
-export async function salvarNoOneDrive(ms: Microsoft, a: Arquivo, caminho: string): Promise<{ link: string; caminho: string }> {
+export async function salvarNoOneDrive(
+  ms: Microsoft,
+  a: Arquivo,
+  caminho: string,
+  /** A pasta que a pessoa já tem (pastaDoProcessoNoOneDrive): grava nela pelo id, onde ela estiver. */
+  pastaId?: string,
+): Promise<{ link: string; caminho: string }> {
   if (!ms.bruto) throw new Error("a Microsoft deste assistente não sobe arquivos");
-  const alvo = `/me/drive/root:/${caminhoOneDrive(`${caminho}/${a.nome}`)}`;
-  let item: { webUrl?: string };
+  const alvo = pastaId
+    ? `/me/drive/items/${encodeURIComponent(pastaId)}:/${encodeURIComponent(a.nome)}`
+    : `/me/drive/root:/${caminhoOneDrive(`${caminho}/${a.nome}`)}`;
+  let item: { webUrl?: string; name?: string };
   if (a.buffer.length <= 4 * 1024 * 1024) {
-    item = (await (await ms.bruto(`${alvo}:/content`, { method: "PUT", headers: { "Content-Type": a.mimetype }, body: new Uint8Array(a.buffer) })).json()) as { webUrl?: string };
+    // rename: na pasta de trabalho da pessoa, nunca substituir um arquivo que já está lá.
+    item = (await (
+      await ms.bruto(`${alvo}:/content?@microsoft.graph.conflictBehavior=rename`, { method: "PUT", headers: { "Content-Type": a.mimetype }, body: new Uint8Array(a.buffer) })
+    ).json()) as { webUrl?: string; name?: string };
   } else {
     // Acima de 4 MB o Graph pede sessão de upload, em pedaços múltiplos de 320 KiB.
     const s = await ms.api<{ uploadUrl: string }>(`${alvo}:/createUploadSession`, {
@@ -170,9 +233,9 @@ export async function salvarNoOneDrive(ms: Microsoft, a: Arquivo, caminho: strin
         body: new Uint8Array(parte),
       });
     }
-    item = (await r!.json()) as { webUrl?: string };
+    item = (await r!.json()) as { webUrl?: string; name?: string };
   }
-  return { link: item.webUrl ?? "", caminho: `${caminho}/${a.nome}` };
+  return { link: item.webUrl ?? "", caminho: `${caminho}/${item.name ?? a.nome}` };
 }
 
 /** Pelo id do item ou pelo caminho ("Documentos/proposta.pdf"). */

@@ -52,13 +52,14 @@ export async function registrarIndicado(db: Db, indicadoId: string, codigo: stri
   if (c.usuario_id === indicadoId) return { ok: false, motivo: "propria_conta" };
   // Quem indica precisa ser cliente de verdade: ter pago (ou ser cortesia) e ter o WhatsApp comprovado.
   // Senão, uma conta descartável gerava código e cada conta nova ganhava 30 dias.
+  // "Pagou" é ter período pago valendo agora: quem recebeu tudo de volta (garantia ou chargeback) não conta.
   const ind = (await db.query<{ isento: boolean; pagou: boolean; numero: boolean }>(
-    `SELECT COALESCE(a.isento, false) AS isento, a.primeiro_pagamento_em IS NOT NULL AS pagou,
+    `SELECT COALESCE(a.isento, false) AS isento, (a.primeiro_pagamento_em IS NOT NULL AND a.pago_ate > now()) AS pagou,
             EXISTS (SELECT 1 FROM numeros_whatsapp n WHERE n.usuario_id = $1) AS numero
        FROM "user" u LEFT JOIN assinaturas a ON a.usuario_id = u.id WHERE u.id = $1`,
     [c.usuario_id],
   )).rows[0];
-  if (!ind || !(ind.isento || (ind.pagou && ind.numero))) return { ok: false, motivo: "indicador_sem_assinatura" };
+  if (!ind || !ind.numero || !(ind.isento || ind.pagou)) return { ok: false, motivo: "indicador_sem_assinatura" };
   const u = (await db.query<{ criado: Date }>('SELECT "createdAt" AS criado FROM "user" WHERE id = $1', [indicadoId])).rows[0];
   if (!u || agora.getTime() - new Date(u.criado).getTime() > CONTA_NOVA_DIAS * 86400_000) return { ok: false, motivo: "conta_antiga" };
   const a = (await db.query<{ isento: boolean; primeiro_pagamento_em: Date | null }>("SELECT isento, primeiro_pagamento_em FROM assinaturas WHERE usuario_id = $1", [indicadoId])).rows[0];
@@ -138,6 +139,7 @@ export async function recompensarVencidas(
   garantiaDias: number,
   adiarCobranca: (indicadorId: string) => Promise<boolean>,
   agora = new Date(),
+  alertar?: (texto: string) => Promise<void>,
 ): Promise<{ indicado: string; indicador: string }[]> {
   const r = await db.query<{ indicado_id: string }>(
     `SELECT i.indicado_id FROM indicacoes i JOIN assinaturas a ON a.usuario_id = i.indicado_id
@@ -154,7 +156,7 @@ export async function recompensarVencidas(
   );
   const feitas: { indicado: string; indicador: string }[] = [];
   for (const { indicado_id } of r.rows) {
-    const indicador = await recompensar(db, indicado_id, adiarCobranca, agora);
+    const indicador = await recompensar(db, indicado_id, adiarCobranca, agora, alertar);
     if (indicador) feitas.push({ indicado: indicado_id, indicador });
   }
   return feitas;
@@ -187,6 +189,7 @@ export async function recompensar(
   indicadoId: string,
   adiarCobranca: (indicadorId: string) => Promise<boolean>,
   agora = new Date(),
+  alertar?: (texto: string) => Promise<void>,
 ): Promise<string | null> {
   const r = await db.query<{ indicador_id: string }>(
     "UPDATE indicacoes SET recompensado_em = $2 WHERE indicado_id = $1 AND recompensado_em IS NULL RETURNING indicador_id",
@@ -194,13 +197,32 @@ export async function recompensar(
   );
   const indicador = r.rows[0]?.indicador_id;
   if (!indicador) return null;
+  const st = (await db.query<{ status: string }>("SELECT status FROM assinaturas WHERE usuario_id = $1", [indicador])).rows[0]?.status;
+  if (st === "atrasada") {
+    await db.query("UPDATE indicacoes SET recompensado_em = NULL WHERE indicado_id = $1", [indicadoId]);
+    return null;
+  }
+  // Quem indicou precisa continuar cliente na hora do prêmio: cortesia, ou período pago valendo (quem
+  // pediu o reembolso ou sofreu chargeback perdeu o período). Senão a vez é gasta sem prêmio.
+  const cliente = (await db.query<{ ok: boolean }>("SELECT (isento OR pago_ate > now()) AS ok FROM assinaturas WHERE usuario_id = $1", [indicador])).rows[0]?.ok;
+  if (!cliente) {
+    console.warn(JSON.stringify({ indicador, indicado: indicadoId, msg: "mês da indicação não dado: quem indicou não é mais cliente" }));
+    return null;
+  }
   let adiou: boolean;
   try {
     adiou = await adiarCobranca(indicador);
   } catch (err) {
-    // O Asaas falhou no meio: a vez NÃO volta (tentar de novo poderia adiar duas vezes). Fica no log
-    // para a equipe conferir a agenda do indicador à mão.
-    console.warn(JSON.stringify({ indicador, indicado: indicadoId, err: String(err).slice(0, 200), msg: "mês da indicação: conferir a agenda no Asaas" }));
+    // Trava ocupada (o indicador estava no checkout ou numa troca): nada mudou no Asaas, a vez volta e
+    // a próxima rodada tenta de novo.
+    if (err instanceof Error && err.constructor.name === "TrocaEmAndamento") {
+      await db.query("UPDATE indicacoes SET recompensado_em = NULL WHERE indicado_id = $1", [indicadoId]);
+      return null;
+    }
+    // O Asaas falhou no meio: a vez NÃO volta (tentar de novo poderia adiar duas vezes); a equipe confere.
+    const texto = `🎁 Teo: o mês de indicação de ${indicador} (indicou ${indicadoId}) falhou no Asaas (${String(err).slice(0, 120)}). Conferir a agenda e dar o mês à mão.`;
+    console.warn(JSON.stringify({ msg: texto }));
+    await alertar?.(texto).catch(() => undefined);
     return indicador;
   }
   if (!adiou) {

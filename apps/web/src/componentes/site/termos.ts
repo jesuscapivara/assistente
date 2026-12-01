@@ -10,8 +10,8 @@
 
 import { DIAS_GARANTIA, EMAIL_ALTERNATIVO, EMAIL_CONTATO, EMPRESA, PRECO_MENSAL } from "./constantes";
 
-export const TERMOS_VERSAO = "1.0";
-export const TERMOS_ATUALIZADO = "29 de novembro de 2026";
+export const TERMOS_VERSAO = "1.2";
+export const TERMOS_ATUALIZADO = "30 de novembro de 2026";
 
 export const TERMOS_SECOES = [
   {
@@ -106,9 +106,11 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
   },
   {
     titulo: "10. Preço e Pagamento",
-    texto: `10.1 O Teo tem os planos Solo (R$ ${PRECO_MENSAL},00 por mês), Duo (R$ 69,00 por mês, quando estiver disponível) e Completo (R$ 139,00 por mês). No pagamento anual, você paga 10 mensalidades por 12 meses de uso. Nos planos Solo e Duo, o pacote opcional Teo responde no WhatsApp custa R$ 29,00 por mês (R$ 290,00 no anual). A cobrança começa no primeiro dia, ou ao fim do período grátis quando houver (item 10.6), sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
+    texto: `10.1 O Teo tem os planos Solo (R$ ${PRECO_MENSAL},00 por mês), Duo (R$ 69,00 por mês, quando estiver disponível) e Completo (R$ 197,00 por mês). No pagamento anual, você paga 10 mensalidades por 12 meses de uso. Nos planos Solo e Duo, o pacote opcional Teo responde no WhatsApp custa R$ 29,00 por mês (R$ 290,00 no anual). A cobrança começa no primeiro dia, ou ao fim do período grátis quando houver (item 10.6), sem fidelidade. O valor cobrado é sempre o exibido na tela de assinatura antes do pagamento.
 
-10.2 O pagamento é processado pelo Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21, instituição de pagamento autorizada pelo Banco Central do Brasil), em reais, por Pix, boleto ou cartão de crédito. Você escolhe a forma de pagamento e paga na própria tela de assinatura do Teo; os dados do cartão passam pelo servidor do Teo, por conexão criptografada, só para serem entregues ao Asaas, e não são guardados nem registrados no Teo. A assinatura renova automaticamente a cada período (mês ou ano), até ser cancelada. A troca de plano (e ligar o pacote “Teo responde no WhatsApp”) vale na hora: quando o valor sobe, você paga no ato só a diferença proporcional ao que falta do período já pago; quando desce, não há cobrança nem devolução, e o valor novo vale a partir da próxima cobrança. O plano escolhido numa assinatura nova só passa a valer depois do pagamento.
+10.2 O pagamento é processado pelo Asaas (Asaas Gestão Financeira Instituição de Pagamento S.A., CNPJ 19.540.550/0001-21, instituição de pagamento autorizada pelo Banco Central do Brasil), em reais, por Pix, boleto ou cartão de crédito. Você escolhe a forma de pagamento e paga na própria tela de assinatura do Teo; os dados do cartão passam pelo servidor do Teo, por conexão criptografada, só para serem entregues ao Asaas, e não são guardados nem registrados no Teo. A assinatura renova automaticamente a cada período (mês ou ano), até ser cancelada. A troca de plano (e ligar o pacote “Teo responde no WhatsApp”) vale na hora: quando o valor sobe, você paga no ato só a diferença proporcional ao que falta do período já pago (no mínimo o valor mínimo de cobrança do Asaas: R$ 5,00 no cartão e R$ 10,00 no Pix e no boleto); quando desce, não há cobrança nem devolução, e o valor novo vale a partir da próxima cobrança. O plano escolhido numa assinatura nova só passa a valer depois do pagamento.
+
+10.2.1 Promoções e cupons: a KoreOS pode oferecer preço promocional por plano e cupons de desconto, com as condições mostradas na tela antes do pagamento (por quanto tempo o desconto vale, para quais planos e ciclos, validade e limite de usos). Cada cupom vale uma vez por pessoa (conta e CPF/CNPJ). Quando o desconto acaba, a assinatura passa ao valor sem cupom. Trocar de plano ou de ciclo, ligar ou tirar o pacote encerra o cupom em uso, e o valor novo é o da tela no dia da troca; o desconto já dado não vira crédito.
 
 10.3 Durante o beta, a cobrança pode estar desligada, ou a sua conta pode estar isenta. Nesse caso, nada é cobrado, e a KoreOS avisa por e-mail antes de começar a cobrar.
 
@@ -121,6 +123,8 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
   {
     titulo: `11. Garantia de ${DIAS_GARANTIA} Dias e Cancelamento`,
     texto: `11.1 Garantia de ${DIAS_GARANTIA} (sete) dias: cancelando nos ${DIAS_GARANTIA} primeiros dias depois do primeiro pagamento, devolvemos tudo o que você pagou, sem pergunta. A garantia inclui o direito de arrependimento do art. 49 do Código de Defesa do Consumidor e não o reduz.
+
+11.1.1 A garantia vale uma vez por assinatura nova, a partir do primeiro pagamento dela. Uma nova assinatura só ganha garantia 30 (trinta) dias depois do início da anterior, e não ganha se o mesmo CPF/CNPJ ou o mesmo número de WhatsApp já tiver usado a garantia nos últimos 12 (doze) meses, mesmo em outra conta. Quando a assinatura não tiver garantia, a tela de assinar não a mostra.
 
 11.2 Dentro da garantia, você escolhe: só cancelar e seguir usando o Teo até o fim do período já pago, ou pedir o reembolso. Com o reembolso, o Teo para na hora, e a devolução segue a forma de pagamento: no cartão e no Pix, o estorno é feito pelo Asaas; no boleto, que não aceita estorno, devolvemos por Pix.
 
@@ -142,7 +146,9 @@ Funções em evolução podem mudar, ter falhas ou ser descontinuadas, especialm
 
 12.4 Em Ajustes, você baixa todos os seus dados em um arquivo JSON e exclui a conta. A exclusão apaga tudo de verdade, não apenas esconde; as cópias de segurança do servidor expiram em até 30 (trinta) dias.
 
-12.5 Como os dados são tratados, com quem são compartilhados e os seus direitos pela LGPD estão na Política de Privacidade.`,
+12.5 Como os dados são tratados, com quem são compartilhados e os seus direitos pela LGPD estão na Política de Privacidade.
+
+12.6 O uso dos dados recebidos das APIs do Google segue a Google API Services User Data Policy, inclusive os requisitos de Limited Use. Esses dados só vão ao seu Agente de IA, quando você o liga e pede, ou à IA que o Teo usa por API, sem treino.`,
   },
   {
     titulo: "13. Disponibilidade e Beta",

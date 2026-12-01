@@ -16,7 +16,7 @@ import { MARCA } from "@/lib/marca";
 import { EscolherPlano, type Escolha } from "@/componentes/cobranca/EscolherPlano";
 import { PacoteIa } from "@/componentes/cobranca/PacoteIa";
 import { CHAVE_PLANO_ESCOLHIDO } from "@/componentes/site/Plano";
-import { CATALOGO_PADRAO, precoNoCard, TEXTO_DO_PLANO, type PlanoDoCatalogo } from "@/lib/planosTeo";
+import { CATALOGO_PADRAO, precoComPromocao, precoNoCard, TEXTO_DO_PLANO, type PlanoDoCatalogo } from "@/lib/planosTeo";
 
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -26,6 +26,8 @@ interface Situacao {
   pode_cancelar?: boolean;
   /** Ainda na garantia: pode pedir o reembolso (também depois de "só cancelar"). */
   pode_reembolsar?: boolean;
+  /** Uma assinatura nova agora teria a garantia de 7 dias (o selo só aparece então). */
+  tera_garantia?: boolean;
   /** Troca esperando a diferença ser paga. */
   troca_pendente?: { plano: string; ciclo: string; pacote: boolean; centavos: number; fatura_url: string | null } | null;
   isento: boolean;
@@ -34,6 +36,9 @@ interface Situacao {
   pago_ate: string | null;
   fatura_url: string | null;
   preco_centavos: number;
+  /** O que a assinatura cobra hoje (com a promoção de quando assinou e o cupom); null antes do checkout. */
+  valor_atual_centavos?: number | null;
+  cupom?: { codigo: string; texto: string } | null;
   /** O pacote como está guardado (o checkout cobra quando o plano escolhido aceita). */
   pacote_guardado?: boolean;
   cobranca_ligada: boolean;
@@ -51,6 +56,9 @@ interface Situacao {
 
 const NOME_DA_FORMA: Record<FormaAsaas, string> = { CREDIT_CARD: "no cartão", PIX: "no Pix", BOLETO: "no boleto" };
 
+/** Ordem dos planos: descer perde o que o de cima tinha. */
+const RANK: Record<string, number> = { solo: 0, duo: 1, completo: 2 };
+const PLANO_NOME: Record<string, string> = { solo: "Solo", duo: "Duo", completo: "Completo" };
 const dataCurta = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Sao_Paulo" }) : "";
 
@@ -75,6 +83,8 @@ export function Assinatura() {
   const [faturaDiferenca, setFaturaDiferenca] = useState<string | null>(null);
   /** Quanto a troca escolhida custa hoje (diferença proporcional); null enquanto calcula. */
   const [diferenca, setDiferenca] = useState<number | null>(null);
+  // Até quando vai o período pago depois da troca (muda quando o ciclo muda).
+  const [valeAte, setValeAte] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [escolha, setEscolha] = useState<Escolha>({ plano: "solo", ciclo: "anual" });
 
@@ -145,10 +155,13 @@ export function Assinatura() {
     if (!trocando || !s || s.isento) return;
     let vivo = true;
     setDiferenca(null);
+    setValeAte(null);
     void (async () => {
       const r = await fetch(`/api/teo/assinatura/previa?plano=${escolha.plano}&ciclo=${escolha.ciclo}`, { cache: "no-store" }).catch(() => null);
-      const j = (await r?.json().catch(() => null)) as { diferenca_centavos?: number } | null;
-      if (vivo) setDiferenca(r?.ok ? (j?.diferenca_centavos ?? 0) : 0);
+      const j = (await r?.json().catch(() => null)) as { diferenca_centavos?: number; vale_ate?: string } | null;
+      if (!vivo) return;
+      setDiferenca(r?.ok ? (j?.diferenca_centavos ?? 0) : 0);
+      setValeAte(r?.ok ? (j?.vale_ate ?? null) : null);
     })();
     return () => {
       vivo = false;
@@ -203,7 +216,7 @@ export function Assinatura() {
   // O checkout cobra o plano e, se ficou ligado (Solo e Duo), o pacote: o valor na tela é o cobrado.
   const pacoteNoCheckout =
     (s.pacote_guardado ?? s.pacote_ia) && escolha.plano !== "completo" && s.pacote ? (escolha.ciclo === "anual" ? s.pacote.anual_centavos : s.pacote.mensal_centavos) : 0;
-  const precoEscolhido = (escolha.ciclo === "anual" ? doEscolhido.anual_centavos : doEscolhido.mensal_centavos) + pacoteNoCheckout;
+  const precoEscolhido = precoComPromocao(doEscolhido, escolha.ciclo) + pacoteNoCheckout;
   const naGarantia = Boolean(s.garantia_ate && new Date(s.garantia_ate) > new Date());
   const forma = s.forma ? NOME_DA_FORMA[s.forma] : "";
   const selo = s.isento ? (
@@ -234,11 +247,13 @@ export function Assinatura() {
   const podePagar = !s.isento && (s.status !== "ativa" || !s.acesso);
   const podeTrocar = s.isento || (s.status === "ativa" && s.acesso);
   const temCobrancaAberta = Boolean(s.fatura_url) && (s.status === "aguardando" || s.status === "atrasada");
-  // O valor de verdade da assinatura (com o pacote, se ligado) vem da API.
+  // O valor de verdade da assinatura: o que o Asaas cobra dela (promoção de quando assinou, cupom,
+  // pacote); sem assinatura ainda, o preço do dia (os Termos: o valor cobrado é o exibido).
+  const valorDela = s.valor_atual_centavos ?? s.preco_centavos;
   const precoAtual =
     atual.ciclo === "mensal"
-      ? { grande: reais(s.preco_centavos), pequeno: "/mês" }
-      : { grande: reais(Math.round(s.preco_centavos / 12)), pequeno: `/mês · ${reais(s.preco_centavos)} por ano` };
+      ? { grande: reais(valorDela), pequeno: s.cupom ? `/mês · cupom ${s.cupom.codigo} ${s.cupom.texto}` : "/mês" }
+      : { grande: reais(Math.round(valorDela / 12)), pequeno: `/mês · ${reais(valorDela)} por ano${s.cupom ? ` · cupom ${s.cupom.codigo} ${s.cupom.texto}` : ""}` };
 
   return (
     <>
@@ -330,8 +345,8 @@ export function Assinatura() {
                   {diferenca === null
                     ? "⏳ Calculando quanto fica…"
                     : diferenca > 0
-                      ? `⚡ Hoje você paga só a diferença do que falta do período: ${reais(diferenca)}. No cartão, muda na hora; no Pix ou boleto, quando o pagamento cair.`
-                      : "⚡ Muda na hora, sem cobrança hoje. O valor novo vale a partir da próxima cobrança."}
+                      ? `⚡ Hoje você paga só a diferença do que falta do período: ${reais(diferenca)}. No cartão, muda na hora; no Pix ou boleto, quando o pagamento cair.${valeAte ? ` O período pago passa a ir até ${dataCurta(valeAte)}.` : ""}${s.cupom ? ` O cupom ${s.cupom.codigo} deixa de valer.` : ""}`
+                      : `⚡ Muda na hora, sem cobrança hoje.${RANK[escolha.plano] < RANK[atual.plano] ? ` O que o ${PLANO_NOME[atual.plano] ?? "plano atual"} tem a mais deixa de valer agora, sem devolução da diferença.` : ""}${valeAte ? ` O período pago passa a ir até ${dataCurta(valeAte)}.` : ""} O valor novo vale a partir da próxima cobrança.${s.cupom ? ` O cupom ${s.cupom.codigo} deixa de valer.` : ""}`}
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
@@ -350,7 +365,10 @@ export function Assinatura() {
             </div>
           ) : null}
 
-          {!s.isento ? (
+          {!s.isento && !naGarantia && s.tera_garantia === false ? (
+            <p className="m-0 text-xs text-[var(--color-text-tertiary)]">Pix, boleto ou cartão.</p>
+          ) : null}
+          {!s.isento && (naGarantia || s.tera_garantia !== false) ? (
             <p className="m-0 text-xs text-[var(--color-text-tertiary)]">
               Pix, boleto ou cartão. Garantia de {s.garantia_dias} dias: cancele nesse prazo e devolvemos o valor.
               {naGarantia ? ` A sua garantia vai até ${dataCurta(s.garantia_ate)}.` : ""}
@@ -398,7 +416,12 @@ export function Assinatura() {
         valor={precoEscolhido / 100}
         plano={{ id: doEscolhido.id, nome: doEscolhido.nome }}
         ciclo={escolha.ciclo}
-        garantiaDias={s.garantia_dias}
+        garantiaDias={s.tera_garantia === false ? 0 : s.garantia_dias}
+        cobraEm={(() => {
+          // A primeira cobrança vence no fim dos dias grátis ou do período que sobrou (não hoje).
+          const futuro = [s.teste_ate, s.pago_ate].filter((x): x is string => Boolean(x && new Date(x) > new Date())).sort().pop();
+          return futuro ? new Date(new Date(futuro).getTime() - 3 * 3600_000).toISOString().slice(0, 10) : null;
+        })()}
         temDocumento={Boolean(s.tem_documento)}
         titularSalvo={s.titular_salvo ?? null}
         formaInicial={temCobrancaAberta ? (s.forma ?? null) : null}

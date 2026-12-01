@@ -8,6 +8,7 @@ import type { Ia } from "./ia.js";
 import type { Microsoft } from "./ferramentas_microsoft.js";
 import { z } from "zod";
 import * as repo from "./repo.js";
+import { leDriveAlheio } from "./escopos_google.js";
 
 export interface DepsProativo {
   db: Db;
@@ -16,6 +17,11 @@ export interface DepsProativo {
   fuso: string;
   avisar(texto: string): Promise<void>;
   google?: Google;
+  /**
+   * Os escopos que a conta do Google autorizou. Decidem se vale procurar a transcrição do Meet
+   * no Drive (`leDriveAlheio`). Vazio ou ausente é o assistente pessoal antigo.
+   */
+  googleEscopos?: string[];
   /** Agenda da Microsoft: resumo antes e acompanhamento depois da reunião. */
   microsoft?: Microsoft;
   log?: (o: object, txt: string) => void;
@@ -186,7 +192,8 @@ export async function importarAniversarios(db: Db, google: Google | undefined, l
   let gravados = 0;
   try {
     for (let pagina = 0; pagina < 20; pagina++) {
-      const q = new URLSearchParams({ personFields: "names,phoneNumbers,birthdays,emailAddresses", pageSize: "1000", ...(token ? { pageToken: token } : {}) });
+      // Só os campos usados abaixo (telefone, aniversário e e-mail): o nome vem da ficha do Teo.
+      const q = new URLSearchParams({ personFields: "phoneNumbers,birthdays,emailAddresses", pageSize: "1000", ...(token ? { pageToken: token } : {}) });
       const r = await google.api<{
         connections?: {
           phoneNumbers?: { canonicalForm?: string; value?: string }[];
@@ -418,6 +425,9 @@ export async function eventosDasAgendas(deps: Pick<DepsProativo, "google" | "mic
  * quem organizou, quando a transcrição estava ligada). Achou: resume, avisa e anota os
  * itens de ação como compromissos. Não achou (o comum para convidado): pergunta ao dono
  * como foi; a resposta dele vira compromisso pelo agente do chat (registrar_compromisso).
+ * A busca no Drive só roda com `drive.readonly` ou `auth/drive`: no produto o Drive é
+ * `drive.file`, que só enxerga o que o Teo criou e nunca acharia a transcrição (verificação
+ * do Google, 30/11/2026: nada de chamada que não serve). Aí vai direto para a pergunta.
  */
 export async function posReuniao(deps: DepsProativo, agora = new Date()): Promise<number> {
   if (!deps.google && !deps.microsoft) return 0;
@@ -432,7 +442,7 @@ export async function posReuniao(deps: DepsProativo, agora = new Date()): Promis
   for (const e of eventos) {
     if (!(await repo.alertaNovo(deps.db, `pos:${e.id}:${e.inicio.toISOString()}`))) continue;
     const pessoas = await pessoasDoEvento(deps.db, e);
-    const transcricao = deps.google && !e.id.startsWith("ms:") ? await transcricaoNoDrive(deps.google, e).catch(() => "") : "";
+    const transcricao = deps.google && !e.id.startsWith("ms:") && leDriveAlheio(deps.googleEscopos ?? []) ? await transcricaoNoDrive(deps.google, e).catch(() => "") : "";
     if (transcricao) {
       const r = await deps.ia
         .estruturar(ATA, {

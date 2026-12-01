@@ -10,7 +10,7 @@ export function Footer() {
         <div>
           <Logo escuro />
           <p style={{ marginTop: 16, maxWidth: "32ch" }}>
-            O seu WhatsApp, o seu e-mail e a sua agenda, entregues ao agente de IA que você já usa.
+            O seu WhatsApp, a sua agenda e o e-mail que você encaminha, entregues ao agente de IA que você já usa.
           </p>
           <a href={`mailto:${EMAIL_CONVITE}`}>{EMAIL_CONVITE}</a>
         </div>
@@ -31,6 +31,10 @@ export function Footer() {
           <h2>Legal</h2>
           <Link href="/termos">Termos de uso</Link>
           <Link href="/privacidade">Privacidade</Link>
+          {/* A verificação do Google pede a declaração de Limited Use visível e linkada no site. */}
+          <Link href="/privacidade#google" lang="en">
+            Google user data / Limited Use
+          </Link>
           <Link href="/reembolso">Reembolso</Link>
         </nav>
       </div>

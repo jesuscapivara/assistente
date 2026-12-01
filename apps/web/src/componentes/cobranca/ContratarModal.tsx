@@ -56,6 +56,8 @@ type Props = {
   plano?: { id: string; nome: string };
   ciclo?: "mensal" | "anual";
   garantiaDias: number;
+  /** Data (AAAA-MM-DD) da primeira cobrança, quando ela vence no futuro (dias grátis, período sobrando). */
+  cobraEm?: string | null;
   temDocumento: boolean;
   titularSalvo?: TitularSalvo;
   /** Forma da cobrança em aberto (abre já nela, para mostrar o mesmo Pix ou boleto). */
@@ -92,12 +94,15 @@ function SeloDeSeguranca({ garantiaDias }: { garantiaDias: number }) {
   return (
     <div className="space-y-2.5 border-t border-[var(--color-border)] pt-3">
       <ul className="m-0 list-none space-y-2 p-0 text-xs text-[var(--color-text-secondary)]">
-        <li className="flex items-start gap-2">
-          <ShieldCheck size={15} className="mt-px shrink-0 text-[var(--color-success)]" aria-hidden />
-          <span>
-            <strong className="text-[var(--color-text-primary)]">Garantia de {garantiaDias} dias.</strong> Se não servir, devolvemos todo o valor.
-          </span>
-        </li>
+        {/* Sem garantia (já usada nos últimos 12 meses, ou assinatura nova antes de 30 dias): o selo não aparece. */}
+        {garantiaDias > 0 ? (
+          <li className="flex items-start gap-2">
+            <ShieldCheck size={15} className="mt-px shrink-0 text-[var(--color-success)]" aria-hidden />
+            <span>
+              <strong className="text-[var(--color-text-primary)]">Garantia de {garantiaDias} dias.</strong> Se não servir, devolvemos todo o valor.
+            </span>
+          </li>
+        ) : null}
         <li className="flex items-start gap-2">
           <Landmark size={15} className="mt-px shrink-0" aria-hidden />
           <span>
@@ -139,6 +144,7 @@ export function ContratarModal({
   plano,
   ciclo = "mensal",
   garantiaDias,
+  cobraEm = null,
   temDocumento,
   titularSalvo = null,
   formaInicial = null,
@@ -160,6 +166,36 @@ export function ContratarModal({
   const [alterarTitular, setAlterarTitular] = useState(false);
   const [pendente, setPendente] = useState<"sem_confirmacao" | "em_andamento" | null>(null);
   const [conferiuSemNovidade, setConferiuSemNovidade] = useState(false);
+  // Cupom (o admin cria): o desconto entra no valor; o plano continua o escolhido.
+  const [codigoCupom, setCodigoCupom] = useState("");
+  const [cupom, setCupom] = useState<{ codigo: string; valor_centavos: number; cheio_centavos: number; texto: string } | null>(null);
+  const [erroCupom, setErroCupom] = useState<string | null>(null);
+  const [conferindoCupom, setConferindoCupom] = useState(false);
+  const conferirCupom = async (codigo = codigoCupom, f = forma) => {
+    const c = codigo.trim();
+    if (!c) return;
+    setConferindoCupom(true);
+    setErroCupom(null);
+    try {
+      const q = new URLSearchParams({ codigo: c, forma: f, ...(plano ? { plano: plano.id, ciclo } : {}) });
+      const r = await fetch(`/api/teo/cupom?${q}`, { cache: "no-store" });
+      const j = (await r.json().catch(() => ({}))) as { codigo?: string; valor_centavos?: number; cheio_centavos?: number; texto?: string; message?: string };
+      if (r.ok && j.codigo && typeof j.valor_centavos === "number") setCupom({ codigo: j.codigo, valor_centavos: j.valor_centavos, cheio_centavos: j.cheio_centavos ?? 0, texto: j.texto ?? "" });
+      else {
+        setCupom(null);
+        setErroCupom(j.message ?? "Cupom inválido.");
+      }
+    } catch {
+      setErroCupom("Não consegui conferir o cupom. Tente de novo.");
+    } finally {
+      setConferindoCupom(false);
+    }
+  };
+  // O mínimo do Asaas muda com a forma (R$ 5 no cartão, R$ 10 no Pix e no boleto): confere de novo.
+  useEffect(() => {
+    if (cupom) void conferirCupom(cupom.codigo, forma);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forma]);
   const ultimoCorpo = useRef<Record<string, unknown> | null>(null);
   // Trava síncrona: o segundo clique (ou Enter) chega antes de `enviando` desabilitar o botão.
   const enviandoAgora = useRef(false);
@@ -254,7 +290,8 @@ export function ContratarModal({
   const camposConferidos = [...(temDocumento ? [] : ["documento"]), ...camposDaForma];
   const tudoCerto = camposConferidos.every((c) => !erros[c]);
   const erroDe = (campo: string) => (tocados[campo] && erros[campo]) || undefined;
-  const valorFormatado = reais(valor);
+  const valorFinal = cupom ? cupom.valor_centavos / 100 : valor;
+  const valorFormatado = reais(valorFinal);
 
   const enviar = (corpo: Record<string, unknown>) =>
     postarComLimite("/api/teo/assinatura/assinar", { headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
@@ -270,6 +307,7 @@ export function ContratarModal({
       forma,
       ...(plano ? { plano: plano.id, ciclo } : {}),
       ...(!temDocumento ? { cpfCnpj: somenteDigitos(documento) } : {}),
+      ...(cupom ? { cupom: cupom.codigo } : {}),
     };
     if (forma === "CREDIT_CARD") {
       const { mes, ano } = partesDaValidade(campos.validade);
@@ -450,8 +488,32 @@ export function ContratarModal({
                   </ul>
                 ) : null}
                 <div className="flex items-baseline justify-between border-t border-[var(--color-border)] pt-3">
-                  <span className="text-sm font-medium text-[var(--color-text-primary)]">Total hoje</span>
-                  <span className="text-lg font-semibold text-[var(--color-text-primary)]">{valorFormatado}</span>
+                  <span className="text-sm font-medium text-[var(--color-text-primary)]">
+                    {cobraEm ? `Primeira cobrança em ${cobraEm.slice(8, 10)}/${cobraEm.slice(5, 7)}` : "Total hoje"}
+                  </span>
+                  <span className="text-right">
+                    {cupom ? <span className="mr-2 text-sm text-[var(--color-text-tertiary)] line-through">{reais(valor)}</span> : null}
+                    <span className="text-lg font-semibold text-[var(--color-text-primary)]">{valorFormatado}</span>
+                  </span>
+                </div>
+                {cupom ? (
+                  <p className="m-0 -mt-1 rounded-lg bg-[var(--state-ok-soft)] px-2 py-1 text-xs text-[var(--state-ok-text)]">
+                    🏷️ Cupom {cupom.codigo}: desconto {cupom.texto}.
+                  </p>
+                ) : null}
+                <div className="flex items-end gap-2">
+                  <div className="flex-1">
+                    <Input
+                      label="Cupom"
+                      placeholder="Tem um cupom?"
+                      value={codigoCupom}
+                      onChange={(e) => (setCodigoCupom(e.target.value.toUpperCase()), setErroCupom(null), cupom && e.target.value.toUpperCase() !== cupom.codigo ? setCupom(null) : undefined)}
+                      error={erroCupom ?? undefined}
+                    />
+                  </div>
+                  <Button type="button" variant="secondary" disabled={!codigoCupom.trim() || conferindoCupom} onClick={() => void conferirCupom()}>
+                    {conferindoCupom ? "Conferindo…" : "Aplicar"}
+                  </Button>
                 </div>
                 <p className="m-0 -mt-1 text-xs text-[var(--color-text-tertiary)]">{ciclo === "anual" ? "Renova todo ano. Cancele quando quiser." : "Renova todo mês. Cancele quando quiser."}</p>
                 <SeloDeSeguranca garantiaDias={garantiaDias} />

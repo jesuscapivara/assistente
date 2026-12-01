@@ -3,7 +3,12 @@ import { Header } from "./Header";
 import { temSessao } from "./sessao";
 import "@/app/(site)/institucional.css";
 
-export type SecaoLegal = { titulo: string; conteudo: React.ReactNode };
+/**
+ * `id` troca a âncora sN por uma fixa (a 7A da privacidade é #google, endereço citado na
+ * verificação do Google e no rodapé, que não pode mudar quando uma seção entra antes dela);
+ * `lang` marca seção escrita em outra língua, para leitor de tela e tradutor.
+ */
+export type SecaoLegal = { titulo: string; conteudo: React.ReactNode; id?: string; lang?: string };
 
 /**
  * Moldura das páginas legais do site (termos, privacidade, reembolso), igual à da
@@ -24,6 +29,9 @@ export async function PaginaLegal({
   secoes: SecaoLegal[];
 }) {
   const logado = await temSessao();
+  // Seção com id próprio não conta na numeração: a 7A não empurra a 8 de #s8 para #s9.
+  let n = 0;
+  const ancoras = secoes.map((s) => s.id ?? `s${++n}`);
   return (
     <>
       <Header logado={logado} />
@@ -44,19 +52,22 @@ export async function PaginaLegal({
                 <p className="rot">Sumário</p>
                 <ol role="list">
                   {secoes.map((s, i) => (
-                    <li key={s.titulo}>
-                      <a href={`#s${i + 1}`}>{s.titulo}</a>
+                    <li key={s.titulo} lang={s.lang}>
+                      <a href={`#${ancoras[i]}`}>{s.titulo}</a>
                     </li>
                   ))}
                 </ol>
               </nav>
               <article className="texto-longo">
-                {secoes.map((s, i) => (
-                  <section key={s.titulo} id={`s${i + 1}`} aria-labelledby={`s${i + 1}-t`}>
-                    <h2 id={`s${i + 1}-t`}>{s.titulo}</h2>
-                    {s.conteudo}
-                  </section>
-                ))}
+                {secoes.map((s, i) => {
+                  const ancora = ancoras[i];
+                  return (
+                    <section key={s.titulo} id={ancora} lang={s.lang} aria-labelledby={`${ancora}-t`}>
+                      <h2 id={`${ancora}-t`}>{s.titulo}</h2>
+                      {s.conteudo}
+                    </section>
+                  );
+                })}
               </article>
             </div>
           </div>

@@ -4,7 +4,7 @@
  * Asaas falso. Com DATABASE_URL_TESTE.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarCobranca } from "../src/cobranca.js";
+import { criarCobranca, TrocaEmAndamento } from "../src/cobranca.js";
 import { abrirDb, migrar, pastaMigracoesProduto, type Db } from "../src/db.js";
 import { codigoDe, recompensar, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "../src/indicacao.js";
 
@@ -116,11 +116,17 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     expect(await recompensarVencidas(db, 7, adiar)).toEqual([]);
     expect(pedidos.some((p) => p.url.endsWith("/subscriptions/sub_a"))).toBe(false);
 
-    // Quem indicou sem assinatura ativa ganha 30 dias de acesso.
+    // Quem indicou, cancelou e ainda tem período pago ganha 30 dias de acesso a mais.
     await db.query("UPDATE indicacoes SET recompensado_em = NULL");
-    await db.query("DELETE FROM assinaturas WHERE usuario_id = 'a'");
+    await db.query("UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, pago_ate = now() + interval '2 days' WHERE usuario_id = 'a'");
     await recompensar(db, "b", (id) => c.adiarProximaCobranca(id));
-    expect(await c.situacao("a")).toMatchObject({ acesso: true });
+    const ta = (await db.query("SELECT teste_ate FROM assinaturas WHERE usuario_id = 'a'")).rows[0].teste_ate;
+    expect(new Date(ta).getTime()).toBeGreaterThan(Date.now() + 25 * 86400_000);
+    // Quem indicou e recebeu tudo de volta (sem período pago) não ganha o mês.
+    await db.query("UPDATE indicacoes SET recompensado_em = NULL");
+    await db.query("UPDATE assinaturas SET pago_ate = now() - interval '4 days', teste_ate = NULL WHERE usuario_id = 'a'");
+    await recompensar(db, "b", (id) => c.adiarProximaCobranca(id));
+    expect(await c.situacao("a")).toMatchObject({ acesso: false });
   });
   it("um WhatsApp, uma conta: número de outra conta não conecta; número que já passou pelo Teo não ganha a indicação", async () => {
     await db.query(
@@ -137,5 +143,12 @@ describe.skipIf(!URL_TESTE)("indique e ganhe", () => {
     expect(await registrarNumero(db, "b", "5565999990002")).toEqual({ ok: true, semIndicacao: true });
     expect((await db.query("SELECT 1 FROM indicacoes WHERE indicado_id = 'b'")).rowCount).toBe(0);
     expect((await db.query<{ teste_ate: Date | null }>("SELECT teste_ate FROM assinaturas WHERE usuario_id = 'b'")).rows[0]?.teste_ate).toBeNull();
+  });
+  it("trava ocupada na hora do mês da indicação: a vez volta e a próxima rodada tenta", async () => {
+    await registrarIndicado(db, "b", await codigoDe(db, "a", "Ana"));
+    await db.query("UPDATE assinaturas SET status = 'ativa', primeiro_pagamento_em = now() - interval '8 days', pago_ate = now() + interval '20 days' WHERE usuario_id = 'b'");
+    await db.query("INSERT INTO numeros_whatsapp (numero, usuario_id) VALUES ('556588880000', 'b') ON CONFLICT DO NOTHING");
+    expect(await recompensarVencidas(db, 7, async () => { throw new TrocaEmAndamento(); })).toEqual([]);
+    expect((await db.query("SELECT recompensado_em FROM indicacoes WHERE indicado_id = 'b'")).rows[0].recompensado_em).toBeNull();
   });
 });

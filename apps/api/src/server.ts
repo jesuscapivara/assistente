@@ -78,10 +78,13 @@ export function criarServidor(opts: {
   };
   /** Login do KoreOS Teo (Better Auth). Sem ele, /api/auth não existe. */
   auth?: { handler(req: Request): Promise<Response>; urlPublica: string };
+  /** Para onde vai o log (o produto passa um que copia para o registro.ts). Sem ele, o stdout. */
+  logStream?: { write(linha: string): void };
 }): FastifyInstance {
   const app = Fastify({
     logger: {
       level: process.env.LOG_LEVEL ?? "info",
+      ...(opts.logStream ? { stream: opts.logStream } : {}),
       // O token do webhook e o do painel vão no caminho: não podem aparecer no log.
       serializers: {
         req: (req) => ({ method: req.method, url: ocultarToken(req.url) }),

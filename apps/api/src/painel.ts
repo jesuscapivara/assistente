@@ -153,6 +153,7 @@ function hora(d: Date, fuso: string): string {
 // ── Hoje ─────────────────────────────────────────────────────────────────────
 
 async function mancheteDoDia(db: Db, dia: Dia, dono: string, fuso: string): Promise<string> {
+  if (dia.agendaFalhou) return `Não consegui ler a sua agenda agora, ${dono}: confira no Google Agenda.`;
   try {
     const salva = JSON.parse((await lerEstado(db, "manchete")) ?? "null") as { dia: string; texto: string } | null;
     // A frase escrita pelo modelo no resumo da manhã vale o dia inteiro.
@@ -278,7 +279,7 @@ ${botoesDePendencia(ctx, { tipo: "compromisso", compromissoId: c.id, jid: c.chat
 ${proximo(dia, ctx)}
 <div class="wrap">
 ${rascunhos.length ? `${h2("Esperando sua aprovação", rascunhos.length)}${rascunhos.map((r) => cartaoDeRascunho(ctx, r)).join("")}` : ""}
-${h2("Linha do dia")}${desenharLinha(linhaDoDia(dia, opts.fuso), ctx)}
+${h2("Linha do dia")}${dia.agendaFalhou ? `<p class="vazio">Não consegui ler a sua agenda agora. Confira no Google Agenda.</p>` : ""}${desenharLinha(linhaDoDia(dia, opts.fuso), ctx)}
 ${h2("Precisa de você", precisa.length || "")}${precisa.length ? precisa.join("") : `<p class="vazio">Nada precisa de você agora.</p>`}
 ${paraTras.length ? `${h2("Ficou para trás", `há ${DIAS_PARA_TRAS}+ dias`)}${(await Promise.all(paraTras.map((e) => cartaoDeEspera(db, ctx, e, true)))).join("")}` : ""}
 ${

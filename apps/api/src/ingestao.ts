@@ -1,13 +1,15 @@
 import type { Db } from "./db.js";
 import { ehLegivel } from "./documento.js";
 import * as repo from "./repo.js";
-import { lerHistorico, lerMensagem, tipoDoEvento, type MensagemRecebida } from "./whatsapp/evento.js";
+import { lerHistorico, lerMensagem, lerReacao, tipoDoEvento, type MensagemRecebida } from "./whatsapp/evento.js";
 
 export interface DepsIngestao {
   db: Db;
   jidsDoDono: Set<string>;
   /** Comando no canal de controle (o chat consigo mesmo). */
   aoComando(texto: string, msg: MensagemRecebida): Promise<void>;
+  /** O dono reagiu a uma mensagem no chat dele (consigo mesmo ou o grupo 🤖 Teo). */
+  aoReacaoDoDono?(alvoId: string, emoji: string): Promise<void>;
   /** Áudio no canal de controle: comando falado, se houver como transcrever. */
   aoComandoAudio?(msg: MensagemRecebida): Promise<void>;
   /** Arquivo que o próprio dono mandou no chat de controle: o Teo lê e responde (`arquivo_do_dono.ts`). */
@@ -32,7 +34,7 @@ export interface DepsIngestao {
   log?: (o: object, txt: string) => void;
 }
 
-export type Resultado = "ignorado" | "comando" | "excluido" | "promo" | "repetido" | "gravado" | "historico";
+export type Resultado = "ignorado" | "comando" | "excluido" | "promo" | "repetido" | "gravado" | "historico" | "reacao";
 
 /**
  * Um evento do webhook. Destinos:
@@ -42,6 +44,11 @@ export type Resultado = "ignorado" | "comando" | "excluido" | "promo" | "repetid
  * - chat fora do assistente: descarta sem gravar nada;
  * - o resto: grava, e a extração pega depois.
  */
+/** Lembrete ("⏰ ... _feito N · ignora N_") ou lista de tarefas do resumo ("#136 ..."). */
+export function pareceAvisoDoTeo(texto: string): boolean {
+  return /\n_feito \d+ · ignora \d+_\s*$/u.test(texto) || /_confirma N · feito N · ignora N_/u.test(texto);
+}
+
 export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Resultado> {
   if (tipoDoEvento(payload) === "HistorySync") {
     const n = await ingerirHistorico(payload, deps);
@@ -49,10 +56,27 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
     return "historico";
   }
 
+  // Reação do dono no chat dele: ✅ num lembrete marca a tarefa (aoReacaoDoDono). Reação em
+  // conversa de contato não interessa.
+  const reacao = lerReacao(payload);
+  if (reacao) {
+    if (reacao.deMim && reacao.emoji && deps.jidsDoDono.has(reacao.chatJid) && deps.aoReacaoDoDono) {
+      await deps.aoReacaoDoDono(reacao.alvoId, reacao.emoji);
+      return "reacao";
+    }
+    return "ignorado";
+  }
+
   const msg = lerMensagem(payload);
   if (!msg) return "ignorado";
 
   if (deps.jidsDoDono.has(msg.chatJid)) {
+    // No grupo 🤖 Teo, o que o número da frota manda é aviso do Teo: o texto fica guardado para a
+    // reação do dono a ele (o id só existe no WhatsApp; quem enviou foi o produto, não este processo).
+    // Só o que tem cara de aviso do Teo (lembrete ⏰ com o rodapé, ou o resumo com as tarefas #N):
+    // outra pessoa posta no grupo não vira origem de comando. A legenda da imagem do resumo também vale.
+    if (!msg.deMim && msg.grupo && (msg.tipo === "texto" || msg.tipo === "imagem") && pareceAvisoDoTeo(msg.texto))
+      await repo.guardarAvisoVisto(deps.db, msg.id, msg.texto).catch(() => undefined);
     // O que o próprio assistente escreveu ali volta pelo webhook como "de mim".
     if (!msg.deMim || (await repo.foiEnviadaPeloAssistente(deps.db, msg.id))) return "ignorado";
     if (msg.tipo === "audio" && deps.aoComandoAudio) {

@@ -2,6 +2,7 @@ import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { MAX_DESTINATARIOS_EMAIL, RECUSA } from "./anti_disparo.js";
 import { z } from "zod";
 import { dataCurta } from "./formato.js";
+import { temMeetAvulso } from "./escopos_google.js";
 import { horariosLivres, type Evento, type Google } from "./google.js";
 
 export interface DepsGoogle {
@@ -15,6 +16,12 @@ export interface DepsGoogle {
    * ou convite para endereço que o dono digitou.
    */
   enderecosDoDono: () => Promise<Set<string>>;
+  /**
+   * Os escopos que a conta autorizou. Sem `meetings.space.created` (o produto não pede), o
+   * `criar_meet` nem aparece: a ferramenta sempre levaria 403. Vazio ou ausente é o assistente
+   * pessoal antigo, que fica como era.
+   */
+  escopos?: string[];
 }
 
 const EMAIL = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
@@ -42,7 +49,8 @@ export function eventoEmTexto(e: Evento, fuso: string): string {
   const quando = e.diaInteiro ? `${dataCurta(e.inicio, fuso).slice(0, 5)} (dia todo)` : `${dataCurta(e.inicio, fuso)}–${dataCurta(e.fim, fuso).slice(6)}`;
   const quem = e.convidados.length ? ` · com ${e.convidados.map((c) => c.nome || c.email).join(", ")}` : "";
   const meet = e.meetLink ? ` · Meet: ${e.meetLink}` : "";
-  return `${quando} ${e.titulo}${e.local ? ` · ${e.local}` : ""}${meet}${quem}`;
+  const agenda = e.agenda ? ` · agenda ${e.agenda}` : "";
+  return `${quando} ${e.titulo}${agenda}${e.local ? ` · ${e.local}` : ""}${meet}${quem}`;
 }
 
 const data = (s: string) => {
@@ -52,8 +60,8 @@ const data = (s: string) => {
 };
 
 /** Ferramentas de agenda e e-mail para o agente. Só existem com o Google configurado. */
-export function ferramentasGoogle({ google, fuso, expediente, enderecosDoDono }: DepsGoogle) {
-  return [
+export function ferramentasGoogle({ google, fuso, expediente, enderecosDoDono, escopos = [] }: DepsGoogle) {
+  const lista = [
     betaZodTool({
       name: "ver_agenda",
       description: "Eventos da agenda do dono num período, com o id de cada um (para convidar alguém depois).",
@@ -140,22 +148,6 @@ export function ferramentasGoogle({ google, fuso, expediente, enderecosDoDono }:
       run: async ({ evento_id }) => `Link do Meet no evento: ${await google.adicionarMeet(evento_id)}`,
     }),
     betaZodTool({
-      name: "criar_meet",
-      description: "Cria um link de reunião do Google Meet na hora, sem evento na agenda (para quando ele pedir 'um link de Meet' para agora).",
-      inputSchema: z.object({}),
-      run: async () => {
-        try {
-          return `Link do Meet: ${await google.meetAvulso()}`;
-        } catch (err) {
-          // Quem ligou o Google antes do Meet avulso entrar não autorizou esse escopo.
-          if (/403|insufficient|PERMISSION/i.test(String(err))) {
-            return "Sem permissão para criar Meet avulso nesta conta. Peça para ele ligar o Google de novo em Conexões; enquanto isso, dá para criar um evento com gerar_meet.";
-          }
-          throw err;
-        }
-      },
-    }),
-    betaZodTool({
       name: "convidar_para_evento",
       description:
         "Inclui convidados num evento que já está na agenda (id do ver_agenda). O Google manda o convite por e-mail a eles. Só quando ele pedir para incluir ou convidar alguém.",
@@ -166,7 +158,12 @@ export function ferramentasGoogle({ google, fuso, expediente, enderecosDoDono }:
       run: async ({ evento_id, emails }) => {
         const r = await destinatarios(emails, enderecosDoDono);
         if (typeof r === "string") return r;
-        const e = await google.convidar(evento_id, r);
+        const e = await google.convidar(evento_id, r).catch((err: unknown) => {
+          // A recusa pelo total de convidados do evento (google.ts) volta como resposta, não como falha.
+          if (String((err as Error)?.message ?? err).startsWith("Recusado")) return String((err as Error).message);
+          throw err;
+        });
+        if (typeof e === "string") return e;
         return `Convite enviado para ${r.join(", ")}: ${eventoEmTexto(e, fuso)}`;
       },
     }),
@@ -237,4 +234,26 @@ export function ferramentasGoogle({ google, fuso, expediente, enderecosDoDono }:
       },
     }),
   ];
+  // Meet avulso (sala sem evento) pede `meetings.space.created`, que o produto não pede: sem ele,
+  // a ferramenta fica de fora em vez de oferecer ao agente algo que sempre falha. O Meet de um
+  // evento (gerar_meet, adicionar_meet) vem pelo calendar.events e segue valendo.
+  const criarMeet = betaZodTool({
+    name: "criar_meet",
+    description: "Cria um link de reunião do Google Meet na hora, sem evento na agenda (para quando ele pedir 'um link de Meet' para agora).",
+    inputSchema: z.object({}),
+    run: async () => {
+      try {
+        return `Link do Meet: ${await google.meetAvulso()}`;
+      } catch (err) {
+        // Quem ligou o Google antes do Meet avulso entrar não autorizou esse escopo.
+        if (/403|insufficient|PERMISSION/i.test(String(err))) {
+          return "Sem permissão para criar Meet avulso nesta conta. Peça para ele ligar o Google de novo em Conexões; enquanto isso, dá para criar um evento com gerar_meet.";
+        }
+        throw err;
+      }
+    },
+  });
+  const todas: ((typeof lista)[number] | typeof criarMeet)[] = lista;
+  if (temMeetAvulso(escopos)) todas.push(criarMeet);
+  return todas;
 }
