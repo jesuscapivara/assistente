@@ -675,7 +675,7 @@ export function criarCobranca(o: OpcoesCobranca) {
 
   /** As chaves que identificam a pessoa fora da conta (CPF/CNPJ e WhatsApp): a garantia usada fica nelas. */
   async function chavesDaPessoa(usuarioId: string, documento: string | null): Promise<string[]> {
-    const n = (await db.query<{ numero: string | null }>("SELECT numero FROM assistentes WHERE user_id = $1", [usuarioId])).rows[0]?.numero;
+    const n = (await db.query<{ numero: string | null }>("SELECT numero FROM assistentes WHERE user_id = $1 AND principal", [usuarioId])).rows[0]?.numero;
     // Guardadas como hash (LGPD): servem só para conferir se já usou, sem o CPF ou o número em claro.
     return [documento ? `doc:${documento}` : "", n ? `wa:${numeroCanonico(n)}` : ""].filter(Boolean).map((k) => resumo(k));
   }
@@ -1848,7 +1848,7 @@ export function criarCobranca(o: OpcoesCobranca) {
                 (SELECT max(se."updatedAt") FROM session se WHERE se."userId" = u.id) AS ultimo_acesso
            FROM "user" u
            LEFT JOIN assinaturas a ON a.usuario_id = u.id
-           LEFT JOIN assistentes s ON s.user_id = u.id
+           LEFT JOIN assistentes s ON s.user_id = u.id AND s.principal
           ORDER BY u."createdAt" DESC`,
       );
       const contas = r.rows.map((l) => {

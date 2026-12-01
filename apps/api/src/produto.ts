@@ -7,7 +7,7 @@
  */
 import { numeroEmOutraConta, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "./indicacao.js";
 import { limitesDosDireitos, situacaoDoUso } from "./franquia.js";
-import { ehPlano, ehRecurso, RECURSOS, recursosDoCatalogo, type AjusteDeDireitos } from "./planos.js";
+import { ehPlano, ehRecurso, MAX_NUMEROS_POR_CONTA, RECURSOS, recursosDoCatalogo, type AjusteDeDireitos } from "./planos.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
@@ -1280,7 +1280,7 @@ async function conciliarCobranca() {
     return [] as string[];
   });
   for (const usuario of mudaram) {
-    const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1", [usuario])).rows[0];
+    const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1 AND principal", [usuario])).rows[0];
     if (!a) continue;
     if (await cobranca.temAcesso(usuario)) await reiniciarNoPlanoNovo(usuario).then(() => (a.estado === "conectado" && !supervisor.rodando(a.id) ? supervisor.iniciar(a) : undefined));
   }
@@ -1294,7 +1294,7 @@ async function avisarFimDoAcesso() {
   if (!cobrancaLigada) return;
   const r = await db.query<{ usuario_id: string; status: string; pago_ate: Date; fatura_url: string | null; assistente: string }>(
     `SELECT a.usuario_id, a.status, a.pago_ate, a.fatura_url, s.id AS assistente
-       FROM assinaturas a JOIN assistentes s ON s.user_id = a.usuario_id
+       FROM assinaturas a JOIN assistentes s ON s.user_id = a.usuario_id AND s.principal
       WHERE NOT a.isento AND a.pago_ate IS NOT NULL AND s.estado = 'conectado'
         AND a.pago_ate + make_interval(days => $1::int) > now()
         AND (a.status = 'cancelada' AND a.pago_ate < now() + interval '3 days' OR a.status = 'atrasada' OR a.status = 'ativa' AND a.pago_ate < now() - interval '12 hours')
@@ -1625,6 +1625,18 @@ app.put<{ Params: { usuario: string }; Body: { recursos?: unknown; limites?: unk
     if (!Number.isFinite(n) || n < 0 || n > 50) return reply.code(400).send({ code: "LIMITE_INVALIDO", message: "Limite de IA: de 0 a 50 dólares." });
     limites[k] = n;
   }
+  // Números de WhatsApp (multi WhatsApp): inteiro de 1 ao teto. A tela que não manda o campo não
+  // apaga o que já estava liberado.
+  const nBruto = (req.body?.limites as Record<string, unknown> | undefined)?.numeros;
+  if (nBruto !== undefined && nBruto !== null && nBruto !== "") {
+    const n = Number(nBruto);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_NUMEROS_POR_CONTA)
+      return reply.code(400).send({ code: "LIMITE_INVALIDO", message: `Números de WhatsApp: de 1 a ${MAX_NUMEROS_POR_CONTA}.` });
+    limites.numeros = n;
+  } else {
+    const atual = (await db.query<{ limites: AjusteDeDireitos["limites"] }>("SELECT limites FROM direitos_conta WHERE usuario_id = $1", [req.params.usuario])).rows[0]?.limites;
+    if (typeof atual?.numeros === "number") limites.numeros = atual.numeros;
+  }
   const nota = req.body?.nota ? String(req.body.nota).slice(0, 200) : null;
   const direitos = await cobranca.ajustarDireitos(req.params.usuario, { recursos, limites }, nota, quemNoAdmin(req));
   req.log.info({ usuario: req.params.usuario, quem: quemNoAdmin(req) }, "direitos do Teo ajustados pelo admin");
@@ -1726,7 +1738,7 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/asaas/webhook", async (req
   try {
     const r = await cobranca.webhook(req.body as never);
     if (r) {
-      const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1", [r.usuario])).rows[0];
+      const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1 AND principal", [r.usuario])).rows[0];
       if (a && r.acesso && a.estado === "conectado" && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
       // O pagamento ativou o plano pedido no checkout: o assistente reinicia nele.
       else if (r.planoMudou) await reiniciarNoPlanoNovo(r.usuario);

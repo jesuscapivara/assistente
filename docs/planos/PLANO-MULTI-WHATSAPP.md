@@ -1,0 +1,229 @@
+# Plano final do multi-WhatsApp no KoreOS Teo (Duo)
+
+> Estado: F1 no ar (f100, 01/12/2026). Próxima: F2.
+
+Parto da abordagem C, "a conta por cima dos processos". Ela venceu em dois dos três julgamentos: segurança 8,5 e custo 8,0. Enxerto nela as melhores travas da A e as vantagens de produto da B: anti-disparo e franquia somados pela conta, um resumo único e, depois, a ficha unificada da pessoa.
+
+## 1. Decisão de arquitetura e por quê
+
+- **Cada número continua sendo um assistente.** Cada um tem processo Node, schema `a_<id>`, porta e instância Evolution próprios. A conta passa a ter N assistentes, chamados "perfis".
+- **Motivo principal: a regra de ouro fica garantida pela estrutura.** Cada processo só conhece a Evolution do próprio número (`apps/api/src/index.ts:57`), e `executarEnvio` (`controle.ts:670-750`) não muda. Assim, mandar pelo número errado deixa de ser possível dentro do envio. O risco fica num ponto só, o roteamento no produto, que é fácil de travar e de testar.
+- **Por que não a B (um processo com N instâncias):**
+  - ela mexe em cerca de 203 usos de `chat_jid` em 25 arquivos;
+  - troca a identidade das mensagens (o `ON CONFLICT (id)` em `repo.ts:136-163`);
+  - divide `contatos` em `contato_via`;
+  - leva a fila e o teto de envio (`teto_envio.ts:12-48`) para cada número.
+
+  Tudo isso cai no código mais sensível. O ganho dela (pessoa única na gravação, menos memória na VM) fica para a fase D2 do produto.
+- **Truque para migrar pouco:** o que é da conta continua preso ao **perfil principal**. Grupo Teo, `frota_id`, Telegram, push e WhatsApp de avisos ficam onde estão (migrations 022, 027 e 028). Os perfis secundários consultam o principal. Ninguém tem dado movido de lugar.
+- **Fica por perfil, sem migrar:**
+  - memória, voz, regras e autonomia, que já moram no schema;
+  - Google e Microsoft (020/026);
+  - token do KoreOS (019);
+  - e-mail de entrada (024).
+- **Sobe para a conta:**
+  - lista de perfis;
+  - token MCP (o agente vê os dois números com uma conexão só);
+  - franquia de IA, anti-disparo, cobrança e ciclo de vida.
+
+## 2. Fases, na ordem de construir (total de uns 18 dias úteis)
+
+### F0. Decisões (0,5 d)
+Fechar os itens da seção 5 e registrar em `docs/planos/ROADMAP-PLANOS-E-CANAL.md:106-114`.
+
+### F1. Banco e registro de perfis (1,5 d)
+- **Migração `migrations-produto/047_perfis.sql`:**
+  - DROP do UNIQUE de `assistentes.user_id` (`015_assistentes.sql:6`) e índice comum por user_id.
+  - Colunas novas:
+    - `perfil_nome TEXT NOT NULL DEFAULT 'Pessoal'`
+    - `perfil_cor TEXT DEFAULT 'perfil-1'`
+    - `perfil_letra CHAR(1)`
+    - `principal BOOL`
+    - `ordem INT`
+  - Restrições: `UNIQUE (user_id, perfil_nome)`, `UNIQUE (user_id, perfil_letra)` e índice único parcial `(user_id) WHERE principal`.
+  - Backfill: todos os assistentes de hoje recebem `principal=true` e letra `P`.
+  - `SEQUENCE assistentes_porta_seq` com `setval(MAX(porta))`, no lugar do `MAX+1` de `assistentes.ts:153`.
+- **`apps/api/src/assistentes.ts`:**
+  - A interface (`:20-41`) ganha os campos de perfil.
+  - `assistenteDoUsuario` (`:138-141`) se divide em duas:
+    - `assistentesDoUsuario(db, userId)`;
+    - `assistenteDoPerfil(db, userId, perfilId?)`, que confere o dono e, sem id, devolve o principal.
+  - `criarAssistente` (`:144-168`) vira `criarPerfil(db, cofre, userId, {nome, cor})`, com `pg_advisory_xact_lock(hashtext(user_id))` e checagem do limite.
+- **`apps/api/src/planos.ts`:**
+  - `LimitesDoPlano.numeros` entra no laço `:140` e em `direitos_conta` (043).
+  - `perfisQueCabem(user)` devolve o principal primeiro, depois os outros por `ordem`, até `plano.numeros + numeros_extras`.
+
+**Deploy só para frente:** a 047 derruba o UNIQUE de `assistentes.user_id`. Depois dela, a versão anterior do produto não cadastra ninguém novo, porque fazia `ON CONFLICT (user_id)`. Para voltar o deploy, use uma versão que já tenha a 047. Antes de publicar, faça backup do banco.
+
+**Testável no fim:** testes unitários de que o perfil de outra conta é recusado, de que duas criações simultâneas não passam do limite nem colidem na porta, e de que o backfill não altera nada para quem já usa.
+
+### F2. Ciclo de vida, LGPD e contagens (1,5 d)
+Tudo em `produto.ts`, salvo onde outro arquivo é citado.
+- Subir e parar só os perfis que cabem: `iniciarTodos` (`assistentes.ts:451-456`, `produto.ts:1856`) e `vigiarConexoes` (`:1859-1887`). O aviso "sem assinatura" sai uma vez por conta.
+- Percorrer `assistentesDoUsuario`, respeitando `perfisQueCabem`, em:
+  - `reiniciarAssistente` e `reiniciarNoPlanoNovo` (`:451-456`, `:1372-1378`);
+  - `conciliarCobranca` (`:1126-1136`);
+  - webhook do Asaas (`:1571-1589`);
+  - indicação (`:1175-1188`);
+  - cancelamento com garantia (`:1309-1337`).
+- **Exclusão:** `/api/teo/conta/excluir` (`:324-329`) faz, para cada perfil: parar, sair da Evolution e `apagarAssistente` (`assistentes.ts:471-477`). Nova rota `DELETE /api/teo/perfis/:id`. Ela recusa apagar o principal enquanto houver outro perfil.
+- **Exportação:** `/conta/exportar` (`:278-299`) devolve `whatsapp: [{perfil, numero, estado, dados}]`.
+- **Duplicações no JOIN com assistentes:**
+  - `avisarFimDoAcesso` (`:1142-1164`) passa a agrupar por `user_id`;
+  - o painel do admin (`cobranca.ts:1846`) troca o JOIN por uma subconsulta `{perfil, estado}[]`.
+- **Número repetido:** `numeroEmOutraConta` (`indicacao.ts:99-103`) e `/interno/numero-real/:id` (`:1755-1778`) passam a recusar também o mesmo número em outro perfil da mesma conta.
+- **Garantia:** `chavesDaPessoa` (`cobranca.ts:672-676`) usa o `wa:<n>` de todos os perfis.
+- **Capacidade:** `vagasRestantes` (`cobranca.ts:335-349`, `produto.ts:1109-1110`) passa a contar números, não contas, com um teto de números por VM.
+- **Nomes:** `nomeDe` (`:117-128`) devolve "Nome · Perfil".
+
+**Testável no fim:** excluir uma conta com 2 perfis não deixa schema, role nem instância órfãos. O painel do admin e o aviso de fim não duplicam. Ao descer de plano, o segundo perfil para e o principal continua.
+
+### F3. Dentro do processo: identidade e horário (1,5 d)
+- **Ambiente** (`assistentes.ts:302-383`):
+  - `TEO_PERFIL_ID`, `TEO_PERFIL_NOME`, `TEO_PERFIL_LETRA` e `TEO_PERFIL_COR`;
+  - `TEO_OUTROS_DONOS`, com números e LIDs dos outros perfis da conta;
+  - `TEO_GRUPO_JID` só no principal;
+  - `TEO_DIREITOS.numeros`.
+- **`config.ts:170-180`:** `jidsDoDono` inclui `TEO_OUTROS_DONOS`, para o número pessoal não virar contato no schema da empresa e vice-versa. `index.ts:717` (`mencoes`) também.
+- **Id visível do rascunho:** passa a ser `<letra><n>` (por exemplo E12) quando a conta tem 2 ou mais perfis, nos avisos de `mcp.ts` e `controle.ts`. No banco continua o SERIAL.
+- **Avisos:** `avisar` (`index.ts:160-176`) manda `perfil` no corpo de `/interno/avisos`.
+- **Horário de silêncio** (recurso novo):
+  - migração no schema `migrations/0xx_silencio.sql` (início, fim, dias);
+  - `horaDecente` (`autonomia.ts:53-57`) vira `dentroDoHorario()`, sempre a interseção da janela do perfil com 8h-21h;
+  - o perfil só estreita a janela;
+  - também é lido por `avisar`;
+  - rota `/api/teo/ajustes/silencio`.
+
+**Testável no fim:** uma mensagem do número pessoal para o da empresa não cria contato. A janela 19h-8h configurada no perfil nunca libera envio às 22h.
+
+### F4. Grupo Teo e central da conta, ancorados no principal (2 d)
+- **Frota:**
+  - `cuidarDaFrota` e `criarFrota` (`produto.ts:1700-1721`, `1892-1920`) só montam grupo para o principal;
+  - o secundário usa o `grupo_teo` e o `frota_id` do principal;
+  - `frota.escolher` (`frota.ts:235`) conta contas distintas;
+  - o teto por pessoa e hora (`frota.ts:371-388`) passa a ser por `user_id`.
+- **Central:** `central.entregar` (`central_avisos.ts:89-224`) resolve os canais do principal e prefixa "[Empresa]" quando a conta tem 2 ou mais perfis. As rotas `/api/teo/avisos*` (`:1794-1850`) e `/interno/avisos/:id` (`:1744-1751`) passam a ser da conta.
+- **Comandos:**
+  - o dono escreve no grupo e o comando chega ao principal;
+  - "ok E12" ou "empresa: ..." vai ao novo `POST /interno/encaminhar` do produto, que chama `/interno/comando` do perfil certo;
+  - `encaminharAoAssistente` (`:1688-1697`) segue a mesma regra no Telegram e no WhatsApp de avisos;
+  - um id sem letra numa conta com 2 perfis vira pergunta e não é executado;
+  - a reação de confirmação usa o mapa `aviso_id → perfil`, e sem o mapa também vira pergunta.
+- **Resumo diário:** fica um por perfil, marcado. Juntar num resumo só fica para a D2.
+
+**Testável no fim:** um aviso "[Empresa]" chega ao mesmo grupo, não existe segundo grupo, "ok E12" executa no perfil Empresa e "ok 12" gera uma pergunta.
+
+### F5. Rotas do WhatsApp, onboarding e telas por perfil (1,5 d)
+- **`GET /api/teo/assistente`** (`:217-233`) devolve `{perfis: [{id, nome, letra, cor, estado, numero, principal}], limite, cabem}`, com a conferência "pareando → conectado" em cada perfil.
+- **`POST /api/teo/perfis {nome, cor}`** confere o limite do plano e as vagas. Sem limite, devolve 402 com a oferta do Duo ou do número extra.
+- **`/conectar`, `/qr` e `/desconectar`** (`:235-263`, `:620-665`) recebem `perfil`; sem ele, valem para o principal, e o site antigo continua funcionando. Desconectar o principal com um secundário ativo é recusado.
+- **Sessão:** `assistenteDaSessao` (`:957-976`) lê `?perfil=`, o cabeçalho `X-Teo-Perfil` ou o cookie `teo.perfil` (o filtro em `apps/web/src/lib/sessao.ts:130` já repassa) e valida com `assistenteDoPerfil`. Com isso, `/ajustes`, `/voz`, `/importancia`, `/vigia/parar`, `/pastas` e `/webhook` (`:978-1077`) ficam por perfil.
+- **Proxy das telas:** `/api/teo/app/*` (`:1662-1683`) roteia pelo perfil. Com "todos", o produto mescla e marca `{perfil, cor}` em cada item.
+- **Outras rotas por perfil:** `/conexoes*` (`:459-616`) leva o perfil no estado do OAuth, conferido na volta, e `/email-entrada` (`:1634-1658`) passa a ser por perfil.
+
+**Testável no fim:** um teste percorre todas as rotas com o perfil de outra conta e recebe 404 em todas. O segundo número é pareado por código.
+
+### F6. MCP agregador e franquia da conta (3,5 d, o maior bloco)
+- **`oauth.ts:186-303` e migração `048_mcp_conta.sql`:**
+  - `mcp_codigos` e `mcp_tokens` ganham `user_id NOT NULL` (backfill), `assistente_id` vira opcional e entra `perfis TEXT[] NULL` (NULL = todos);
+  - `acessoDoToken` devolve `{user, assistentes[], permissao}`;
+  - `/api/teo/agentes*` e `/oauth/*` (`:669-707`, `:769-788`) passam a funcionar por conta.
+- **Novo `apps/api/src/mcp_conta.ts`, usado por `POST /mcp` (`:792-820`):**
+  - `initialize` lista os perfis e traz a regra "diga por qual número";
+  - `tools/list` injeta `perfil` (enum) no inputSchema;
+  - **leitura sem perfil** (novidades, pendências, conversas_recentes, buscar_mensagens, sem_resposta_do_dono, quem_esfriou, resumo_do_dia): fan-out com `Promise.allSettled` e timeout. A resposta vem em seções por perfil, e um perfil parado vira aviso no texto, não 503;
+  - **`buscar_contato`, `contexto_de`, `search` e `fetch`:** mesclam pelo telefone normalizado, com a ficha de cada perfil lado a lado e o id `pessoa:<tel>`;
+  - **escrita e envio** (preparar_mensagem, enviar_rascunho, anexar_arquivo, vigiar, importância...): `perfil` é obrigatório com 2 ou mais perfis. O id "E12" é roteado pela letra, e um id sem letra é recusado;
+  - `/arquivo` (`:917-950`) exige perfil.
+- **Anti-disparo somado:** antes de repassar `preparar_mensagem`, o agregador consulta `motivoDeDisparo` (`anti_disparo.ts:62-107`) de todos os perfis.
+- **Franquia da conta:** nova rota `/interno/uso-conta`. O processo consulta o teto compartilhado antes de chamar a IA (`assistentes.ts:340-345`), e `/api/teo/uso` mostra a soma.
+
+**Testável no fim:** fan-out com um perfil caído, fusão pelo telefone, "E12" roteado, preparar_mensagem sem perfil recusado e disparo dividido entre os dois números barrado. Tokens já emitidos continuam valendo.
+
+### F7. Cobrança (1,5 d)
+- **`planos.ts`:** `NUMERO_EXTRA` e `precoDoNumeroExtra(ciclo)`, somados em `valorDaAssinatura` (`:64-66`) e `receitaMensalComPacote` (`:68-71`).
+- **Migração `049_numeros_extras.sql`:** `assinaturas.numeros_extras INT DEFAULT 0` e `numeros_extras_pedido`.
+- **`cobranca.ts`:**
+  - `precos.valor`, `valorNovoDaTroca`, `diferencaDaTroca` e a troca pendente (`504`, `529-542`, `622`, `1008`, `1166`, `1237`, `1330`) recebem os extras;
+  - nova rota `POST /api/teo/assinatura/numero-extra`, com o mesmo pró-rata do pacote;
+  - `assinar` e `trocarPlano` (`1249-1256`, `1301-1311`) recusam a descida com "desconecte o WhatsApp X antes" quando há mais perfis conectados do que o novo limite.
+
+**Testável no fim:** o valor está certo com e sem extra, a descida é bloqueada e o pró-rata confere.
+
+### F8. Site (3 d)
+- **Tipos:** `lib/tipos.ts:163-205` ganha `Perfil` e `Conexoes.perfis[]`. O campo `whatsapp` continua como o principal.
+- **Seletor de perfil:**
+  - `PerfilContext` em `componentes/casca/CascaContext.tsx`;
+  - pílulas coloridas, mais "Todos", no Topbar e na Sidebar;
+  - grava o cookie `teo.perfil`;
+  - só aparece com 2 ou mais perfis.
+- **Cores:** tokens `--perfil-1..4`, claro e escuro, em `packages/ui`.
+- **Telas:**
+  - `conexoes/ConexaoWhatsApp.tsx:21-120`: um cartão por perfil e o botão "Adicionar o WhatsApp da empresa" (nome, cor, código ou QR); sem limite no plano, vira oferta;
+  - `comecar/page.tsx`: o primeiro perfil se chama "Pessoal", com um passo opcional para o segundo;
+  - `inicio/page.tsx:19-27`: só redireciona se nenhum perfil estiver conectado;
+  - Agora, Pessoas e Atividade: selos coloridos;
+  - Ajustes e Voz: seletor sem "Todos";
+  - itens da conta: marcados "vale para os dois";
+  - `ConexaoAgentes.tsx`: escolha dos perfis que o agente vê.
+- **Planos:** `planosTeo.ts`, `EscolherPlano.tsx` e `Assinatura.tsx` mostram o Duo e o número extra.
+
+### F9. Testes com dois chips e liberação (2 d)
+Ponta a ponta com dois chips reais:
+- a mesma pessoa falando com os dois números;
+- mensagem do pessoal para a empresa;
+- aviso "[Empresa]" no grupo;
+- "ok E12" saindo pelo número da empresa;
+- descida bloqueada;
+- exclusão completa.
+
+Só no fim: `PLANOS.duo.disponivel = true` (`planos.ts:79-89`, `web/planosTeo.ts:28`). O deploy é na VM do produto, nunca na koreos-vps.
+
+### D2, depois de vender
+- cartão único da pessoa na conta (índice telefone → perfis no produto, com sincronização de nome, relação e datas);
+- resumo diário único com etiqueta por item;
+- promover um secundário a principal (mover a âncora do grupo e dos canais);
+- medir a memória de cada processo na VM.
+
+## 3. Como fica quem já tem um número
+
+- **Nada muda de comportamento.** A migração 047 marca cada assistente como principal, "Pessoal", letra P. Porta, schema, instância, webhook, tokens e grupo Teo continuam os mesmos.
+- **Processos:** só são reiniciados com o ambiente novo (`TEO_OUTROS_DONOS` vazio).
+- **Agente:** os tokens MCP e as chaves pessoais ganham `user_id` com `perfis=NULL`. Com um perfil só, o agregador repassa direto, sem fan-out, e o parâmetro `perfil` é ignorado. Não é preciso reconectar o Claude nem o ChatGPT.
+- **Ids e grupo:** os rascunhos continuam sem letra ("ok 12" funciona) e o grupo continua sem prefixo enquanto a conta tiver um perfil só.
+- **Cobrança:** `numeros_extras=0`, e o Solo dá direito a 1 número.
+- **Site:** o seletor não aparece; o único elemento novo é o cartão "Adicionar o WhatsApp da empresa".
+- **Ordem de subida:** primeiro migração e código compatível, com o Duo ainda indisponível; depois o reinício dos processos; por último o beta do Duo na conta do Lucas e a liberação.
+
+## 4. Riscos e travas contra envio pelo número errado
+
+**Travas (todas com teste que bloqueia o deploy):**
+1. Um processo, uma instância. `executarEnvio` não muda e não existe um "padrão" em que cair.
+2. O id visível leva a letra do perfil. Com 2 ou mais perfis, um id sem letra é recusado no MCP e vira pergunta no grupo, no Telegram e no WhatsApp de avisos.
+3. `perfil` é obrigatório nas ferramentas de escrita e envio quando a conta tem 2 ou mais perfis. O erro mostra onde foi a última mensagem da pessoa em cada número.
+4. A confirmação diz por onde sai: "sai pelo WhatsApp Empresa …1234".
+5. Uma reação de confirmação sem o mapa aviso → perfil vira pergunta.
+6. Toda rota que aceita perfil passa por `assistenteDoPerfil`, com teste que percorre todas as rotas usando o perfil de outra conta.
+7. O anti-disparo é somado no agregador, para não dar para dividir um disparo entre os números.
+
+**Outros riscos:**
+- **LGPD:** a exclusão de conta precisa estar pronta (F2) antes do Duo.
+- **Segundo grupo Teo:** a F4 entra antes da F5 ser liberada.
+- **Franquia e capacidade dobram em silêncio:** tratado na F6 e no `vagasRestantes`.
+- **Unicidade da central:** `telegram_chat_id` e o push continuam no principal, então o segundo perfil não "rouba" o canal.
+- **Memória da pessoa dividida na D1:** a pessoa só vira uma na leitura; um contato só com `@lid` pode aparecer duas vezes.
+- **Agregador lento:** precisa de timeout por perfil e resposta parcial.
+- **Memória da VM:** um processo Node por número, ainda não medido; o teto de números por VM entra nas vagas.
+- **Decisões em aberto:** se mudarem no meio, refazem partes da F1, da F6 e da F7.
+
+## 5. Decisões que dependem do Lucas
+
+1. **Preço:** o Duo (R$ 69 no roadmap) e o número extra (R$ 29?) seguem em aberto (`ROADMAP-PLANOS-E-CANAL.md:114`).
+2. **Limite de números por plano:** Solo 1 e Duo 2 estão definidos. O Completo é 1 ou 2? Os planos discordam, e a tabela do roadmap está em `:34-38`. Existe um teto de números extras por conta?
+3. **Nomes e letras:** "Pessoal" (P) e "Empresa" (E) como padrão? O nome pode ser livre, com a letra escolhida ou derivada? Quais cores?
+4. **Conexões:** Google, Microsoft e KoreOS por perfil (recomendado na C) ou na conta com uma padrão por perfil?
+5. **Descida de plano:** recusar até a pessoa desconectar (recomendado) ou parar o excedente sozinho?
+6. **Franquia de IA:** somada pela conta (recomendado) ou dividida entre os perfis? E o limite do Duo é maior que o do Solo?
+7. **Horário de silêncio:** confirmar que o perfil só estreita a janela de 8h-21h.
+8. **Principal:** aceitar que ele vira âncora na D1 (não desconecta com um secundário ativo) e deixar a troca de principal para a D2?
+9. **Capacidade:** qual o teto de números por VM do produto?

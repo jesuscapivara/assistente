@@ -41,7 +41,19 @@ export interface Assistente {
   frota_id?: string | null;
   grupo_teo?: string | null;
   grupo_erro?: string | null;
+  /**
+   * Perfil (multi WhatsApp, 047_perfis.sql): cada número da conta é um assistente. O principal é o
+   * de sempre e guarda o que é da conta (grupo 🤖 Teo, frota, avisos); os outros consultam ele.
+   */
+  perfil_nome: string;
+  perfil_letra: string;
+  perfil_cor: string;
+  principal: boolean;
+  ordem: number;
 }
+
+/** Cores dos perfis no site (tokens perfil-1 a perfil-5), na ordem em que são criados. */
+export const CORES_DE_PERFIL = ["perfil-1", "perfil-2", "perfil-3", "perfil-4", "perfil-5"] as const;
 
 /** Só dígitos, com DDI. Número brasileiro sem o 55 ganha o 55. Inválido: null. */
 export function normalizarNumero(entrada: unknown): string | null {
@@ -63,8 +75,11 @@ export async function prepararBanco(db: Db, esquema: string, senha: string): Pro
   if (!existe.rowCount) await db.query(`CREATE ROLE ${esquema} LOGIN PASSWORD ${senhaSql}`);
   else await db.query(`ALTER ROLE ${esquema} LOGIN PASSWORD ${senhaSql}`);
   await db.query(`CREATE SCHEMA IF NOT EXISTS ${esquema} AUTHORIZATION ${esquema}`);
-  // O schema public fica fechado para os assistentes (o PUBLIC ainda tem USAGE por padrão).
-  await db.query("REVOKE ALL ON SCHEMA public FROM PUBLIC");
+  // O schema public fica fechado para os assistentes (o PUBLIC ainda tem USAGE por padrão). Só
+  // quando ainda está aberto: repetir o REVOKE a cada cadastro, com dois ao mesmo tempo, dava
+  // "tuple concurrently updated" (047_perfis.sql já fecha de vez).
+  const aberto = await db.query("SELECT has_schema_privilege('public', 'public', 'USAGE') AS sim");
+  if (aberto.rows[0]?.sim) await db.query("REVOKE ALL ON SCHEMA public FROM PUBLIC");
   await db.query(`ALTER ROLE ${esquema} SET search_path = ${esquema}`);
 }
 
@@ -138,36 +153,178 @@ export function criarEvolutionAdmin(base: string, chaveGlobal: string, fetchImpl
 
 // ─── Registro ──────────────────────────────────────────────────────────────────
 
-export async function assistenteDoUsuario(db: Db, userId: string): Promise<Assistente | null> {
-  const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1", [userId]);
+/**
+ * O assistente principal da pessoa (o número de sempre). Tudo que ainda não conhece perfis usa este:
+ * com um número só, é o mesmo de antes do multi WhatsApp.
+ */
+export async function assistenteDoUsuario(db: Pick<Db, "query">, userId: string): Promise<Assistente | null> {
+  const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1 AND principal", [userId]);
   return r.rows[0] ?? null;
 }
 
-/** Cria o registro (e o banco) do assistente de quem ainda não tem um. */
+/** Todos os perfis da conta: o principal primeiro, depois na ordem em que foram criados. */
+export async function assistentesDoUsuario(db: Pick<Db, "query">, userId: string): Promise<Assistente[]> {
+  const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1 ORDER BY principal DESC, ordem, criado_em", [userId]);
+  return r.rows;
+}
+
+/**
+ * Um perfil da conta pelo id, conferindo o dono: id de outra conta é null, nunca o assistente de
+ * outra pessoa. Sem id, o principal. Toda rota que recebe o perfil passa por aqui.
+ */
+export async function assistenteDoPerfil(db: Db, userId: string, perfilId?: string | null): Promise<Assistente | null> {
+  if (!perfilId) return assistenteDoUsuario(db, userId);
+  if (!/^[0-9a-f]{12}$/.test(perfilId)) return null;
+  const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1 AND user_id = $2", [perfilId, userId]);
+  return r.rows[0] ?? null;
+}
+
+/**
+ * Os perfis que o plano deixa rodar, do principal para os outros na ordem de criação: ao descer de
+ * plano, o principal nunca é o que fica de fora.
+ */
+export function perfisQueCabem<T extends Pick<Assistente, "principal" | "ordem">>(perfis: T[], limite: number): T[] {
+  const ordenados = [...perfis].sort((a, b) => Number(b.principal) - Number(a.principal) || a.ordem - b.ordem);
+  return ordenados.slice(0, Math.max(1, limite));
+}
+
+/** "Empresa" → "E"; letra já usada na conta, a próxima livre do alfabeto. */
+export function letraDoPerfil(nome: string, usadas: Iterable<string>): string {
+  const ja = new Set([...usadas].map((l) => l.toUpperCase()));
+  const inicial = nome
+    .normalize("NFD")
+    .replace(/[^A-Za-z]/g, "")
+    .charAt(0)
+    .toUpperCase();
+  if (inicial && !ja.has(inicial)) return inicial;
+  for (let c = 65; c <= 90; c++) if (!ja.has(String.fromCharCode(c))) return String.fromCharCode(c);
+  throw new ErroDePerfil("SEM_LETRA", "A conta já usa todas as letras de perfil.");
+}
+
+export class ErroDePerfil extends Error {
+  constructor(
+    public codigo: "LIMITE" | "NOME_REPETIDO" | "NOME_INVALIDO" | "SEM_LETRA" | "SEM_PRINCIPAL",
+    mensagem: string,
+  ) {
+    super(mensagem);
+  }
+}
+
+/** Insere o registro (o banco já preparado). A porta vem da sequência: nunca colide. */
+async function inserirAssistente(
+  db: Pick<Db, "query">,
+  cofre: Cofre,
+  d: { id: string; userId: string; nome: string; esquema: string; senha: string; perfil: { nome: string; letra: string; cor: string; principal: boolean; ordem: number } },
+): Promise<Assistente> {
+  const r = await db.query<Assistente>(
+    `INSERT INTO assistentes (id, user_id, nome, esquema, senha_db, token_instancia, webhook_token, instancia, porta,
+                              perfil_nome, perfil_letra, perfil_cor, principal, ordem)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nextval('assistentes_porta_seq'), $9, $10, $11, $12, $13)
+     RETURNING *`,
+    [
+      d.id,
+      d.userId,
+      d.nome,
+      d.esquema,
+      cofre.cifrar(d.senha),
+      cofre.cifrar(randomBytes(24).toString("hex")),
+      cofre.cifrar(randomBytes(24).toString("hex")),
+      `teo-${d.id}`,
+      d.perfil.nome,
+      d.perfil.letra,
+      d.perfil.cor,
+      d.perfil.principal,
+      d.perfil.ordem,
+    ],
+  );
+  return r.rows[0]!;
+}
+
+/** Trava por conta (transação): duas criações ao mesmo tempo não passam do limite. */
+async function comTravaDaConta<T>(db: Db, userId: string, fazer: (q: Pick<Db, "query">) => Promise<T>): Promise<T> {
+  const c = await db.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`perfis:${userId}`]);
+    const r = await fazer(c);
+    await c.query("COMMIT");
+    return r;
+  } catch (err) {
+    await c.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    c.release();
+  }
+}
+
+/** Desfaz o prepararBanco de um assistente que não chegou a ser registrado. */
+async function apagarBanco(db: Db, esquema: string): Promise<void> {
+  if (!ESQUEMA_OK.test(esquema)) throw new Error("nome de schema inválido");
+  await db.query(`DROP SCHEMA IF EXISTS ${esquema} CASCADE`);
+  if ((await db.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [esquema])).rowCount) await db.query(`DROP ROLE ${esquema}`);
+}
+
+/** Cria o registro (e o banco) do assistente de quem ainda não tem um: o perfil principal. */
 export async function criarAssistente(db: Db, cofre: Cofre, userId: string, nome: string): Promise<Assistente> {
   const ja = await assistenteDoUsuario(db, userId);
   if (ja) return ja;
   const id = randomBytes(6).toString("hex");
   const esquema = `a_${id}`;
   const senha = randomBytes(24).toString("hex");
-  await prepararBanco(db, esquema, senha);
-  const r = await db.query<Assistente>(
-    `INSERT INTO assistentes (id, user_id, nome, esquema, senha_db, token_instancia, webhook_token, instancia, porta)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT COALESCE(MAX(porta), 3100) + 1 FROM assistentes))
-     ON CONFLICT (user_id) DO NOTHING
-     RETURNING *`,
-    [
-      id,
-      userId,
-      nome,
-      esquema,
-      cofre.cifrar(senha),
-      cofre.cifrar(randomBytes(24).toString("hex")),
-      cofre.cifrar(randomBytes(24).toString("hex")),
-      `teo-${id}`,
-    ],
-  );
-  return r.rows[0] ?? (await assistenteDoUsuario(db, userId))!;
+  let novo: Assistente | null;
+  try {
+    await prepararBanco(db, esquema, senha);
+    novo = await comTravaDaConta(db, userId, async (q) => {
+      // Outra chamada criou o principal enquanto este banco era preparado: fica o dela.
+      if (await assistenteDoUsuario(q, userId)) return null;
+      return inserirAssistente(q, cofre, { id, userId, nome, esquema, senha, perfil: { nome: "Pessoal", letra: "P", cor: CORES_DE_PERFIL[0], principal: true, ordem: 0 } });
+    });
+  } catch (err) {
+    // Falhou no meio: o papel com login e o schema preparados não podem ficar órfãos.
+    await apagarBanco(db, esquema).catch(() => undefined);
+    throw err;
+  }
+  if (novo) return novo;
+  await apagarBanco(db, esquema).catch(() => undefined);
+  return (await assistenteDoUsuario(db, userId))!;
+}
+
+/**
+ * Um número a mais na conta (o segundo WhatsApp do Duo): outro assistente, com processo, schema e
+ * instância próprios. Pede o principal já existente e confere o limite do plano (`numerosDaConta`)
+ * dentro da trava da conta. O nome é o do perfil ("Empresa"); a letra sai dele.
+ */
+export async function criarPerfil(db: Db, cofre: Cofre, userId: string, p: { nome: string; limite: number }): Promise<Assistente> {
+  const nome = p.nome.replace(/\s+/g, " ").trim();
+  if (nome.length < 1 || nome.length > 30) throw new ErroDePerfil("NOME_INVALIDO", "O nome do perfil tem de ter de 1 a 30 letras.");
+  const id = randomBytes(6).toString("hex");
+  const esquema = `a_${id}`;
+  const senha = randomBytes(24).toString("hex");
+  try {
+    await prepararBanco(db, esquema, senha);
+    return await comTravaDaConta(db, userId, async (q) => {
+      const perfis = await assistentesDoUsuario(q, userId);
+      const principal = perfis.find((a) => a.principal);
+      if (!principal) throw new ErroDePerfil("SEM_PRINCIPAL", "Conecte primeiro o seu WhatsApp principal.");
+      if (perfis.length >= p.limite) throw new ErroDePerfil("LIMITE", `O seu plano permite ${p.limite} ${p.limite === 1 ? "número" : "números"} de WhatsApp.`);
+      if (perfis.some((a) => a.perfil_nome.trim().toLowerCase() === nome.toLowerCase()))
+        throw new ErroDePerfil("NOME_REPETIDO", `Você já tem um perfil chamado ${nome}.`);
+      const letra = letraDoPerfil(nome, perfis.map((a) => a.perfil_letra));
+      const ordem = Math.max(...perfis.map((a) => a.ordem)) + 1;
+      return inserirAssistente(q, cofre, {
+        id,
+        userId,
+        nome: principal.nome,
+        esquema,
+        senha,
+        perfil: { nome, letra, cor: CORES_DE_PERFIL[ordem % CORES_DE_PERFIL.length], principal: false, ordem },
+      });
+    });
+  } catch (err) {
+    // Não entrou: o banco preparado para ele não pode ficar órfão.
+    await apagarBanco(db, esquema).catch(() => undefined);
+    throw err;
+  }
 }
 
 export async function mudarEstado(db: Db, id: string, estado: Estado, numero?: string): Promise<void> {
