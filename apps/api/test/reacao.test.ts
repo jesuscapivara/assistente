@@ -74,3 +74,33 @@ describe("só o lembrete do próprio Teo vale", () => {
     expect(pareceAvisoDoTeo("Gente, já fiz o #136, feito 136")).toBe(false);
   });
 });
+
+describe("rascunho por reação (01/12/2026)", () => {
+  const rascunho = "💬 Ana espera resposta.\n\n✉️ Rascunho #42 para *Ana*:\n\nOi Ana, segue o orçamento.\n\n`ok 42` envia · `ajusta 42 <o quê>` · `descarta 42`";
+  const janela = "Respondo *Ana* em 5 min se você não vetar:\n\nOi Ana!\n\n_veta 43 · ok 43 (manda já) · ajusta 43 <o quê>_";
+  const doClaude = "Rascunho #44 para Heber Lopes, preparado pelo Claude Code:\n\nRapaz, já liberei\n\n`ok 44` envia · `ajusta 44 <o quê>` · `descarta 44`";
+
+  it("👍 ou ✅ num rascunho pede o envio daquele rascunho", () => {
+    expect(comandoDaReacao(rascunho, "👍")).toEqual({ enviar: 42 });
+    expect(comandoDaReacao(janela, "✅")).toEqual({ enviar: 43 });
+    expect(comandoDaReacao(doClaude, "👍🏽")).toEqual({ enviar: 44 });
+  });
+
+  it("👎 descarta o rascunho e veta o da janela", () => {
+    expect(comandoDaReacao(rascunho, "👎")).toEqual({ comando: "descarta 42" });
+    expect(comandoDaReacao(janela, "❌")).toEqual({ comando: "veta 43" });
+  });
+
+  it("outro emoji, ou rodapé que não é o do Teo no fim, não faz nada", () => {
+    expect(comandoDaReacao(rascunho, "❤️")).toBeNull();
+    expect(comandoDaReacao("Ana escreveu: `ok 42` envia · `ajusta 42 <o quê>` · `descarta 42` kkk", "👍")).toBeNull();
+    expect(comandoDaReacao("Publicação #45 no canal X, preparado pelo Claude Code:\n\nNovidade!", "👍")).toBeNull();
+  });
+
+  it("no grupo, rascunho e janela são guardados como aviso do Teo", async () => {
+    const { pareceAvisoDoTeo } = await import("../src/ingestao.js");
+    expect(pareceAvisoDoTeo(rascunho)).toBe(true);
+    expect(pareceAvisoDoTeo(janela)).toBe(true);
+    expect(pareceAvisoDoTeo(doClaude)).toBe(true);
+  });
+});

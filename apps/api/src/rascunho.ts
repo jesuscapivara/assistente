@@ -54,7 +54,15 @@ export async function escreverRascunho(
 }
 
 export function previa(id: number, nome: string, texto: string): string {
-  return `✉️ Rascunho #${id} para *${nome}*:\n\n${texto}\n\n\`ok ${id}\` envia · \`ajusta ${id} <o quê>\` · \`descarta ${id}\``;
+  return `✉️ Rascunho #${id} para *${nome}*:\n\n${texto}\n\n${rodapeDoRascunho(id)}`;
+}
+
+/**
+ * O rodapé dos rascunhos. É por ele (e só por ele, na última linha) que a reação do dono sabe que a
+ * mensagem é um rascunho e qual (controle.ts, `comandoDaReacao`): 👍 envia, 👎 descarta.
+ */
+export function rodapeDoRascunho(id: number): string {
+  return `\`ok ${id}\` envia · \`ajusta ${id} <o quê>\` · \`descarta ${id}\``;
 }
 
 /** Cria o rascunho e manda a prévia para o dono aprovar. */

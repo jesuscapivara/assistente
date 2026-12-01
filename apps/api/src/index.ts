@@ -172,7 +172,9 @@ async function avisar(texto: string, refs = ""): Promise<void> {
   // Com espelho, vai pela central (grupo) e pelo Telegram; sem ele, por um só.
   const pelaCentralFoi = await pelaCentral(texto);
   if (peloTelegram) {
-    await telegram!.enviarTexto(texto);
+    const ids = await telegram!.enviarTexto(texto);
+    // Para a reação do dono no Telegram (✅ num lembrete) saber de qual tarefa ele fala.
+    for (const id of ids) await repo.guardarAvisoVisto(db, `tg:${id}`, texto).catch(() => undefined);
   } else if (pelaCentralFoi) {
     // Chegou por um canal que toca: o chat consigo mesmo não repete.
   } else {
@@ -186,6 +188,57 @@ async function avisar(texto: string, refs = ""): Promise<void> {
 }
 
 const log = (o: object, t: string) => app.log.warn(o, t);
+
+/**
+ * ✅ ou 👍 num lembrete marca a tarefa como feita (Douglas, 01/12/2026), no WhatsApp (o id da
+ * mensagem) e no Telegram ("tg:<id>"). Toda reação do dono vai ao log com o que se achou dela: é
+ * por ali que se vê se a reação chegou e por que não fez nada.
+ */
+/**
+ * Rascunho aprovado com 👍 espera 10 s antes de sair (Lucas, 01/12/2026): tirar a reação ou reagir 👎
+ * nesse tempo cancela. Fica só na memória: se o processo reiniciar no meio, nada sai (o lado seguro).
+ */
+const ESPERA_REACAO_MS = 10_000;
+const enviosPorReacao = new Map<string, { timer: NodeJS.Timeout; rascunho: number }>();
+
+async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "telegram"): Promise<void> {
+  // Tirou a reação (ou trocou por outra) dentro dos 10 s: o envio pendente daquela mensagem cai.
+  const pendente = enviosPorReacao.get(alvoId);
+  if (pendente) {
+    clearTimeout(pendente.timer);
+    enviosPorReacao.delete(alvoId);
+    if (!emoji || !["👍", "✅"].some((e) => emoji.startsWith(e))) await avisar(`↩️ Não enviei o #${pendente.rascunho}.`);
+  }
+  if (!emoji) return;
+  const aviso = await repo.textoDoAviso(db, alvoId);
+  const r = aviso ? comandoDaReacao(aviso, emoji) : null;
+  app.log.info(
+    { canal, emoji, avisoGuardado: Boolean(aviso), resultado: r ? ("enviar" in r ? "enviar" : "comando" in r ? r.comando.split(" ")[0] : "varias") : "nada" },
+    "reação do dono",
+  );
+  if (!r) return;
+  if ("enviar" in r) {
+    const rasc = await repo.lerRascunho(db, r.enviar);
+    if (rasc?.status !== "aguardando") return;
+    const c = await repo.lerContato(db, rasc.chat_jid);
+    await avisar(`Envio o #${r.enviar}${c ? ` para *${repo.nomeDe(c)}*` : ""} em 10 s. Tire a reação ou reaja 👎 para cancelar.`);
+    const timer = setTimeout(() => {
+      enviosPorReacao.delete(alvoId);
+      // O mesmo caminho do "ok N" digitado: executarEnvio, com todas as travas.
+      void comando(`ok ${r.enviar}`).catch((err) => log({ err: String(err), rascunho: r.enviar }, "envio por reação falhou"));
+    }, ESPERA_REACAO_MS);
+    enviosPorReacao.set(alvoId, { timer, rascunho: r.enviar });
+    return;
+  }
+  if ("comando" in r && !r.comando.startsWith("feito ")) return comando(r.comando);
+  if ("comando" in r) {
+    const id = Number(r.comando.split(" ")[1]);
+    if (await repo.concluirPorReacao(db, id)) await avisar(`✅ #${id} feito.`);
+    return;
+  }
+  // Sem número de exemplo: este aviso também fica guardado e não pode parecer lembrete.
+  await avisar(`Essa mensagem tem ${r.varias.length} tarefas (${r.varias.map((n) => `#${n}`).join(", ")}). Para marcar uma, responda \`feito\` e o número dela, ou reaja ✅ no lembrete.`);
+}
 // O mesmo token MCP, chamado direto (sem o Claude) para as tarefas e contas do resumo.
 const koreosDireto = koreos ? criarKoreosDireto(koreos.url, koreos.token) : undefined;
 // Várias contas da Microsoft: a padrão é a das ferramentas e dos arquivos; a agenda e o Outlook leem todas.
@@ -544,19 +597,7 @@ const app = criarServidor({
       jidsDoDono: jidsDoDono(cfg),
       aoComando: (texto, msg) => (doGrupo(msg.chatJid) && void espelharFala(texto, "grupo"), comando(texto)),
       // ✅ ou 👍 num lembrete marca a tarefa como feita, pelo mesmo comando do texto (Douglas, 01/12/2026).
-      aoReacaoDoDono: async (alvoId, emoji) => {
-        const aviso = await repo.textoDoAviso(db, alvoId);
-        if (!aviso) return;
-        const r = comandoDaReacao(aviso, emoji);
-        if (!r) return;
-        if ("comando" in r) {
-          const id = Number(r.comando.split(" ")[1]);
-          if (await repo.concluirPorReacao(db, id)) await avisar(`✅ #${id} feito.`);
-          return;
-        }
-        // Sem número de exemplo: este aviso também fica guardado e não pode parecer lembrete.
-        await avisar(`Essa mensagem tem ${r.varias.length} tarefas (${r.varias.map((n) => `#${n}`).join(", ")}). Para marcar uma, responda \`feito\` e o número dela, ou reaja ✅ no lembrete.`);
-      },
+      aoReacaoDoDono: (alvoId, emoji) => reacaoDoDono(alvoId, emoji, "whatsapp"),
       aoComandoAudio: async (msg) => {
         if (!transcreverAudio) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
         const texto = await transcreverAudio(msg.bruto).catch(() => "");
@@ -770,6 +811,7 @@ await app.listen({ port: cfg.PORT, host: "0.0.0.0" });
 const pararTelegram = telegram
   ? telegram.ouvir({
       aoTexto: (texto) => (void espelharFala(texto, "telegram"), comando(texto)),
+      aoReacao: (id, emoji) => reacaoDoDono(`tg:${id}`, emoji, "telegram"),
       aoAudio: async (audio) => {
         if (!cfg.OPENAI_API_KEY && !cfg.TRANSCRICAO_URL) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
         const texto = await transcrever(audio, opcoesTranscricao).catch(() => "");

@@ -8,12 +8,15 @@
  * se descobre o id do dono na primeira vez.
  */
 export interface Telegram {
-  enviarTexto(texto: string): Promise<void>;
+  /** Devolve os ids das mensagens enviadas (texto longo vai em partes). */
+  enviarTexto(texto: string): Promise<number[]>;
   enviarFoto(png: Buffer, legenda: string): Promise<void>;
   /** Escuta o chat do dono até `parar()`. */
   ouvir(h: {
     aoTexto(texto: string): Promise<void>;
     aoAudio(audio: { buffer: Buffer; mimetype: string }): Promise<void>;
+    /** O dono reagiu a uma mensagem do bot: o id dela e o emoji novo. */
+    aoReacao?(mensagemId: number, emoji: string): Promise<void>;
     log(o: object, t: string): void;
   }): () => void;
 }
@@ -46,7 +49,7 @@ export function criarTelegram(token: string, chatId: string | undefined, fetcher
    * Markdown antigo do Telegram. Se algum asterisco ficar sem par, o Telegram recusa:
    * aí vai sem formatação, para o aviso não se perder.
    */
-  async function comMarcacao(metodo: string, campos: Record<string, string>, chave: "text" | "caption", texto: string, arquivo?: Blob) {
+  async function comMarcacao(metodo: string, campos: Record<string, string>, chave: "text" | "caption", texto: string, arquivo?: Blob): Promise<number | undefined> {
     const montar = (formatado: boolean) => {
       if (!arquivo) return { ...campos, [chave]: texto, ...(formatado ? { parse_mode: "Markdown" } : {}) };
       const f = new FormData();
@@ -57,17 +60,22 @@ export function criarTelegram(token: string, chatId: string | undefined, fetcher
       return f;
     };
     try {
-      await chamar(metodo, montar(true));
+      return (await chamar<{ message_id?: number }>(metodo, montar(true)))?.message_id;
     } catch (err) {
       if (!/parse|entit/i.test(String(err))) throw err;
-      await chamar(metodo, montar(false));
+      return (await chamar<{ message_id?: number }>(metodo, montar(false)))?.message_id;
     }
   }
 
   return {
     async enviarTexto(texto) {
       const chat = exigirChat();
-      for (const parte of partes(texto, LIMITE_TEXTO)) await comMarcacao("sendMessage", { chat_id: chat }, "text", parte);
+      const ids: number[] = [];
+      for (const parte of partes(texto, LIMITE_TEXTO)) {
+        const id = await comMarcacao("sendMessage", { chat_id: chat }, "text", parte);
+        if (typeof id === "number") ids.push(id);
+      }
+      return ids;
     },
 
     async enviarFoto(png, legenda) {
@@ -83,9 +91,18 @@ export function criarTelegram(token: string, chatId: string | undefined, fetcher
       void (async () => {
         while (ativo) {
           try {
-            const updates = await chamar<any[]>("getUpdates", { offset, timeout: 50, allowed_updates: ["message"] }, 65_000);
+            // message_reaction: o ✅ num lembrete marca a tarefa (01/12/2026). O Telegram só manda se pedir.
+            const updates = await chamar<any[]>("getUpdates", { offset, timeout: 50, allowed_updates: ["message", "message_reaction"] }, 65_000);
             for (const u of updates) {
               offset = u.update_id + 1;
+              const r = u.message_reaction;
+              if (r) {
+                // Só a reação do dono no chat dele; a nova lista de emojis, o primeiro conta.
+                const emoji = (r.new_reaction ?? []).find((x: any) => x?.type === "emoji")?.emoji;
+                if (chatId && String(r.chat?.id) === chatId && typeof emoji === "string" && typeof r.message_id === "number" && h.aoReacao)
+                  await h.aoReacao(r.message_id, emoji).catch((err) => h.log({ err: String(err) }, "telegram: reação falhou"));
+                continue;
+              }
               const m = u.message;
               if (!m) continue;
               if (!chatId || String(m.chat?.id) !== chatId) {
