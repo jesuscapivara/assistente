@@ -150,11 +150,11 @@ Hello,
 Thank you for the checklist. We audited the app against each item and made the changes below.
 
 **1. Least privilege [após aplicar]**
-We replaced `https://www.googleapis.com/auth/calendar` with `https://www.googleapis.com/auth/calendar.events` and `https://www.googleapis.com/auth/calendar.freebusy`. The requested scopes are now: openid, email, calendar.events, calendar.freebusy, contacts.readonly (all read-only) and drive.file. No restricted scopes. The app's code only calls the primary calendar of each Google account the user connects; it never lists or reads other calendars, calendar lists or sharing settings. We also removed code paths that called Google APIs outside the requested scopes.
+We replaced `https://www.googleapis.com/auth/calendar` with `https://www.googleapis.com/auth/calendar.events` and `https://www.googleapis.com/auth/calendar.freebusy`. The requested scopes are now: openid, email, calendar.events, calendar.freebusy, contacts.readonly (all read-only) and drive.file. No restricted scopes. The app reads the primary calendar of each Google account the user connects, plus shared calendars the user explicitly adds by calendar ID; it never lists the user's calendars and never reads or changes sharing settings. We also removed code paths that called Google APIs outside the requested scopes.
 
 **2. Scope justification**
-- *calendar.events:* list upcoming events in the primary calendar to send a short reminder 30 minutes before each meeting, a follow-up after it, and a daily agenda summary (these need title, time and attendees, so free/busy alone is not enough). Create, reschedule, cancel or add attendees to an event, with a Google Meet link, only when the user asks and approves in their Teo chat. Google then emails the invitation to those attendees. Attendee addresses must be typed by the user, and invitations are limited to 10 per event [após aplicar].
-- *calendar.freebusy:* check busy times in the primary calendar to suggest free slots.
+- *calendar.events:* list upcoming events in the primary calendar (and in shared calendars the user added) to send a short reminder 30 minutes before each meeting, a follow-up after it, and a daily agenda summary (these need title, time and attendees, so free/busy alone is not enough). Create, reschedule, cancel or add attendees to an event, with a Google Meet link, only when the user asks and approves in their Teo chat. Google then emails the invitation to those attendees. Attendee addresses must be typed by the user, and invitations are limited to 10 per event [após aplicar].
+- *calendar.freebusy:* check busy times in those calendars to suggest free slots.
 - *contacts.readonly:* match WhatsApp numbers and email addresses to the user's own Google Contacts and import birthdays. Nothing is written.
 - *drive.file:* save files the user asks for in a folder Teo creates. Teo only sees files it created.
 
