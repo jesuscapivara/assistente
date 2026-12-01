@@ -108,7 +108,10 @@ export function criarGoogle(
       try {
         const res = await fazer();
         if (ultima || (res.status < 500 && res.status !== 429)) return res;
+        avisoDeRede({ tentativa: t + 1, status: res.status });
       } catch (err) {
+        // A causa exata (DNS, recusa, tempo esgotado) vai ao log: "fetch failed" sozinho não diz nada.
+        avisoDeRede({ tentativa: t + 1, ...causaDoErro(err), desisti: ultima });
         if (ultima) throw err;
       }
       await new Promise((r) => setTimeout(r, ESPERAS_REDE[t]));
@@ -389,6 +392,22 @@ function mensagemCrua(r: NovoEmail): string {
     ...(r.emResposta ? [`In-Reply-To: ${r.emResposta}`, `References: ${r.emResposta}`] : []),
   ];
   return Buffer.from(`${cabecalhos.join("\r\n")}\r\n\r\n${r.corpo}`, "utf8").toString("base64url");
+}
+
+/** O que está por trás de um "fetch failed" do Node (undici põe a causa em `cause`). */
+export function causaDoErro(err: unknown): { erro: string; codigo?: string; host?: string } {
+  const e = err as { message?: string; name?: string; cause?: { code?: string; message?: string; hostname?: string; address?: string } };
+  const c = e?.cause;
+  return {
+    erro: String(c?.message ?? e?.message ?? err).slice(0, 200),
+    codigo: c?.code ?? e?.name,
+    host: c?.hostname ?? c?.address,
+  };
+}
+
+/** Linha no formato do log do assistente (pino), para cair no mesmo lugar e ser achada por "google: rede". */
+function avisoDeRede(dados: Record<string, unknown>): void {
+  console.warn(JSON.stringify({ level: 40, time: Date.now(), msg: "google: rede falhou", ...dados }));
 }
 
 /** 403/404/410 do Google: a agenda não existe mais ou a conexão não tem o escopo. Não é rede fora. */

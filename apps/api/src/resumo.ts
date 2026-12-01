@@ -1,7 +1,7 @@
 import type { Db } from "./db.js";
 import { eventoEmTexto } from "./ferramentas_google.js";
 import { dataCurta, relogio } from "./formato.js";
-import type { Email, Evento, Google } from "./google.js";
+import { causaDoErro, type Email, type Evento, type Google } from "./google.js";
 import type { Ia } from "./ia.js";
 import { diaMes, koreosDoDia, type KoreosDireto, type KoreosDoDia } from "./koreos.js";
 import { emailsOcultos, emailVisivel, pautaDoTexto, type Item } from "./pauta.js";
@@ -56,7 +56,8 @@ export async function coletarDia(deps: DepsResumo, agora = new Date()): Promise<
   let emails: Email[] = [];
   let agendaFalhou = false;
   if (deps.google) {
-    const evs = await deps.google.eventos(hoje0, depois0).catch(() => {
+    const evs = await deps.google.eventos(hoje0, depois0).catch((err: unknown) => {
+      console.warn(JSON.stringify({ level: 40, time: Date.now(), msg: "resumo: agenda não lida", ...causaDoErro(err) }));
       agendaFalhou = true;
       return [] as Evento[];
     });
