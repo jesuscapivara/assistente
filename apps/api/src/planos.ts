@@ -94,9 +94,18 @@ export const RECURSOS_DO_PLANO: Record<Plano, Recurso[]> = {
 export const RECURSOS_DO_PACOTE: Recurso[] = ["teo_responde"];
 
 /** Teto em dólares por janela das perguntas no grupo (franquia.ts mostra em %). */
-export interface LimitesDoPlano {
+export interface LimitesDeIa {
   iaDiaUsd: number;
   iaSemanaUsd: number;
+}
+
+/**
+ * Os limites do plano: a IA e quantos números de WhatsApp (perfis) a conta pode ter ligados ao
+ * mesmo tempo (multi WhatsApp, 01/12/2026; roadmap: Solo 1, Duo 2, Completo 2). O número extra
+ * comprado soma por cima (assinaturas.numeros_extras, `numerosDaConta`).
+ */
+export interface LimitesDoPlano extends LimitesDeIa {
+  numeros: number;
 }
 
 /**
@@ -104,11 +113,22 @@ export interface LimitesDoPlano {
  * semana segura o pior caso em ~US$ 5 por mês. O pacote é 1/3 do Completo.
  */
 export const LIMITES_DO_PLANO: Record<Plano, LimitesDoPlano> = {
-  solo: { iaDiaUsd: 0.05, iaSemanaUsd: 0.2 },
-  duo: { iaDiaUsd: 0.05, iaSemanaUsd: 0.2 },
-  completo: { iaDiaUsd: 0.3, iaSemanaUsd: 1.2 },
+  solo: { iaDiaUsd: 0.05, iaSemanaUsd: 0.2, numeros: 1 },
+  duo: { iaDiaUsd: 0.05, iaSemanaUsd: 0.2, numeros: 2 },
+  completo: { iaDiaUsd: 0.3, iaSemanaUsd: 1.2, numeros: 2 },
 };
-export const LIMITES_COM_PACOTE: LimitesDoPlano = { iaDiaUsd: 0.1, iaSemanaUsd: 0.4 };
+/** O pacote muda só a IA: os números seguem os do plano. */
+export const LIMITES_COM_PACOTE: LimitesDeIa = { iaDiaUsd: 0.1, iaSemanaUsd: 0.4 };
+
+/** Teto de números por conta, com o extra: o ajuste do admin e a compra não passam disso. */
+export const MAX_NUMEROS_POR_CONTA = 5;
+
+/** Quantos números a conta pode ter ligados: os do plano (com o ajuste) mais os extras comprados. */
+export function numerosDaConta(d: Pick<Direitos, "limites">, extras = 0): number {
+  const base = Number.isInteger(d.limites.numeros) && d.limites.numeros >= 1 ? d.limites.numeros : 1;
+  const somados = base + (Number.isInteger(extras) && extras > 0 ? extras : 0);
+  return Math.min(MAX_NUMEROS_POR_CONTA, somados);
+}
 
 /** O ajuste de uma conta: recurso true/false liga ou desliga; limite substitui o do plano. */
 export interface AjusteDeDireitos {
@@ -135,12 +155,15 @@ export function direitosDe(plano: Plano, pacote: boolean, ajuste?: AjusteDeDirei
     if (ligado === true) recursos.add(r);
     else if (ligado === false) recursos.delete(r);
   }
-  const base = comPacote ? LIMITES_COM_PACOTE : LIMITES_DO_PLANO[plano];
-  const limites: LimitesDoPlano = { ...base };
+  const ia = comPacote ? LIMITES_COM_PACOTE : LIMITES_DO_PLANO[plano];
+  const limites: LimitesDoPlano = { iaDiaUsd: ia.iaDiaUsd, iaSemanaUsd: ia.iaSemanaUsd, numeros: LIMITES_DO_PLANO[plano].numeros };
   for (const k of ["iaDiaUsd", "iaSemanaUsd"] as const) {
     const v = ajuste?.limites?.[k];
     if (typeof v === "number" && Number.isFinite(v) && v >= 0) limites[k] = v;
   }
+  // Números: inteiro de 1 ao teto (o admin libera um segundo número a um tester, por exemplo).
+  const n = ajuste?.limites?.numeros;
+  if (typeof n === "number" && Number.isInteger(n) && n >= 1) limites.numeros = Math.min(n, MAX_NUMEROS_POR_CONTA);
   return { plano, pacote: comPacote, recursos: [...recursos], limites };
 }
 
