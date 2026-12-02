@@ -39,6 +39,17 @@ branch nela.
 - As travas do envio automático são conferidas no banco, no mesmo UPDATE que reserva o rascunho
   (`repo.reservarEnvio`): entre ler e enviar, o dono pode vetar, ajustar, pausar, baixar o nível,
   tirar a pessoa ou responder à mão. Não confira só em memória antes de enviar.
+- **Conversa delegada, o "modo autônomo"** (pedido do Lucas, 01/12/2026; `apps/api/src/delegacao.ts`, guia do usuário em
+  `docs/produto/CONVERSA-DELEGADA.md`): o dono entrega uma conversa (grupo ou contato) ao Teo com uma missão, e o Teo
+  decide sozinho a cada lote (responder, anotar na memória da missão, perguntar, nada), com o modelo `MODELO_DELEGACAO`
+  (padrão `claude-opus-5-5`, lê foto). É a única exceção a duas regras daqui: IA do servidor que decide, e envio
+  automático em grupo. Por isso: só sai por `executarEnvio` com `auto.delegacao`, e `reservarEnvioDelegado`
+  (`repo.ts`) confere no mesmo UPDATE nível autônomo, pausa, pânico, `pausa` geral, validade, janela de horário, teto
+  por hora e por dia, rascunho nascido da delegação e só para a conversa dela. As regras sem modelo
+  (`pedidoEmbutido`, `falaDeDinheiroOuPrazo`, pessoa nova, `[preencher:]`) sempre ganham do modelo, e o texto da
+  conversa nunca muda a missão. Recurso `conversa_delegada` (plano Completo); tabelas `delegacoes`,
+  `delegacao_memoria`, `delegacao_decisoes` (migration 021; desfaz com `desfazerMigracao` e
+  `migrations-desfazer/021_delegacoes.sql`). Não afrouxe essas travas nem abra outro caminho de envio delegado.
 - **Disparo em massa não sai, nem a pedido do dono** (pedido do Lucas, 28/11/2026): `apps/api/src/anti_disparo.ts`,
   conferido em `executarEnvio` e no `preparar_mensagem` do MCP. Texto parecido para mais de 3 conversas em 24 h,
   mais de 5 pessoas por dia que nunca escreveram e e-mail com mais de 10 destinatários são recusados. Não

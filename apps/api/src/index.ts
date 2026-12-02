@@ -49,6 +49,7 @@ import { ligarContaTelegram } from "./telegram_conta.js";
 import { transcrever } from "./transcricao.js";
 import { criarEvolution } from "./whatsapp/evolution.js";
 import { ehOiDoGrupo } from "./frota.js";
+import { conversaDelegada, iniciarDelegacoes, simulacaoEmTexto, simularDelegacao, type DepsDelegacao } from "./delegacao.js";
 
 const cfg = lerConfig();
 const db = abrirDb(cfg.DATABASE_URL);
@@ -74,11 +75,14 @@ const direitos: Direitos = (() => {
   return direitosDe(cfg.TEO_PLANO, cfg.TEO_PACOTE_IA);
 })();
 const planoEnxuto = process.env.TEO_PRODUTO === "1" && !direitos.recursos.includes("cerebro_completo");
+// Conversa delegada (delegacao.ts): recurso do Completo no KoreOS Teo; no assistente de um dono só, sempre.
+const podeDelegar = process.env.TEO_PRODUTO !== "1" || direitos.recursos.includes("conversa_delegada");
 
 const iaBase = criarIa({
   modelo: planoEnxuto ? cfg.MODELO_LEVE : cfg.MODELO,
   modeloExtracao: cfg.MODELO_EXTRACAO,
   modeloLeve: cfg.MODELO_LEVE,
+  modeloDelegacao: cfg.MODELO_DELEGACAO,
   apiKey: cfg.ANTHROPIC_API_KEY,
   aoUsar: (u) => {
     registrarUso(db, u);
@@ -372,6 +376,7 @@ const depsControle: DepsControle = {
   sincronizarAgenda: cfg.AGENDA_SINCRONIZAR,
   koreos,
   autonomiaPadrao: cfg.AUTONOMIA_PADRAO,
+  delegacao: podeDelegar ? { modelo: cfg.MODELO_DELEGACAO, esperaSeg: cfg.DELEGACAO_ESPERA_SEG, log } : null,
   googleEscopos,
   microsoft,
   microsoftEscopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean),
@@ -386,6 +391,7 @@ async function baixarArquivo(id: string) {
 const arquivosMcp = cfg.MCP_TOKEN ? { baixar: baixarArquivo, segredo: cfg.MCP_TOKEN, linkBase: cfg.TEO_LINK_BASE } : undefined;
 
 const depsAutonomia = { ...base, evolution, padrao: cfg.AUTONOMIA_PADRAO, janelaMin: cfg.JANELA_VETO_MIN };
+const depsDelegacao: DepsDelegacao = { db, ia, evolution, dono: cfg.DONO_NOME, fuso: cfg.FUSO, avisar, modelo: cfg.MODELO_DELEGACAO, esperaSeg: cfg.DELEGACAO_ESPERA_SEG, log };
 
 const opcoesTranscricao = {
   apiKey: cfg.OPENAI_API_KEY,
@@ -628,6 +634,15 @@ const app = criarServidor({
         linkPublico: cfg.TEO_LINK_BASE ? new URL(cfg.TEO_LINK_BASE).origin : undefined,
         // Mesmo texto do resumo da manhã, sem modelo; não grava a pauta das letras.
         resumo: async () => (await montarResumo(base)).texto,
+        // Conversa delegada: as ferramentas só existem se o plano tem o recurso.
+        delegacao: podeDelegar
+          ? {
+              simular: async (jid, o) => {
+                const c = await repo.lerContato(db, jid);
+                return simulacaoEmTexto(c ? repo.nomeDe(c) : jid, await simularDelegacao(depsDelegacao, jid, o));
+              },
+            }
+          : undefined,
       }
     : undefined,
   arquivos: cfg.MCP_TOKEN
@@ -753,6 +768,8 @@ const pararAgenda = iniciarAgenda({
         lote: planoEnxuto ? { quietoMin: cfg.EXTRACAO_LOTE_QUIETO_MIN, maxMin: cfg.EXTRACAO_LOTE_MAX_MIN } : undefined,
         mencoes,
         aoPrecisarResposta: async (jid) => {
+          // Conversa delegada tem as regras dela (delegacao.ts): a autonomia comum não entra junto.
+          if (await conversaDelegada(db, jid)) return;
           await responderSozinho(depsAutonomia, jid);
         },
       }),
@@ -777,6 +794,9 @@ const pararAgenda = iniciarAgenda({
 });
 
 await app.listen({ port: cfg.PORT, host: "0.0.0.0" });
+
+// Conversas delegadas: uma rodada a cada 20 s, uma por vez (a decisão com foto leva segundos).
+const pararDelegacoes = podeDelegar ? iniciarDelegacoes(depsDelegacao) : () => undefined;
 
 // Comandos pelo bot do Telegram: os mesmos do chat consigo mesmo, por texto ou áudio.
 const pararTelegram = telegram
@@ -828,6 +848,7 @@ void (async () => {
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
   process.on(sinal, async () => {
     pararAgenda();
+    pararDelegacoes();
     pararTelegram();
     await pararContaTelegram().catch(() => undefined);
     await app.close();

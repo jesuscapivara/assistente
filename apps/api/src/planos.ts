@@ -76,18 +76,23 @@ export function receitaMensalComPacote(plano: Plano, ciclo: Ciclo, pacote: boole
  * `direitos_conta`, editado no admin, como o TenantEntitlement do KoreOS) liga, desliga ou muda o
  * limite por cima de tudo. O resto do código consulta só `direitosDe`, nunca o nome do plano.
  */
-export type Recurso = "teo_responde" | "cerebro_completo" | "dois_whatsapp";
+export type Recurso = "teo_responde" | "cerebro_completo" | "dois_whatsapp" | "conversa_delegada";
 
 export const RECURSOS: Record<Recurso, { nome: string; descricao: string }> = {
   teo_responde: { nome: "Teo responde no WhatsApp", descricao: "O Teo responde as perguntas no grupo, até o limite de uso; sem ele, vão para o agente da pessoa." },
   cerebro_completo: { nome: "Cérebro completo", descricao: "Retrato, rascunhos e respostas no modelo principal; sem ele, no modelo leve." },
   dois_whatsapp: { nome: "Segundo WhatsApp", descricao: "Um segundo número na mesma conta (plano Duo, em breve)." },
+  conversa_delegada: {
+    nome: "Conversa delegada",
+    descricao: "O dono entrega uma conversa ao Teo com uma missão, e o Teo responde ali sozinho dentro do combinado (lê foto com o modelo mais capaz).",
+  },
 };
 
 export const RECURSOS_DO_PLANO: Record<Plano, Recurso[]> = {
   solo: [],
   duo: ["dois_whatsapp"],
-  completo: ["teo_responde", "cerebro_completo"],
+  // Conversa delegada só no Completo (01/12/2026): cada decisão usa o modelo mais capaz.
+  completo: ["teo_responde", "cerebro_completo", "conversa_delegada"],
 };
 
 /** O pacote "Teo responde no WhatsApp" (Solo e Duo). */

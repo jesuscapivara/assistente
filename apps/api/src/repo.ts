@@ -725,6 +725,46 @@ export interface EnvioAutomatico {
    * São Paulo: a trava nunca deixa de ser conferida).
    */
   fuso?: string;
+  /**
+   * Conversa delegada (delegacao.ts): no lugar da autonomia do contato, valem as regras da
+   * delegação, conferidas no mesmo UPDATE (nível autônomo, pausa, pânico, validade, janela de
+   * horário, teto por hora e por dia, só na conversa delegada). É o único caminho automático
+   * que chega a grupo, por pedido do Lucas (01/12/2026).
+   */
+  delegacao?: number;
+}
+
+/**
+ * Envio pela conversa delegada. Fica separado do da autonomia para que nenhuma das travas de um
+ * afrouxe as do outro: aqui o grupo é permitido, mas só na conversa da delegação, só com rascunho
+ * nascido dela e só dentro das regras que o dono deu.
+ */
+async function reservarEnvioDelegado(
+  db: Pick<Db, "query">,
+  id: number,
+  auto: EnvioAutomatico & { delegacao: number },
+): Promise<{ chat_jid: string; texto: string; anexo_id: number | null; canal: boolean } | null> {
+  const r = await db.query<{ chat_jid: string; texto: string; anexo_id: number | null; canal: boolean }>(
+    `UPDATE rascunhos r SET status = 'enviado', decidido_em = now(), enviar_em = NULL
+     FROM contatos c, delegacoes d
+     WHERE r.id = $1 AND r.status = 'aguardando' AND c.jid = r.chat_jid AND NOT c.excluido AND NOT c.canal
+       AND r.texto !~* '\\[preencher:' AND r.anexo_id IS NULL AND NOT r.ajustado AND r.risco = 'baixo'
+       AND d.id = $2 AND r.delegacao_id = d.id AND d.chat_jid = r.chat_jid
+       AND d.nivel = 'autonomo' AND NOT d.pausada AND d.encerrada_em IS NULL
+       AND (d.valida_ate IS NULL OR d.valida_ate > $3::timestamptz)
+       AND NOT EXISTS (SELECT 1 FROM estado WHERE chave = 'autonomia:pausada' AND valor = '1')
+       -- O dono escreveu na conversa depois do rascunho: a resposta pode estar velha.
+       AND NOT EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = r.chat_jid AND m.de_mim AND m.enviada_em > r.criado_em)
+       AND extract(hour FROM ($3::timestamptz AT TIME ZONE $4::text)) >= d.hora_inicio
+       AND extract(hour FROM ($3::timestamptz AT TIME ZONE $4::text)) < d.hora_fim
+       AND (SELECT count(*) FROM rascunhos e WHERE e.delegacao_id = d.id AND e.status = 'enviado' AND e.decidido_em > now() - interval '1 hour') < d.max_hora
+       AND (SELECT count(*) FROM rascunhos e WHERE e.delegacao_id = d.id AND e.status = 'enviado' AND e.decidido_em > now() - interval '1 day') < d.max_dia
+       -- Teto por hora do número (teto_envio.ts), como todo envio.
+       AND (SELECT count(*) FROM rascunhos e WHERE e.status = 'enviado' AND e.decidido_em > now() - interval '1 hour') < $5::int
+     RETURNING r.chat_jid, r.texto, r.anexo_id, c.canal`,
+    [id, auto.delegacao, auto.agora, auto.fuso ?? "America/Sao_Paulo", limiteDeEnvioPorHora()],
+  );
+  return r.rows[0] ?? null;
 }
 
 /**
@@ -737,6 +777,7 @@ export async function reservarEnvio(
   id: number,
   auto?: EnvioAutomatico,
 ): Promise<{ chat_jid: string; texto: string; anexo_id: number | null; canal: boolean } | null> {
+  if (auto?.delegacao !== undefined) return reservarEnvioDelegado(db, id, { ...auto, delegacao: auto.delegacao });
   const r = await db.query<{ chat_jid: string; texto: string; anexo_id: number | null; canal: boolean }>(
     `UPDATE rascunhos r SET status = 'enviado', decidido_em = now(), enviar_em = NULL
      FROM contatos c

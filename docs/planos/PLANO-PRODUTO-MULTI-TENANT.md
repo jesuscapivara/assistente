@@ -39,6 +39,7 @@ Marcar `[x]` com a prova, `[~]` com o que falta, `[-]` com a decisão, no mesmo 
 | F6.1 | Lucas migrado como o primeiro assistente (dados, fichas, perfil, lições) | [ ] |
 | F6.2 | Instância antiga na koreos-vps desligada | [ ] |
 | F6.3 | Beta fechado com 3 a 5 usuários | [ ] |
+| F8.1 | Conversa delegada (modo autônomo): o dono entrega uma conversa com uma missão e o Teo responde ali, perguntando na dúvida | [x] 01/12/2026, 1.24.0: `apps/api/src/delegacao.ts`, migration 021 (desfaz em `migrations-desfazer/`), recurso `conversa_delegada` do Completo, comandos, 6 ferramentas MCP e `test/delegacao.test.ts` (32 testes); guia em `docs/produto/CONVERSA-DELEGADA.md` |
 | F7.1 | White-label: marca por domínio, TLS automático, e-mail e bot por marca | [-] 28/11: fora do escopo por ora, foco no produto KoreOS |
 
 ## 1. Decisões já tomadas (28/11/2026)

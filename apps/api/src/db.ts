@@ -45,6 +45,34 @@ export async function migrar(db: Db, pasta = pastaMigracoes): Promise<string[]> 
   return aplicadas;
 }
 
+/** Scripts que desfazem uma migração (`<nome>.sql`, o mesmo nome da que desfazem). */
+export const pastaDesfazer = path.join(aqui, "migrations-desfazer");
+
+/**
+ * Desfaz uma migração já aplicada: roda o script de `migrations-desfazer/` e tira a linha de
+ * `migracoes`, na mesma transação. Só para as que têm script (a partir da 021).
+ */
+export async function desfazerMigracao(db: Db, nome: string, pasta = pastaDesfazer): Promise<boolean> {
+  const sql = await readFile(path.join(pasta, nome), "utf8");
+  const c = await db.connect();
+  try {
+    await c.query("BEGIN");
+    const r = await c.query("DELETE FROM migracoes WHERE nome = $1", [nome]);
+    if (!r.rowCount) {
+      await c.query("ROLLBACK");
+      return false;
+    }
+    await c.query(sql);
+    await c.query("COMMIT");
+    return true;
+  } catch (err) {
+    await c.query("ROLLBACK");
+    throw err;
+  } finally {
+    c.release();
+  }
+}
+
 export async function lerEstado(db: Db, chave: string): Promise<string | null> {
   const r = await db.query<{ valor: string }>("SELECT valor FROM estado WHERE chave = $1", [chave]);
   return r.rows[0]?.valor ?? null;

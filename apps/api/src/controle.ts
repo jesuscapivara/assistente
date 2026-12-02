@@ -24,6 +24,7 @@ import { montarResumo } from "./resumo.js";
 import type { Evolution } from "./whatsapp/evolution.js";
 import { HORAS_VIGIA_ENVIO, vigiarConversa } from "./vigia.js";
 import { conferirEReservar, motivoDeDisparo } from "./anti_disparo.js";
+import { lerComandoDelegacao, tratarComandoDelegacao, type ComandoDelegacao, type DepsDelegacao } from "./delegacao.js";
 
 export interface DepsControle {
   /**
@@ -56,6 +57,11 @@ export interface DepsControle {
   /** MCP do KoreOS, quando configurado. */
   koreos?: { url: string; token: string };
   autonomiaPadrao?: number;
+  /**
+   * Conversa delegada (delegacao.ts): o que os comandos precisam (o modelo das simulações, a espera).
+   * Sem isto, o plano não tem o recurso e os comandos explicam.
+   */
+  delegacao?: Pick<DepsDelegacao, "modelo" | "esperaSeg" | "log"> | null;
 }
 
 export const NIVEIS = [
@@ -99,6 +105,7 @@ export type Comando =
   | { tipo: "item"; acao: "resolvi" | "adia" | "ignora" | "responde" | "cobra"; letra: string; resto: string; texto: string }
   | { tipo: "caderno"; limpar: boolean }
   | { tipo: "ajuda"; tudo: boolean; topico?: string }
+  | { tipo: "delegacao"; c: ComandoDelegacao }
   | { tipo: "pedido"; texto: string };
 
 /** Emojis que, como reação a um lembrete, querem dizer "já fiz". */
@@ -150,6 +157,10 @@ export function lerComando(texto: string): Comando {
   if ((m = t.match(/^ajusta(?:r)?(?:\s+#?(\d+))?[.!:]?$/i))) return { tipo: "ajustar", id: m[1] ? Number(m[1]) : undefined, instrucao: "" };
   if ((m = t.match(/^ajusta(?:r)?(?:\s+#?(\d+))?[\s:,-]+([\s\S]+)$/i)))
     return { tipo: "ajustar", id: m[1] ? Number(m[1]) : undefined, instrucao: m[2].trim() };
+  // Conversa delegada (delegacao.ts): antes dos outros, porque "pausa delegação X" e "retoma
+  // delegações" começam como "pausa" e "retoma".
+  const delegacao = lerComandoDelegacao(t);
+  if (delegacao) return { tipo: "delegacao", c: delegacao };
   if ((m = t.match(/^(confirma|feito|ignora)\s+#?(\d+)$/i))) {
     const acao = { confirma: "confirmado", feito: "feito", ignora: "descartado" }[m[1].toLowerCase()] as
       | "confirmado"
@@ -378,7 +389,23 @@ const AJUDA_TOPICOS: Record<string, { titulo: string; linhas: string[] }> = {
       "`autonomia Ana 1` 0 só quando você pede · 1 proponho · 2 envio se você não vetar · 3 envio o simples direto",
       "`pausa` nada sai sem o seu ok · `retoma` religa",
       "",
-      "Nunca envio em grupo, à noite, com risco ou para várias pessoas iguais.",
+      "Nunca envio em grupo, à noite, com risco ou para várias pessoas iguais. A exceção é a conversa que você delegar (`ajuda delegação`).",
+    ],
+  },
+  delegacao: {
+    titulo: "🤝 *Conversa delegada* (plano Completo)",
+    linhas: [
+      "Você entrega uma conversa (grupo ou pessoa) com uma missão, e eu cuido dela: respondo dentro do combinado e pergunto na dúvida (dinheiro, prazo, decisão sua, pessoa nova, pedido estranho).",
+      "",
+      "`delega Obra Malibu | mantenha a lista de pedidos e mande atualizada` delega (começa no nível rascunho)",
+      "`delega Obra Malibu nivel autonomo` respondo sozinho · `rascunho` você aprova · `observar` só aviso",
+      "`delega Obra Malibu pessoas Denison, Robson` só atendo esses (`todos` volta)",
+      "`delega Obra Malibu horario 8-18` · `limite 4/20` (por hora/por dia) · `ate 31/12` ou `sem prazo`",
+      "`delegações` a lista · `histórico Obra Malibu` o que eu fiz e quanto custou",
+      "`memória Obra Malibu` o que estou guardando · `memória Obra Malibu = <texto>` troca · `desfaz Obra Malibu` volta a anterior",
+      "`simula delegação Obra Malibu` testo a missão nas últimas mensagens, sem enviar",
+      "`pausa delegação Obra Malibu` · `retoma delegação Obra Malibu` · `encerra delegação Obra Malibu`",
+      "`pânico` pausa todas na hora · `retoma delegações` religa",
     ],
   },
 };
@@ -393,6 +420,7 @@ const APELIDOS: Record<string, string> = {
   oferta: "ofertas", ofertas: "ofertas", promo: "ofertas", promocao: "ofertas", promocoes: "ofertas", interesse: "ofertas", interesses: "ofertas", compras: "ofertas",
   memoria: "memoria", perfil: "memoria", regra: "memoria", regras: "memoria", estudo: "memoria",
   envio: "envio", autonomia: "envio", automatico: "envio", pausa: "envio",
+  delegacao: "delegacao", delegacoes: "delegacao", delegar: "delegacao", delega: "delegacao", autonomo: "delegacao", missao: "delegacao", panico: "delegacao",
 };
 
 const semAcento = (t: string) => t.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -413,6 +441,7 @@ export function ajudaDoTopico(topico: string): string {
     "`ajuda dia` · `ajuda letras` · `ajuda rascunhos`",
     "`ajuda compromissos` · `ajuda pessoas` · `ajuda grupos`",
     "`ajuda ofertas` · `ajuda memória` · `ajuda envio`",
+    "`ajuda delegação`",
   ].join("\n");
 }
 
@@ -445,6 +474,10 @@ const AJUDA_TUDO = [
   "",
   "🛒 *Ofertas*",
   "`interesse monitor 27 até 900` · `interesses` · `esquece interesse 2`",
+  "",
+  "🤝 *Conversa delegada* (Completo)",
+  "`delega <conversa> | <missão>` · `delega <conversa> nivel autonomo` · `delegações`",
+  "`memória <conversa>` · `histórico <conversa>` · `simula delegação <conversa>` · `pânico`",
   "",
   "🧠 *O que eu sei*",
   "`perfil` · `regra nunca marco antes das 9` · `esquece 4` · `estuda`",
@@ -498,7 +531,10 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       await gravarEstado(deps.db, "autonomia:pausada", "1");
       // O que estava para sair sozinho volta a esperar ok.
       await deps.db.query("UPDATE rascunhos SET enviar_em = NULL WHERE status = 'aguardando' AND enviar_em IS NOT NULL");
-      return deps.avisar("⏸️ *Pausado.* Nada sai sem o seu ok; os rascunhos agendados voltaram a esperar.\nPara religar: `retoma`");
+      return deps.avisar("⏸️ *Pausado.* Nada sai sem o seu ok, nem nas conversas delegadas; os rascunhos agendados voltaram a esperar.\nPara religar: `retoma`");
+    case "delegacao":
+      if (!deps.delegacao) return deps.avisar("🤝 Conversa delegada (o Teo responde sozinho numa conversa, com uma missão) é do plano *Completo*.");
+      return tratarComandoDelegacao({ ...deps, ...deps.delegacao }, c.c);
     case "retoma":
       await gravarEstado(deps.db, "autonomia:pausada", "0");
       return deps.avisar("▶️ *Retomado.* A autonomia de cada contato volta a valer.");
@@ -743,7 +779,9 @@ export async function executarEnvio(
   const contato = await repo.lerContato(deps.db, reservado.chat_jid).catch(() => null);
   const destino = contato ? repo.nomeDe(contato) : reservado.chat_jid;
   // Saiu mensagem: a conversa fica vigiada e a resposta vira aviso na hora (`vigia.ts`).
-  if (contato && !contato.grupo && !reservado.canal) {
+  // Na conversa delegada quem acompanha a resposta é o próprio Teo (delegacao.ts): o vigia avisaria o
+  // dono a cada resposta, e a delegação existe justamente para ele não precisar olhar.
+  if (contato && !contato.grupo && !reservado.canal && auto?.delegacao === undefined) {
     await vigiarConversa(deps.db, contato.jid, { origem: "envio", horas: HORAS_VIGIA_ENVIO }).catch(() => undefined);
   }
   await deps.avisar(`✅ ${reservado.canal ? `Publicado no canal *${destino}*` : `Enviado para *${destino}*`}${sufixo}`);

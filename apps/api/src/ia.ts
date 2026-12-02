@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
+import { custoDe } from "./consumo.js";
 
 /**
  * O que o assistente pede ao Claude, atrás de uma interface: o resto do código não
@@ -14,6 +15,22 @@ export interface Ia {
   estruturar<T extends z.ZodType>(schema: T, pedido: PedidoTexto): Promise<z.infer<T> | null>;
   /** O que a foto mostra, numa frase: é o que deixa o assistente reagir a ela. */
   verImagem(imagem: { buffer: Buffer; mimetype: string }, legenda: string): Promise<string>;
+  /**
+   * Conversa delegada (delegacao.ts): JSON validado, com as fotos das mensagens novas, no modelo da
+   * delegação (MODELO_DELEGACAO). Devolve também o custo, que vai para o registro de cada decisão.
+   * Opcional: sem ele (as IAs falsas antigas), a delegação não decide.
+   */
+  decidir?<T extends z.ZodType>(schema: T, pedido: PedidoDecisao): Promise<{ valor: z.infer<T> | null; custoUsd: number }>;
+}
+
+export interface PedidoDecisao {
+  sistema: string;
+  conteudo: string;
+  /** Fotos que chegaram no lote, na ordem: a lista escrita à mão é lida daqui, não da descrição curta. */
+  imagens?: { buffer: Buffer; mimetype: string; legenda: string }[];
+  modelo?: string;
+  esforco?: "low" | "medium" | "high";
+  funcao: string;
 }
 
 export const ExtracaoSchema = z.object({
@@ -160,6 +177,8 @@ export function criarIa(opts: {
   modeloExtracao: string;
   modeloLeve: string;
   apiKey?: string;
+  /** Modelo das conversas delegadas (lê foto e decide): o mais capaz, por padrão. */
+  modeloDelegacao?: string;
   aoUsar?: (u: Uso) => void;
 }): Ia {
   const client = new Anthropic(opts.apiKey ? { apiKey: opts.apiKey } : {});
@@ -254,6 +273,46 @@ export function criarIa(opts: {
       });
       registrar("imagem", opts.modeloLeve, resp.usage);
       return resp.stop_reason === "refusal" ? "" : textoDe(resp.content).trim();
+    },
+
+    async decidir(schema, p) {
+      const modelo = p.modelo ?? opts.modeloDelegacao ?? opts.modelo;
+      const tiposDeFoto = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+      const fotos = (p.imagens ?? [])
+        .map((i) => ({ ...i, tipo: i.mimetype.split(";")[0].trim() }))
+        .filter((i) => tiposDeFoto.includes(i.tipo));
+      const resp = await client.beta.messages.parse({
+        model: modelo,
+        max_tokens: 16000,
+        ...fallbackPara(modelo),
+        system: [{ type: "text", text: p.sistema, cache_control: { type: "ephemeral" } }],
+        output_config: { effort: p.esforco ?? "medium", format: betaZodOutputFormat(schema) },
+        messages: [
+          {
+            role: "user",
+            content: [
+              ...fotos.flatMap((f, n) => [
+                { type: "text" as const, text: `FOTO ${n + 1}${f.legenda ? ` (${f.legenda})` : ""}:` },
+                { type: "image" as const, source: { type: "base64" as const, media_type: f.tipo as "image/jpeg", data: f.buffer.toString("base64") } },
+              ]),
+              { type: "text" as const, text: p.conteudo },
+            ],
+          },
+        ],
+      });
+      registrar(p.funcao, modelo, resp.usage);
+      const u = resp.usage;
+      const custoUsd = u
+        ? custoDe({
+            modelo,
+            entrada: u.input_tokens ?? 0,
+            saida: u.output_tokens ?? 0,
+            cacheLeitura: u.cache_read_input_tokens ?? 0,
+            cacheEscrita: u.cache_creation_input_tokens ?? 0,
+          })
+        : 0;
+      if (resp.stop_reason === "refusal") return { valor: null, custoUsd };
+      return { valor: (resp.parsed_output ?? null) as z.infer<typeof schema> | null, custoUsd };
     },
 
     async agente(p) {

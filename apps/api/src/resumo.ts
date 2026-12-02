@@ -6,6 +6,7 @@ import type { Ia } from "./ia.js";
 import { diaMes, koreosDoDia, type KoreosDireto, type KoreosDoDia } from "./koreos.js";
 import { emailsOcultos, emailVisivel, pautaDoTexto, type Item } from "./pauta.js";
 import * as repo from "./repo.js";
+import { resumoDasDelegacoes, resumoDasDelegacoesEmTexto, type ResumoDelegacao } from "./delegacao.js";
 
 export interface DepsResumo {
   db: Db;
@@ -36,6 +37,8 @@ export interface Dia {
   agendaFalhou?: boolean;
   /** Na segunda: o que vence e as reuniões do resto da semana (depois de amanhã até domingo). */
   semana?: { compromissos: repo.Compromisso[]; eventos: Evento[] } | null;
+  /** O que o Teo fez em cada conversa delegada nas últimas 24 h (delegacao.ts). */
+  delegacoes?: ResumoDelegacao[];
 }
 
 /** Meia-noite de hoje no fuso do dono, como instante. */
@@ -115,6 +118,7 @@ export async function coletarDia(deps: DepsResumo, agora = new Date()): Promise<
     resolvidos,
     koreos,
     agendaFalhou,
+    delegacoes: await resumoDasDelegacoes(deps.db, new Date(agora.getTime() - 24 * 3600_000)),
   };
 }
 
@@ -216,6 +220,9 @@ export function resumoEmTexto(dia: Dia, dono: string, fuso: string): { texto: st
         ].join("\n"),
     );
   }
+  // Conversas delegadas: o que o Teo fez sozinho também aparece no resumo (transparência).
+  const delegadas = resumoDasDelegacoesEmTexto(dia.delegacoes ?? []);
+  if (delegadas) blocos.push(delegadas);
   if (dia.emails.length) {
     blocos.push("*E-mails não lidos*\n" + dia.emails.map((e) => `• ${remetente(e.de)}: ${e.assunto || "(sem assunto)"}`).join("\n"));
   }

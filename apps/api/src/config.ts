@@ -29,6 +29,11 @@ const Esquema = z.object({
   MODELO: z.string().default("claude-sonnet-5-5"),
   MODELO_EXTRACAO: z.string().default("claude-haiku-5-5"),
   MODELO_LEVE: z.string().default("claude-haiku-5-5"),
+  // Conversa delegada (delegacao.ts): lê a foto da lista à mão e decide responder, anotar,
+  // perguntar ou não fazer nada. Pede o modelo mais capaz; só roda nas conversas delegadas.
+  MODELO_DELEGACAO: z.string().default("claude-opus-5-5"),
+  // Espera depois da última mensagem de um lote antes de decidir: junta "manda a foto" + foto + "e mais isso".
+  DELEGACAO_ESPERA_SEG: z.coerce.number().int().min(0).max(1800).default(90),
 
   // Áudio: opcional. Sem a chave, o áudio entra como "[áudio]" e não é transcrito.
   OPENAI_API_KEY: z.string().optional(),

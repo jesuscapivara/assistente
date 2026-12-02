@@ -73,6 +73,13 @@ classificação de risco. Grupo nunca recebe resposta automática, e nada sai so
 8h. Se você responder à mão antes de a janela de veto acabar, a resposta automática não sai.
 `pausa` desliga tudo na hora.
 
+**Conversa delegada** (plano Completo, 1.24.0): você entrega uma conversa, grupo ou pessoa, com uma
+missão ("mantenha a lista de pedidos da obra e mande atualizada"), e o Teo cuida dela sozinho: responde
+dentro do combinado, anota na memória da missão e pergunta na dúvida (dinheiro, prazo, decisão sua,
+pessoa nova, pedido estranho). É a única forma de envio automático em grupo, com trava no banco
+para horário, limite por hora e por dia e `pânico`. Guia completo em
+[docs/produto/CONVERSA-DELEGADA.md](docs/produto/CONVERSA-DELEGADA.md).
+
 ## Canal de controle
 
 Tudo acontece no seu chat consigo mesmo ("mensagem para você"); o que ele escreve começa com
@@ -88,6 +95,7 @@ Tudo acontece no seu chat consigo mesmo ("mensagem para você"); o que ele escre
 | `cobra João` | rascunho cobrando o que ele ficou de mandar |
 | `autonomia` · `autonomia Fernanda 2` | níveis e taxa de aprovação sem ajuste |
 | `pausa` · `retoma` | desliga e religa todo envio automático |
+| `delega Obra \| <missão>` · `delega Obra nivel autonomo` · `delegações` · `pânico` | conversa delegada: o Teo cuida dela com uma missão (`ajuda delegação`) |
 | `perfil` · `regra nunca marco nada antes das 9` · `esquece 4` | o que ele sabe de você |
 | `estuda` | atualiza agora as fichas e o seu retrato |
 | `fora Grupo da Família` · `volta Grupo da Família` | tira (e apaga) ou devolve uma conversa |
@@ -255,6 +263,7 @@ soma em dólares. Três modelos, por tipo de trabalho:
 | `MODELO` | `claude-sonnet-5-5` | rascunho na sua voz, perguntas livres, retrato semanal, risco do envio automático |
 | `MODELO_EXTRACAO` | `claude-haiku-5-5` | leitura de cada conversa que se mexe |
 | `MODELO_LEVE` | `claude-haiku-5-5` | fichas, lições, briefing, cartão do resumo, caderno, revisão da semana |
+| `MODELO_DELEGACAO` | `claude-opus-5-5` | conversa delegada: lê a foto e decide cada lote (só nas conversas delegadas) |
 
 O que não chama modelo nenhum: o resumo em texto; mensagem sem conteúdo ("ok", "kkk",
 figurinha); grupo em que você não falou nem foi citado. As ferramentas do KoreOS só vão ao
