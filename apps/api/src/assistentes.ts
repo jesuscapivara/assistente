@@ -8,7 +8,8 @@
  * outra pessoa. O produto (`produto.ts`) guarda a tabela `assistentes`, sobe e vigia os
  * processos e faz o pareamento do WhatsApp.
  */
-import { direitosDe, type AjusteDeDireitos, type Direitos } from "./planos.js";
+import { numeroCanonico } from "./cobranca.js";
+import { direitosDe, ehPlano, numerosDaConta, type AjusteDeDireitos, type Direitos, type Plano } from "./planos.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -98,6 +99,11 @@ export interface EvolutionAdmin {
   /** QR code de pareamento como data URI (PNG). Muda a cada ~20 s. */
   qr(token: string): Promise<string>;
   sair(token: string): Promise<void>;
+  /**
+   * Apaga a instância (sessão e dados do número) na Evolution: a exclusão de um perfil ou da conta
+   * não deixa instância órfã. Instância que não existe mais não é erro.
+   */
+  apagarInstancia(nome: string): Promise<void>;
 }
 
 /** Mensagens, histórico do pareamento e estado da sessão: o que o assistente usa. */
@@ -145,6 +151,14 @@ export function criarEvolutionAdmin(base: string, chaveGlobal: string, fetchImpl
     async sair(token) {
       await chamar("DELETE", "/instance/logout", token).catch(() => chamar("POST", "/instance/logout", token));
     },
+    async apagarInstancia(nome) {
+      // A rota pede o id (UUID) da instância; o produto guarda o nome.
+      const todas = dados(await chamar("GET", "/instance/all", chaveGlobal));
+      const lista = Array.isArray(todas) ? (todas as Array<{ id?: string; name?: string }>) : [];
+      const inst = lista.find((i) => i?.name === nome);
+      if (!inst?.id) return;
+      await chamar("DELETE", `/instance/delete/${encodeURIComponent(inst.id)}`, chaveGlobal);
+    },
   };
 }
 
@@ -183,6 +197,50 @@ export async function assistenteDoPerfil(db: Db, userId: string, perfilId?: stri
 export function perfisQueCabem<T extends Pick<Assistente, "principal" | "ordem">>(perfis: T[], limite: number): T[] {
   const ordenados = [...perfis].sort((a, b) => Number(b.principal) - Number(a.principal) || a.ordem - b.ordem);
   return ordenados.slice(0, Math.max(1, limite));
+}
+
+/** Os estados em que um perfil deve ter o processo de pé. */
+const ESTADOS_QUE_RODAM = new Set(["pareando", "conectado"]);
+
+/**
+ * O que fazer com os perfis de uma conta (multi WhatsApp, F2): roda só quem tem acesso, cabe no
+ * plano (`perfisQueCabem`) e está pareando ou conectado. `parar` são os que estão rodando sem
+ * poder; `fora` são os que o plano deixa de fora (para avisar a pessoa). Puro: o produto aplica.
+ */
+export function planoDosPerfis<T extends Pick<Assistente, "id" | "principal" | "ordem" | "estado">>(
+  perfis: T[],
+  o: { limite: number; acesso: boolean; rodando: (id: string) => boolean },
+): { rodar: T[]; parar: T[]; fora: T[] } {
+  const cabem = new Set(perfisQueCabem(perfis, o.limite).map((a) => a.id));
+  const fora = perfis.filter((a) => !cabem.has(a.id));
+  const rodar = o.acesso ? perfis.filter((a) => cabem.has(a.id) && ESTADOS_QUE_RODAM.has(a.estado)) : [];
+  const deve = new Set(rodar.map((a) => a.id));
+  return { rodar, parar: perfis.filter((a) => !deve.has(a.id) && o.rodando(a.id)), fora };
+}
+
+/**
+ * Quantos números a conta pode ter ligados: o plano (ou `plano`, para conferir uma troca antes de
+ * fazê-la) com o ajuste do admin, mais os extras comprados (`numerosDaConta`).
+ */
+export async function limiteDeNumeros(db: Pick<Db, "query">, userId: string, plano?: Plano): Promise<number> {
+  const atual = await planoDoUsuario(db, userId);
+  const direitos = plano && ehPlano(plano) && plano !== atual.plano ? direitosDe(plano, atual.pacote, atual.ajuste) : atual.direitos;
+  const r = await db.query<{ n: number }>("SELECT numeros_extras AS n FROM assinaturas WHERE usuario_id = $1", [userId]).catch(() => null);
+  return numerosDaConta(direitos, Number(r?.rows[0]?.n ?? 0));
+}
+
+/**
+ * O mesmo WhatsApp já está em outro perfil desta conta (pareando ou conectado)? Um número em dois
+ * perfis seriam dois processos lendo e respondendo pelo mesmo WhatsApp. Com e sem o 9º dígito é o mesmo.
+ */
+export async function numeroEmOutroPerfil(db: Pick<Db, "query">, userId: string, numero: string, assistenteId: string | null): Promise<boolean> {
+  const r = await db.query(
+    `SELECT 1 FROM assistentes
+      WHERE user_id = $1 AND id <> $3 AND estado IN ('pareando', 'conectado')
+        AND (CASE WHEN numero LIKE '55%' AND length(numero) IN (12, 13) THEN left(numero, 4) || right(numero, 8) ELSE numero END) = $2`,
+    [userId, numeroCanonico(numero.replace(/\D/g, "")), assistenteId ?? ""],
+  );
+  return Boolean(r.rowCount);
 }
 
 /** "Empresa" → "E"; letra já usada na conta, a próxima livre do alfabeto. */
@@ -530,13 +588,14 @@ export function ambienteDoAssistente(
 }
 
 /** O plano da assinatura da pessoa e os direitos (com o ajuste do admin); sem linha (ou sem a tabela, nos testes), Solo. */
-async function planoDoUsuario(db: Db, usuarioId: string): Promise<{ plano: "solo" | "duo" | "completo"; pacote: boolean; direitos: Direitos }> {
+async function planoDoUsuario(db: Pick<Db, "query">, usuarioId: string): Promise<{ plano: Plano; pacote: boolean; ajuste: AjusteDeDireitos | null; direitos: Direitos }> {
   const r = await db.query<{ plano: string; pacote_ia: boolean }>("SELECT plano, pacote_ia FROM assinaturas WHERE usuario_id = $1", [usuarioId]).catch(() => null);
   const p = r?.rows[0]?.plano;
   const plano = p === "duo" || p === "completo" ? p : "solo";
   const pacote = Boolean(r?.rows[0]?.pacote_ia);
   const aj = await db.query<AjusteDeDireitos>("SELECT recursos, limites FROM direitos_conta WHERE usuario_id = $1", [usuarioId]).catch(() => null);
-  return { plano, pacote, direitos: direitosDe(plano, pacote, aj?.rows[0] ?? null) };
+  const ajuste = aj?.rows[0] ?? null;
+  return { plano, pacote, ajuste, direitos: direitosDe(plano, pacote, ajuste) };
 }
 
 export function criarSupervisor(o: OpcoesSupervisor) {
@@ -583,10 +642,11 @@ export function criarSupervisor(o: OpcoesSupervisor) {
       o.log.warn({ assistente: a.id, codigo, espera }, "assistente caiu; reinicio agendado");
       setTimeout(async () => {
         const fresco = await o.db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [a.id]).then((r) => r.rows[0]);
-        if (fresco && (fresco.estado === "pareando" || fresco.estado === "conectado")) {
-          processos.delete(a.id);
-          void iniciar(fresco);
-        }
+        // Outro processo já subiu no lugar deste (parar e iniciar no meio da espera): ele fica.
+        if (processos.get(a.id) !== reg) return;
+        processos.delete(a.id);
+        // Apagado ou parado enquanto esperava: sai do mapa e fica parado (senão `rodando` mentia para sempre).
+        if (fresco && (fresco.estado === "pareando" || fresco.estado === "conectado")) void iniciar(fresco);
       }, espera).unref();
     });
     filho.on("spawn", () => o.log.info({ assistente: a.id, porta: a.porta }, "assistente iniciado"));

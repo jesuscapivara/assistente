@@ -12,6 +12,7 @@
  */
 import { randomInt } from "node:crypto";
 import type { Db } from "./db.js";
+import { numeroEmOutroPerfil } from "./assistentes.js";
 import { numeroCanonico } from "./cobranca.js";
 
 export const DIAS_GRATIS_INDICADO = 30;
@@ -85,7 +86,7 @@ export async function registrarIndicado(db: Db, indicadoId: string, codigo: stri
   return { ok: true, dias: DIAS_GRATIS_INDICADO };
 }
 
-export type ResultadoNumero = { ok: true; semIndicacao: boolean } | { ok: false; motivo: "outra_conta" };
+export type ResultadoNumero = { ok: true; semIndicacao: boolean } | { ok: false; motivo: "outra_conta" | "outro_perfil" };
 
 /**
  * A pessoa vai conectar este número. Recusa se ele está ligado a outra conta que ainda existe.
@@ -107,8 +108,10 @@ export async function numeroEmOutraConta(db: Db, usuarioId: string, numero: stri
  * `/interno/numero-real`). Só aqui o número entra em `numeros_whatsapp`, e é ele que vale para a
  * indicação: número só digitado não rende mês a ninguém.
  */
-export async function registrarNumero(db: Db, usuarioId: string, numeroDigitado: string): Promise<ResultadoNumero> {
+export async function registrarNumero(db: Db, usuarioId: string, numeroDigitado: string, assistenteId?: string): Promise<ResultadoNumero> {
   if (await numeroEmOutraConta(db, usuarioId, numeroDigitado)) return { ok: false, motivo: "outra_conta" };
+  // Multi WhatsApp: o mesmo número em dois perfis da conta seriam dois processos no mesmo WhatsApp.
+  if (assistenteId && (await numeroEmOutroPerfil(db, usuarioId, numeroDigitado, assistenteId))) return { ok: false, motivo: "outro_perfil" };
   const numero = numeroCanonico(numeroDigitado);
   const antes = (await db.query<{ usuario_id: string; indicacao_usada: boolean }>("SELECT usuario_id, indicacao_usada FROM numeros_whatsapp WHERE numero = $1", [numero])).rows[0];
   const indicado = (await db.query<{ recompensado_em: Date | null }>("SELECT recompensado_em FROM indicacoes WHERE indicado_id = $1", [usuarioId])).rows[0];

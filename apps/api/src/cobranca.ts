@@ -332,15 +332,18 @@ export function criarCobranca(o: OpcoesCobranca) {
   }
 
   /**
-   * Quantas vagas sobram (null: sem limite). Ocupa vaga quem tem acesso (ativa ou atrasada, pagante ou
-   * tester isento) e quem já tem assinatura no Asaas esperando o primeiro pagamento (Pix ou boleto em
-   * aberto), menos a própria pessoa, que pode estar tentando de novo, e os e-mails de `vagasFora`. Dois checkouts no mesmo segundo podem passar um da conta:
-   * o limite mede a VM, não é contrato, e o admin vê os assinantes.
+   * Quantas vagas sobram (null: sem limite). A vaga é um número de WhatsApp (multi WhatsApp: cada um é
+   * um processo na VM), então a conta ocupa um por perfil pareando ou conectado, e no mínimo um. Ocupa
+   * quem tem acesso (ativa ou atrasada, pagante ou tester isento) e quem já tem assinatura no Asaas
+   * esperando o primeiro pagamento (Pix ou boleto em aberto), menos a própria pessoa, que pode estar
+   * tentando de novo, e os e-mails de `vagasFora`. Dois checkouts no mesmo segundo podem passar um da
+   * conta: o limite mede a VM, não é contrato, e o admin vê os assinantes.
    */
   async function vagasRestantes(usuarioId?: string): Promise<number | null> {
     if (!o.vagas || o.vagas <= 0) return null;
     const r = await db.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM assinaturas a JOIN "user" u ON u.id = a.usuario_id
+      `SELECT COALESCE(sum(GREATEST(1, (SELECT count(*) FROM assistentes s WHERE s.user_id = a.usuario_id AND s.estado IN ('pareando', 'conectado')))), 0)::int AS n
+         FROM assinaturas a JOIN "user" u ON u.id = a.usuario_id
         WHERE a.usuario_id <> $1 AND NOT (lower(u.email) = ANY($2::text[]))
           AND (a.status IN ('ativa', 'atrasada') OR (a.status = 'aguardando' AND a.assinatura_id IS NOT NULL))`,
       [usuarioId ?? "", (o.vagasFora ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean)],
@@ -670,9 +673,13 @@ export function criarCobranca(o: OpcoesCobranca) {
 
   /** As chaves que identificam a pessoa fora da conta (CPF/CNPJ e WhatsApp): a garantia usada fica nelas. */
   async function chavesDaPessoa(usuarioId: string, documento: string | null): Promise<string[]> {
-    const n = (await db.query<{ numero: string | null }>("SELECT numero FROM assistentes WHERE user_id = $1 AND principal", [usuarioId])).rows[0]?.numero;
+    // Todos os números da conta (multi WhatsApp): a garantia usada fica em cada um deles.
+    const numeros = (await db.query<{ numero: string | null }>("SELECT numero FROM assistentes WHERE user_id = $1 ORDER BY principal DESC, ordem", [usuarioId])).rows
+      .map((r) => r.numero)
+      .filter((n): n is string => Boolean(n));
     // Guardadas como hash (LGPD): servem só para conferir se já usou, sem o CPF ou o número em claro.
-    return [documento ? `doc:${documento}` : "", n ? `wa:${numeroCanonico(n)}` : ""].filter(Boolean).map((k) => resumo(k));
+    const chaves = [documento ? `doc:${documento}` : "", ...numeros.map((n) => `wa:${numeroCanonico(n)}`)].filter(Boolean);
+    return [...new Set(chaves)].map((k) => resumo(k));
   }
   /** Pode ganhar garantia: nem o documento nem o WhatsApp usaram uma nos últimos 12 meses (mesmo em conta excluída). */
   async function podeTerGarantia(usuarioId: string, documento: string | null): Promise<boolean> {
@@ -1830,6 +1837,7 @@ export function criarCobranca(o: OpcoesCobranca) {
         assinatura_id: string | null;
         cliente_id: string | null;
         whatsapp: string | null;
+        perfis: Array<{ id: string; perfil: string; letra: string; principal: boolean; estado: string }> | null;
         ultimo_acesso: Date | null;
         plano: Plano | null;
         ciclo: Ciclo | null;
@@ -1840,6 +1848,9 @@ export function criarCobranca(o: OpcoesCobranca) {
         `SELECT u.id, u.name AS nome, u.email, u."createdAt" AS criado_em,
                 a.plano, a.ciclo, a.pacote_ia, a.isento, a.garantia_desde, a.garantia_usada_em, a.status, a.teste_ate, a.pago_ate, a.primeiro_pagamento_em, a.assinatura_id, a.cliente_id,
                 s.estado AS whatsapp,
+                (SELECT COALESCE(json_agg(json_build_object('id', x.id, 'perfil', x.perfil_nome, 'letra', x.perfil_letra, 'principal', x.principal, 'estado', x.estado)
+                                          ORDER BY x.principal DESC, x.ordem, x.criado_em), '[]'::json)
+                   FROM assistentes x WHERE x.user_id = u.id) AS perfis,
                 (SELECT max(se."updatedAt") FROM session se WHERE se."userId" = u.id) AS ultimo_acesso
            FROM "user" u
            LEFT JOIN assinaturas a ON a.usuario_id = u.id
@@ -1865,6 +1876,8 @@ export function criarCobranca(o: OpcoesCobranca) {
           assinatura_id: l.assinatura_id,
           cliente_id: l.cliente_id,
           whatsapp: l.whatsapp ?? "sem_assistente",
+          // Multi WhatsApp: cada número da conta, numa linha só (o JOIN com todos duplicava a conta).
+          perfis: l.perfis ?? [],
           ultimo_acesso: l.ultimo_acesso,
           plano: l.plano ?? ("solo" as Plano),
           ciclo: l.ciclo ?? ("mensal" as Ciclo),

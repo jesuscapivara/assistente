@@ -86,6 +86,7 @@ describe.skipIf(!URL_TESTE)("frota com banco", () => {
     status: async (token) => ({ conectado: logados.get(token) ?? false, logado: logados.get(token) ?? false }),
     qr: async () => "data:image/png;base64,x",
     sair: async () => undefined,
+    apagarInstancia: async () => undefined,
   };
 
   const frota = () =>

@@ -7,12 +7,17 @@
  */
 import { numeroEmOutraConta, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "./indicacao.js";
 import { limitesDosDireitos, situacaoDoUso } from "./franquia.js";
-import { ehPlano, ehRecurso, MAX_NUMEROS_POR_CONTA, RECURSOS, recursosDoCatalogo, type AjusteDeDireitos } from "./planos.js";
+import { ehPlano, ehRecurso, MAX_NUMEROS_POR_CONTA, PLANOS, RECURSOS, recursosDoCatalogo, type AjusteDeDireitos, type Plano } from "./planos.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
 import {
+  assistenteDoPerfil,
   assistenteDoUsuario,
+  assistentesDoUsuario,
+  limiteDeNumeros,
+  numeroEmOutroPerfil,
+  planoDosPerfis,
   criarAssistente,
   criarEvolutionAdmin,
   criarSupervisor,
@@ -118,8 +123,15 @@ const registro = criarRegistro({
   db,
   pasta: cfg.LOG_PASTA,
   nomeDe: async (id) => {
-    const r = await db.query<{ nome: string }>("SELECT nome FROM assistentes WHERE id = $1", [id]);
-    return r.rows[0]?.nome.split(/\s+/)[0] ?? null;
+    const r = await db.query<{ nome: string; perfil_nome: string; perfis: number }>(
+      "SELECT nome, perfil_nome, (SELECT count(*)::int FROM assistentes x WHERE x.user_id = a.user_id) AS perfis FROM assistentes a WHERE id = $1",
+      [id],
+    );
+    const l = r.rows[0];
+    if (!l) return null;
+    const primeiro = l.nome.split(/\s+/)[0] ?? l.nome;
+    // Com mais de um número na conta, o alerta diz de qual perfil veio ("Heber · Empresa").
+    return l.perfis > 1 ? `${primeiro} · ${l.perfil_nome}` : primeiro;
   },
   alertar: async (texto) => {
     const canais = cfg.TEO_ALERTAS_ASSISTENTE ? await central.entregar(cfg.TEO_ALERTAS_ASSISTENTE, { texto }).catch(() => []) : [];
@@ -241,6 +253,9 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
   // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
   if (await numeroEmOutraConta(db, user.id, numero)) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
+  // Multi WhatsApp: o mesmo número em outro perfil desta conta seriam dois processos no mesmo WhatsApp.
+  if (await numeroEmOutroPerfil(db, user.id, numero, (await assistenteDoUsuario(db, user.id))?.id ?? null))
+    return reply.code(409).send({ erro: "Este WhatsApp já está em outro perfil da sua conta." });
 
   const a = await criarAssistente(db, cofre, user.id, user.name);
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
@@ -278,21 +293,27 @@ const TABELAS_EXPORTADAS: Record<string, string> = {
 app.get("/api/teo/conta/exportar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
-  const a = await assistenteDoUsuario(db, user.id);
-  const dados: Record<string, unknown> = {
-    formato: "koreos-teo-exportacao-v1",
+  // Multi WhatsApp: um bloco por número da conta, cada um com os dados do próprio schema.
+  const perfis = await assistentesDoUsuario(db, user.id);
+  const whatsapp: Array<Record<string, unknown>> = [];
+  for (const a of perfis) {
+    const dadosDoPerfil: Record<string, unknown> = {};
+    if (/^a_[0-9a-f]{12}$/.test(a.esquema)) {
+      for (const [nome, sql] of Object.entries(TABELAS_EXPORTADAS)) {
+        // O nome do schema já foi validado ao criar (a_ + hex); a tabela pode não existir
+        // num assistente antigo, e uma que falte não derruba o resto.
+        dadosDoPerfil[nome] = (await db.query(sql.replaceAll("{s}", a.esquema)).catch(() => ({ rows: [] }))).rows;
+      }
+    }
+    whatsapp.push({ perfil: a.perfil_nome, letra: a.perfil_letra, principal: a.principal, numero: a.numero, estado: a.estado, dados: dadosDoPerfil });
+  }
+  const dados = {
+    formato: "koreos-teo-exportacao-v2",
     gerado_em: new Date().toISOString(),
     conta: { email: user.email, nome: user.name },
-    whatsapp: a ? { numero: a.numero, estado: a.estado } : null,
+    whatsapp,
   };
-  if (a && /^a_[0-9a-f]{12}$/.test(a.esquema)) {
-    for (const [nome, sql] of Object.entries(TABELAS_EXPORTADAS)) {
-      // O nome do schema já foi validado ao criar (a_ + hex); a tabela pode não existir
-      // num assistente antigo, e uma que falte não derruba o resto.
-      dados[nome] = (await db.query(sql.replaceAll("{s}", a.esquema)).catch(() => ({ rows: [] }))).rows;
-    }
-  }
-  req.log.info({ assistente: a?.id ?? null }, "dados exportados a pedido da pessoa");
+  req.log.info({ assistentes: perfis.map((a) => a.id) }, "dados exportados a pedido da pessoa");
   reply.header("Cache-Control", "no-store");
   reply.header("Content-Disposition", `attachment; filename="koreos-teo-${new Date().toISOString().slice(0, 10)}.json"`);
   return reply.type("application/json; charset=utf-8").send(JSON.stringify(dados, null, 1));
@@ -321,15 +342,66 @@ app.post<{ Body: { confirmacao?: string } }>("/api/teo/conta/excluir", async (re
     req.log.warn({ err: String(err).slice(0, 200) }, "exclusão de conta: Asaas não cancelou");
     return reply.code(502).send({ erro: "Não consegui encerrar a assinatura agora. Tente de novo em alguns minutos." });
   }
-  const a = await assistenteDoUsuario(db, user.id);
-  if (a) {
-    supervisor.parar(a.id);
-    if (evolution) await evolution.sair(cofre.decifrar(a.token_instancia)).catch(() => null);
-    await apagarAssistente(db, a);
+  // Todos os números da conta (multi WhatsApp), os secundários antes do principal. Se um não sair, a
+  // conta fica: o DELETE do usuário levaria a linha em `assistentes` em cascata e deixaria o schema e
+  // o papel do Postgres órfãos, sem ninguém para pedir de novo.
+  const perfis = await assistentesDoUsuario(db, user.id);
+  const falharam: string[] = [];
+  for (const a of [...perfis].reverse()) {
+    // O principal só sai depois de todos os outros: sem ele, a conta ficaria sem âncora até a nova tentativa.
+    if (a.principal && falharam.length) break;
+    try {
+      await desligarEApagarPerfil(a);
+    } catch (err) {
+      falharam.push(a.id);
+      req.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "exclusão de conta: perfil não apagou");
+    }
   }
+  if (falharam.length) return reply.code(500).send({ erro: "A assinatura foi encerrada, mas não consegui apagar tudo agora. Tente excluir de novo em alguns minutos." });
   // Sessões, contas de login e o resto do Better Auth saem em cascata com o usuário.
   await db.query(`DELETE FROM "user" WHERE id = $1`, [user.id]);
-  req.log.info({ assistente: a?.id ?? null }, "conta excluída a pedido da pessoa");
+  req.log.info({ assistentes: perfis.map((a) => a.id) }, "conta excluída a pedido da pessoa");
+  return { ok: true };
+});
+
+/**
+ * Desliga um perfil e apaga tudo dele: o processo, a sessão e a instância na Evolution, o schema,
+ * o papel do Postgres e a linha (LGPD). Qualquer falha sobe, para a rota não seguir com dado pela
+ * metade: a pessoa tenta de novo e cada passo aguenta ser repetido.
+ */
+async function desligarEApagarPerfil(a: Assistente): Promise<void> {
+  // Parado no banco antes de tudo: o vigia, a conciliação e o reinício automático não religam um
+  // perfil que está sendo apagado (nem o que ficou pela metade, até a nova tentativa).
+  await mudarEstado(db, a.id, "parado");
+  supervisor.parar(a.id);
+  if (evolution) {
+    // Sessão já deslogada falha no logout: tudo bem, apagar a instância derruba a sessão de todo jeito.
+    await evolution.sair(cofre.decifrar(a.token_instancia)).catch(() => null);
+    // Já a instância precisa sair antes do banco: depois dele, ninguém mais sabe o nome dela. Se a
+    // Evolution falhar, nada é apagado e a pessoa tenta de novo (apagarInstancia é idempotente).
+    await evolution.apagarInstancia(a.instancia);
+  }
+  await apagarAssistente(db, a);
+}
+
+// Apagar um número da conta (multi WhatsApp). O principal guarda o grupo 🤖 Teo, a frota e os avisos
+// da conta: ele só sai com a conta inteira (Ajustes → Excluir conta). Pede EXCLUIR, como a conta.
+app.delete<{ Params: { id: string }; Body: { confirmacao?: string } }>("/api/teo/perfis/:id", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
+  if (req.body?.confirmacao !== "EXCLUIR") return reply.code(400).send({ code: "CONFIRMACAO", message: "Digite EXCLUIR para confirmar." });
+  // assistenteDoPerfil confere o dono: id de outra conta é 404, igual a um que não existe.
+  const a = await assistenteDoPerfil(db, user.id, req.params.id);
+  if (!a) return reply.code(404).send({ code: "SEM_PERFIL", message: "Perfil não encontrado." });
+  if (a.principal) return reply.code(409).send({ code: "PRINCIPAL", message: "O perfil principal guarda o grupo e os avisos da conta: ele só sai junto com a conta." });
+  try {
+    await desligarEApagarPerfil(a);
+  } catch (err) {
+    req.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "perfil não apagou");
+    return reply.code(500).send({ code: "FALHOU", message: "Não consegui apagar este número agora. Tente de novo em alguns minutos." });
+  }
+  req.log.info({ assistente: a.id }, "perfil apagado a pedido da pessoa");
   return { ok: true };
 });
 
@@ -627,6 +699,9 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, re
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
   // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
   if (await numeroEmOutraConta(db, user.id, numero)) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
+  // Multi WhatsApp: o mesmo número em outro perfil desta conta seriam dois processos no mesmo WhatsApp.
+  if (await numeroEmOutroPerfil(db, user.id, numero, (await assistenteDoUsuario(db, user.id))?.id ?? null))
+    return reply.code(409).send({ erro: "Este WhatsApp já está em outro perfil da sua conta." });
   const a = await criarAssistente(db, cofre, user.id, user.name);
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
   const token = cofre.decifrar(a.token_instancia);
@@ -1129,9 +1204,9 @@ async function conciliarCobranca() {
     return [] as string[];
   });
   for (const usuario of mudaram) {
-    const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1 AND principal", [usuario])).rows[0];
-    if (!a) continue;
-    if (await cobranca.temAcesso(usuario)) await reiniciarNoPlanoNovo(usuario).then(() => (a.estado === "conectado" && !supervisor.rodando(a.id) ? supervisor.iniciar(a) : undefined));
+    // Plano, pagamento ou garantia mudou: reinicia quem roda (TEO_PLANO novo), sobe o conectado que
+    // voltou a ter acesso e para o perfil que deixou de caber. Sem acesso, quem para é o vigia (com aviso).
+    if (await cobranca.temAcesso(usuario).catch(() => false)) await sincronizarPerfis(usuario, { reiniciar: true, subir: "conectado" }).catch((err) => app.log.warn({ usuario, err: String(err).slice(0, 200) }, "perfis não sincronizaram"));
   }
 }
 setInterval(() => void conciliarCobranca(), 15 * 60_000).unref();
@@ -1180,10 +1255,7 @@ app.post<{ Body: { codigo?: unknown } }>("/api/teo/indicacao", async (req, reply
   if (!/^[A-Za-z0-9]{4,20}$/.test(codigo)) return reply.code(400).send({ ok: false, motivo: "codigo_invalido" });
   const r = await registrarIndicado(db, user.id, codigo);
   req.log.info({ usuario: user.id, ok: r.ok, motivo: r.ok ? undefined : r.motivo }, "indicação");
-  if (r.ok) {
-    const a = await assistenteDoUsuario(db, user.id);
-    if (a && a.estado === "conectado" && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
-  }
+  if (r.ok) await sincronizarPerfis(user.id, { subir: "conectado" });
   return r;
 });
 
@@ -1322,10 +1394,8 @@ app.post<{ Body: { motivo?: unknown; reembolso?: unknown } }>("/api/teo/assinatu
   // O motivo (opcional, do diálogo de cancelar) fica no log para a equipe ler.
   const motivo = String(req.body?.motivo ?? "").trim().slice(0, 500);
   req.log.info({ usuario: user.id, garantia: r.garantia, motivo: motivo || undefined }, "assinatura do Teo cancelada");
-  if (r.garantia) {
-    const a = await assistenteDoUsuario(db, user.id);
-    if (a) supervisor.parar(a.id);
-  }
+  // Na garantia o acesso acaba na hora: todos os números da conta param (a memória fica).
+  if (r.garantia) for (const a of await assistentesDoUsuario(db, user.id)) supervisor.parar(a.id);
   // Boleto (ou estorno recusado) dentro da garantia: a equipe devolve por Pix.
   if (r.manual.length) {
     const texto = `💸 Teo: reembolso manual da garantia para ${user.email}: ${r.manual.map((m) => `${m.id} (R$ ${m.valor})`).join(", ")}. Devolver por Pix ou pelo painel do Asaas.`;
@@ -1342,6 +1412,12 @@ app.post<{ Body: { plano?: unknown; ciclo?: unknown } }>("/api/teo/assinatura/pl
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
+  // Descer para um plano com menos números (multi WhatsApp, decisão 5 do plano): recusa até a pessoa
+  // desconectar o excedente, em vez de escolher por ela qual número para.
+  if (ehPlano(req.body?.plano)) {
+    const recusa = await recusaPorNumeros(user.id, req.body.plano);
+    if (recusa) return reply.code(409).send(recusa);
+  }
   const r = await cobranca.trocarPlano(user.id, req.body?.plano, req.body?.ciclo, { remoteIp: ipDoCliente(req) }).catch((err) => {
     req.log.warn({ err: String(err).slice(0, 200) }, "troca de plano falhou");
     return erroDeCobranca(err, "Não consegui trocar");
@@ -1368,13 +1444,72 @@ app.post<{ Body: { ativo?: unknown } }>("/api/teo/assinatura/pacote", async (req
   return r;
 });
 
-/** O assistente rodando reinicia para pegar o TEO_PLANO novo (franquia e cérebro). */
+/** Os perfis rodando reiniciam para pegar o TEO_PLANO novo (franquia e cérebro); o que deixou de caber para. */
 async function reiniciarNoPlanoNovo(usuarioId: string): Promise<void> {
-  const a = await assistenteDoUsuario(db, usuarioId);
-  if (a && supervisor.rodando(a.id)) {
-    supervisor.parar(a.id);
-    if (a.estado === "conectado" || a.estado === "pareando") await supervisor.iniciar(a);
+  await sincronizarPerfis(usuarioId, { reiniciar: true });
+}
+
+/** A troca para `plano` deixaria números ligados demais? Devolve a recusa, ou null. */
+async function recusaPorNumeros(usuarioId: string, plano: Plano): Promise<{ code: string; message: string } | null> {
+  const limite = await limiteDeNumeros(db, usuarioId, plano);
+  // Só a troca que diminui o limite: a de ciclo, ou para um plano igual ou maior, nunca é recusada.
+  if (limite >= (await limiteDeNumeros(db, usuarioId))) return null;
+  const ligados = (await assistentesDoUsuario(db, usuarioId)).filter((a) => a.estado === "conectado" || a.estado === "pareando");
+  if (ligados.length <= limite) return null;
+  const sobra = ligados.length - limite;
+  return {
+    code: "NUMEROS_DEMAIS",
+    message: `O plano ${PLANOS[plano].nome} tem ${limite} ${limite === 1 ? "número" : "números"} de WhatsApp, e a sua conta tem ${ligados.length} ligados. Desconecte ${sobra === 1 ? "um deles" : `${sobra} deles`} antes de trocar.`,
+  };
+}
+
+/**
+ * Deixa rodando exatamente os perfis da conta que podem (multi WhatsApp, F2; `planoDosPerfis`): com
+ * acesso, cabendo no plano e pareando ou conectados. Para quem não pode, avisando uma vez por conta;
+ * com `reiniciar`, reinicia quem já rodava (ambiente novo); com `subir`, sobe quem está parado no
+ * estado pedido. O principal sempre cabe: ao descer de plano, é o segundo número que para.
+ */
+async function sincronizarPerfis(usuarioId: string, o: { reiniciar?: boolean; subir?: "conectado" | "pareando_ou_conectado"; avisar?: boolean } = {}) {
+  const perfis = await assistentesDoUsuario(db, usuarioId);
+  if (!perfis.length) return;
+  // Sem catch: um soluço do banco aqui não pode virar "sem assinatura" (parar e avisar quem paga). O
+  // erro sobe, quem chamou registra, e os perfis ficam como estão até a próxima volta.
+  const acesso = await cobranca.temAcesso(usuarioId);
+  const limite = await limiteDeNumeros(db, usuarioId);
+  const p = planoDosPerfis(perfis, { limite, acesso, rodando: supervisor.rodando });
+  const principal = perfis.find((a) => a.principal) ?? perfis[0]!;
+  if (p.parar.length) {
+    const foraDoPlano = p.parar.filter((a) => acesso && p.fora.some((f) => f.id === a.id));
+    for (const a of p.parar) supervisor.parar(a.id);
+    // warn: entra no registro e alerta (o Teo do Heber parou assim sem ninguém saber, 01/12).
+    if (!acesso) app.log.warn({ assistentes: p.parar.map((a) => a.id) }, "assistente parado: sem assinatura");
+    if (foraDoPlano.length) app.log.warn({ assistentes: foraDoPlano.map((a) => a.id), limite }, "perfil parado: fora do plano");
+    // Um aviso só por conta, pelo principal (é ele que tem o grupo 🤖 Teo e os canais).
+    if (o.avisar !== false) {
+      const texto = !acesso
+        ? `O Teo está sem assinatura ativa. Para ele voltar a ler e avisar, assine em ${origem}/ajustes.`
+        : foraDoPlano.length
+          ? `📵 O seu plano tem ${limite} ${limite === 1 ? "número" : "números"} de WhatsApp, então ${foraDoPlano.map((a) => a.perfil_nome).join(", ")} ficou desligado (a memória fica). Para ligar de novo, troque de plano em ${origem}/ajustes.`
+          : null;
+      if (texto) await central.entregar(principal.id, { texto }).catch(() => []);
+    }
   }
+  for (const a of p.rodar) {
+    if (supervisor.rodando(a.id)) {
+      if (o.reiniciar) {
+        supervisor.parar(a.id);
+        await supervisor.iniciar(a);
+      }
+    } else if (o.subir === "pareando_ou_conectado" || (o.subir === "conectado" && a.estado === "conectado")) await supervisor.iniciar(a);
+  }
+}
+
+/** Os ids dos perfis que podem rodar agora (para subir tudo na partida do produto). */
+async function perfisQuePodemRodar(usuarioId: string): Promise<Set<string>> {
+  const perfis = await assistentesDoUsuario(db, usuarioId);
+  const acesso = await cobranca.temAcesso(usuarioId).catch(() => false);
+  const limite = acesso ? await limiteDeNumeros(db, usuarioId) : 1;
+  return new Set(planoDosPerfis(perfis, { limite, acesso, rodando: () => false }).rodar.map((a) => a.id));
 }
 
 // Admin do KoreOS (aba Teo), servidor a servidor com TEO_ADMIN_TOKEN: a chave fica no servidor
@@ -1506,6 +1641,11 @@ app.post<{ Params: { usuario: string }; Body: { plano?: unknown; ciclo?: unknown
   if (!adminConfere(req)) return reply.code(404).send();
   const existe = await db.query('SELECT 1 FROM "user" WHERE id = $1', [req.params.usuario]);
   if (!existe.rowCount) return reply.code(404).send({ code: "SEM_CONTA", message: "Conta não encontrada." });
+  // A mesma trava da tela da pessoa: o admin não desce de plano uma conta com números demais ligados.
+  if (ehPlano(req.body?.plano)) {
+    const recusa = await recusaPorNumeros(req.params.usuario, req.body.plano);
+    if (recusa) return reply.code(409).send(recusa);
+  }
   // Pelo admin, a troca não cobra o cliente (nem o proporcional): o valor novo vale na renovação.
   const r = await cobranca.trocarPlano(req.params.usuario, req.body?.plano, req.body?.ciclo, { cobrar: false }).catch((err) => {
     req.log.warn({ err: String(err).slice(0, 200) }, "troca de plano pelo admin falhou");
@@ -1587,10 +1727,9 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/asaas/webhook", async (req
   try {
     const r = await cobranca.webhook(req.body as never);
     if (r) {
-      const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE user_id = $1 AND principal", [r.usuario])).rows[0];
-      if (a && r.acesso && a.estado === "conectado" && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
-      // O pagamento ativou o plano pedido no checkout: o assistente reinicia nele.
-      else if (r.planoMudou) await reiniciarNoPlanoNovo(r.usuario);
+      // Pagou: sobe o que está conectado e parado. O pagamento ativou o plano pedido no checkout: os
+      // perfis rodando reiniciam nele (e o que deixou de caber para).
+      if (r.acesso || r.planoMudou) await sincronizarPerfis(r.usuario, { reiniciar: Boolean(r.planoMudou), subir: r.acesso ? "conectado" : undefined });
       req.log.info({ usuario: r.usuario, acesso: r.acesso }, "evento do Asaas aplicado");
     }
   } catch (err) {
@@ -1770,7 +1909,7 @@ app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero
   const numero = normalizarNumero(req.body?.numero);
   const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [req.params.id])).rows[0];
   if (!a || !numero) return { ok: true };
-  const r = await registrarNumero(db, a.user_id, numero);
+  const r = await registrarNumero(db, a.user_id, numero, a.id);
   // Comprovado: se este WhatsApp já usou a garantia nos últimos 12 meses, a garantia desta conta acaba.
   if (r.ok && (await cobranca.reconferirGarantia(a.user_id).catch(() => false))) req.log.warn({ assistente: a.id }, "garantia anulada: WhatsApp já usou uma");
   // O mesmo número digitado: só fica comprovado (e passa a valer para a indicação).
@@ -1779,7 +1918,8 @@ app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero
     supervisor.parar(a.id);
     if (evolution) await evolution.sair(cofre.decifrar(a.token_instancia)).catch(() => null);
     await mudarEstado(db, a.id, "parado");
-    await avisarEquipe(`🚫 Teo: a conta ${a.user_id} conectou o WhatsApp ${numero}, que é de outra conta (digitou ${a.numero}). Desconectado.`);
+    const onde = r.motivo === "outro_perfil" ? "já está em outro perfil da mesma conta" : "é de outra conta";
+    await avisarEquipe(`🚫 Teo: a conta ${a.user_id} conectou o WhatsApp ${numero}, que ${onde} (digitou ${a.numero}). Desconectado.`);
     return { ok: false };
   }
   await db.query("UPDATE assistentes SET numero = $2, atualizado_em = now() WHERE id = $1", [a.id, numero]);
@@ -1865,7 +2005,12 @@ await app.listen({ port: cfg.PORT, host: "0.0.0.0" });
 const pararTelegramDoTeo = central.ouvirTelegram();
 process.on("SIGTERM", () => pararTelegramDoTeo());
 // Só quem tem acesso: sem isto, a cada deploy quem não paga rodava (e lia com IA) até o vigia parar.
-const n = await supervisor.iniciarTodos((a) => cobranca.temAcesso(a.user_id).catch(() => false));
+// Multi WhatsApp: e só os perfis que cabem no plano (o principal primeiro).
+const podemRodar = new Map<string, Promise<Set<string>>>();
+const n = await supervisor.iniciarTodos(async (a) => {
+  if (!podemRodar.has(a.user_id)) podemRodar.set(a.user_id, perfisQuePodemRodar(a.user_id).catch(() => new Set<string>()));
+  return (await podemRodar.get(a.user_id)!).has(a.id);
+});
 app.log.info({ assistentes: n }, "assistentes iniciados");
 
 // Vigia do WhatsApp: a cada 3 min confere a sessão de cada número conectado na Evolution
@@ -1882,18 +2027,15 @@ async function vigiarConexoes() {
         app.log.warn({ assistente: a.id, logado: s.logado }, "WhatsApp caído; pedindo reconexão");
         await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
       }
-      const pode = await cobranca.temAcesso(a.user_id);
-      if (!pode && supervisor.rodando(a.id)) {
-        // Teste acabou ou pagamento em atraso além da tolerância: o assistente para (a memória fica).
-        await central.entregar(a.id, { texto: `O Teo está sem assinatura ativa. Para ele voltar a ler e avisar, assine em ${origem}/ajustes.` }).catch(() => []);
-        supervisor.parar(a.id);
-        // warn: entra no registro e alerta (o Teo do Heber parou assim sem ninguém saber, 01/12).
-        app.log.warn({ assistente: a.id }, "assistente parado: sem assinatura");
-      }
-      if (pode && !supervisor.rodando(a.id)) await supervisor.iniciar(a);
     } catch (err) {
       app.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "vigia do WhatsApp falhou");
     }
+  }
+  // Uma vez por conta (multi WhatsApp): teste acabou ou pagamento em atraso além da tolerância, para
+  // tudo (a memória fica) com um aviso só; perfil que não cabe no plano para; o conectado que pode e
+  // caiu volta.
+  for (const usuario of new Set(r.rows.map((a) => a.user_id))) {
+    await sincronizarPerfis(usuario, { subir: "conectado" }).catch((err) => app.log.warn({ usuario, err: String(err).slice(0, 200) }, "vigia dos perfis falhou"));
   }
 }
 setInterval(() => void vigiarConexoes(), 3 * 60_000).unref();

@@ -1,6 +1,7 @@
 # Plano final do multi-WhatsApp no KoreOS Teo (Duo)
 
-> Estado: F1 no ar (f100, 01/12/2026). Próxima: F2.
+> Estado: F2 no ar (01/12/2026): ciclo de vida, exclusão, exportação e contagens por número. Próxima: F3.
+> Notas da F2: a troca de plano (pela pessoa e pelo admin) recusa descer com números demais ligados (decisão 5: recusar); o perfil que mesmo assim não couber para sozinho, com aviso pelo principal. `TEO_VAGAS` passa a contar números (perfis pareando ou conectados, no mínimo 1 por conta). A exportação é `koreos-teo-exportacao-v2` (um bloco por número). Falta antes da F5: a trava de número repetido no `/interno/numero-real` deve olhar só o outro perfil conectado e desconectar o mais novo, e o checkout (`assinar`) também precisa da recusa por números.
 
 Parto da abordagem C, "a conta por cima dos processos". Ela venceu em dois dos três julgamentos: segurança 8,5 e custo 8,0. Enxerto nela as melhores travas da A e as vantagens de produto da B: anti-disparo e franquia somados pela conta, um resumo único e, depois, a ficha unificada da pessoa.
 
