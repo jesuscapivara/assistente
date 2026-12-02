@@ -83,7 +83,7 @@ export interface DepsMcp {
    * delegação não aparecem. `simular` chama o modelo: precisa da IA do processo.
    */
   delegacao?: {
-    simular(jid: string, o: { quantidade?: number; missao?: string; pessoas?: string[]; memoria?: string; nivel?: dlg.NivelDelegacao }): Promise<string>;
+    simular(jid: string, o: { quantidade?: number; missao?: string; pessoas?: string[]; memoria?: string; nivel?: dlg.NivelDelegacao; umaPorVez?: boolean }): Promise<string>;
   };
 }
 
@@ -1823,11 +1823,12 @@ const FERRAMENTAS = [
       pessoas: z.array(z.string()).optional(),
       nivel: z.enum(dlg.NIVEIS_DELEGACAO).optional(),
       memoria: z.string().optional().describe("memória de partida; sem ela, a atual; \"\" para começar vazia"),
+      uma_por_vez: z.boolean().default(false).describe("true: cada mensagem é um lote (o que o Teo faria com cada uma); false: lotes pelo silêncio, como na vida real"),
     }),
     async rodar(a, deps) {
       const c = await acharConversa(deps.db, a.conversa);
       if (typeof c === "string") return c;
-      return deps.delegacao!.simular(c.jid, { quantidade: a.quantidade, missao: a.missao, pessoas: a.pessoas, nivel: a.nivel, memoria: a.memoria });
+      return deps.delegacao!.simular(c.jid, { quantidade: a.quantidade, missao: a.missao, pessoas: a.pessoas, nivel: a.nivel, memoria: a.memoria, umaPorVez: a.uma_por_vez });
     },
   }),
 ];

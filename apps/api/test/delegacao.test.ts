@@ -406,6 +406,13 @@ describe.skipIf(!URL_TESTE)("delegação: fluxo com banco", () => {
     expect(w.enviadas).toHaveLength(0);
     expect((await db.query("SELECT count(*)::int AS n FROM rascunhos")).rows[0].n).toBe(0);
     expect((await memoriaAtual(db, d.id))!.conteudo).toBe("memória gravada");
+
+    // Uma por vez: duas mensagens seguidas viram dois lotes (pelo silêncio, seriam um só).
+    await chegou(db, "a", { minutosAtras: 2 });
+    await chegou(db, "b", { minutosAtras: 1.5 });
+    ia.decisoes.push(decisao({ acao: "nada" }), decisao({ acao: "nada" }), decisao({ acao: "nada" }));
+    expect((await simularDelegacao(deps, GRUPO, { quantidade: 2 })).passos).toHaveLength(1);
+    expect((await simularDelegacao(deps, GRUPO, { quantidade: 2, umaPorVez: true })).passos).toHaveLength(2);
   });
 
   it("a migração se desfaz e volta", async () => {

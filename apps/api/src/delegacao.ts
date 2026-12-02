@@ -802,7 +802,7 @@ export interface PassoSimulado {
 export async function simularDelegacao(
   deps: DepsDelegacao,
   jid: string,
-  o: { quantidade?: number; missao?: string; pessoas?: string[]; memoria?: string; nivel?: NivelDelegacao } = {},
+  o: { quantidade?: number; missao?: string; pessoas?: string[]; memoria?: string; nivel?: NivelDelegacao; umaPorVez?: boolean } = {},
 ): Promise<{ passos: PassoSimulado[]; nivel: NivelDelegacao }> {
   const d = await delegacaoDaConversa(deps.db, jid);
   const missao = o.missao ?? d?.missao;
@@ -822,7 +822,10 @@ export async function simularDelegacao(
   for (const m of todas) {
     const ultimo = lotes[lotes.length - 1];
     const anterior = ultimo?.[ultimo.length - 1];
-    if (!ultimo || new Date(m.enviada_em).getTime() - new Date(anterior!.enviada_em).getTime() > espera) lotes.push([m]);
+    // `umaPorVez`: cada mensagem de outra pessoa é um lote (o que o Teo faria com cada uma); as do
+    // dono ficam como contexto, num lote só delas.
+    const quebra = o.umaPorVez ? !m.de_mim || !anterior?.de_mim : new Date(m.enviada_em).getTime() - new Date(anterior?.enviada_em ?? 0).getTime() > espera;
+    if (!ultimo || quebra) lotes.push([m]);
     else ultimo.push(m);
   }
   const passos: PassoSimulado[] = [];
