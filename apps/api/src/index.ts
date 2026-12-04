@@ -379,6 +379,8 @@ const depsControle: DepsControle = {
   delegacao: podeDelegar ? { modelo: cfg.MODELO_DELEGACAO, esperaSeg: cfg.DELEGACAO_ESPERA_SEG, log } : null,
   googleEscopos,
   microsoft,
+  // `transcreverAudio` é declarado mais abaixo: só é lido quando o agente lê uma conversa.
+  transcreverAudio: cfg.TRANSCRICAO_URL || cfg.OPENAI_API_KEY ? (bruto) => transcreverAudio!(bruto) : undefined,
   microsoftEscopos: cfg.MICROSOFT_ESCOPOS.split(/\s+/).filter(Boolean),
 };
 /** Um arquivo das conversas, baixado do WhatsApp na hora (nada fica guardado no Teo). */
@@ -627,6 +629,7 @@ const app = criarServidor({
         dono: cfg.DONO_NOME,
         fuso: cfg.FUSO,
         envio: { evolution, avisar },
+        transcreverAudio: transcreverAudio ?? undefined,
         google,
         microsoft: depsControle.microsoft,
         microsoftTodas: contasMicrosoft.map((c) => c.ms),
