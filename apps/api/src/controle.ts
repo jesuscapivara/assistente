@@ -1007,7 +1007,17 @@ async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
         deps.franquia.desviar || deps.franquia.pacote ? mensagemDoAgente(texto, "franquia", quandoVolta(s, deps.fuso)) : mensagemDeUsoEsgotado(s, deps.fuso),
       );
   }
-  const resposta = await responderPedido(deps, texto);
+  // Pedido que precisa de ferramenta (ler conversa, agenda, busca) leva de segundos a minutos:
+  // na primeira ferramenta o dono recebe na hora uma linha do que está sendo feito, em vez de
+  // silêncio até a resposta (Lucas, 04/12/2026). Pergunta respondida de cabeça não ganha aviso.
+  let aviso0: Promise<void> | null = null;
+  const resposta = await responderPedido(deps, texto, (chamadas) => {
+    aviso0 ??= etapaEmTexto(deps.db, chamadas[0])
+      .then((t) => deps.avisar(t))
+      .catch(() => undefined);
+  });
+  // A resposta nunca passa na frente do aviso.
+  await aviso0;
   // A resposta que cruzou os 80% ganha o aviso no fim, uma vez por janela.
   const aviso = deps.franquia
     ? await avisoDeOitenta(deps.db, await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites), deps.fuso).catch(() => "")
@@ -1021,7 +1031,26 @@ async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
  * O pedido livre respondido pelo agente, devolvendo o texto em vez de mandar ao
  * WhatsApp: o chat usa via `atenderPedido`, e o painel mostra a resposta na tela.
  */
-export async function responderPedido(deps: DepsControle, texto: string): Promise<string> {
+/** A linha do "já estou vendo": diz o que o Teo foi olhar, pelo nome, nunca pelo jid. */
+export async function etapaEmTexto(db: Db, c: { nome: string; entrada: unknown }): Promise<string> {
+  const e = (c.entrada ?? {}) as Record<string, unknown>;
+  const jid = typeof e.jid === "string" ? e.jid : "";
+  if (c.nome === "ler_conversa" && jid) {
+    const contato = await conversaDoAgente(db, jid).catch(() => null);
+    if (contato) return `🔎 Lendo ${contato.grupo ? "o grupo" : "a conversa com"} *${repo.nomeDe(contato)}*, já te falo.`;
+  }
+  if (c.nome === "buscar_mensagens" && typeof e.termo === "string") return `🔎 Procurando "${e.termo.slice(0, 60)}" nas conversas, já te falo.`;
+  if (c.nome === "buscar_contato" && typeof e.nome === "string") return `🔎 Procurando *${e.nome.slice(0, 60)}*, já te falo.`;
+  if (/agenda|evento|horario|livre/i.test(c.nome)) return "📅 Olhando a sua agenda, já te falo.";
+  if (c.nome === "pendencias" || c.nome === "listar_compromissos") return "📋 Vendo o que está pendente, já te falo.";
+  return "⏳ Já estou vendo, um instante.";
+}
+
+export async function responderPedido(
+  deps: DepsControle,
+  texto: string,
+  aoFerramenta?: (chamadas: Array<{ nome: string; entrada: unknown }>) => void,
+): Promise<string> {
   // Solo e Duo: também pelo painel, a pergunta vai ao agente da pessoa, sem modelo nosso.
   if (deps.franquia?.desviar) return mensagemDoAgente(texto, "plano");
   // O limite de uso vale também pela tela (que chama esta função direto, sem `atenderPedido`).
@@ -1086,6 +1115,7 @@ export async function responderPedido(deps: DepsControle, texto: string): Promis
       conteudo,
       ferramentas,
       mcp: koreos ? { nome: "koreos", ...koreos } : undefined,
+      aoFerramenta,
     });
   // Completo: tudo no leve. No benchmark cego de 29/11/2026 (Lucas, 10 perguntas reais), o Haiku
   // com este prompt teve 4,2 nas difíceis contra 4,0 do Sonnet, a 1/22 do custo. O forte só
