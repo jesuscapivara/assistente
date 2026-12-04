@@ -92,6 +92,7 @@ export function criarServidor(opts: {
     // O histórico do pareamento chega em eventos grandes.
     bodyLimit: 100 * 1024 * 1024,
   });
+  const eventosEmAndamento = new Set<Promise<void>>();
   // Erro não tratado (banco fora, bug) não mostra a mensagem interna: o detalhe fica no log.
   app.setErrorHandler((err: { statusCode?: number; message?: string }, req, reply) => {
     const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
@@ -115,10 +116,23 @@ export function criarServidor(opts: {
   app.post<{ Params: { token: string } }>("/webhook/:token", async (req, reply) => {
     if (!tokenConfere(req.params.token, opts.webhookToken)) return reply.code(401).send({ error: "unauthorized" });
     const payload = req.body;
-    setImmediate(() => {
-      opts.aoEvento(payload).catch((err) => req.log.error({ err: String(err) }, "evento falhou"));
-    });
+    // A Evolution já recebeu o 200 e não manda de novo: no desligamento (troca de plano, deploy)
+    // o onClose abaixo espera estes eventos, senão o db.end() derruba a mensagem no meio.
+    const p = new Promise<void>((resolve) =>
+      setImmediate(() => {
+        opts
+          .aoEvento(payload)
+          .catch((err) => req.log.error({ err: String(err) }, "evento falhou"))
+          .finally(resolve);
+      }),
+    );
+    eventosEmAndamento.add(p);
+    void p.finally(() => eventosEmAndamento.delete(p));
     return { ok: true };
+  });
+  app.addHook("onClose", async () => {
+    // Teto de 15 s: um evento travado não pode segurar o reinício para sempre.
+    await Promise.race([Promise.allSettled([...eventosEmAndamento]), new Promise((r) => setTimeout(r, 15_000).unref())]);
   });
 
   const painel = opts.painel;
