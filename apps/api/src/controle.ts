@@ -20,6 +20,7 @@ import { corrigirLeitura } from "./corrigir.js";
 import { cuidarDoItem, gravarPauta, instanteNoFuso, itemDaPauta, lerPauta, type DepsPauta } from "./pauta.js";
 import { atualizarCaderno, contextoDoChat, lerCaderno, limparCaderno } from "./memoria.js";
 import * as repo from "./repo.js";
+import { avisoDeAudioSemTexto, transcreverPendentes, type Transcrever } from "./audio_pendente.js";
 import { marcarPromoTelegramPeloNome } from "./telegram_conta.js";
 import { montarResumo } from "./resumo.js";
 import type { Evolution } from "./whatsapp/evolution.js";
@@ -46,6 +47,8 @@ export interface DepsControle {
   evolution: Evolution;
   dono: string;
   fuso: string;
+  /** Transcreve áudio de grupo não acompanhado na hora da leitura (audio_pendente.ts). */
+  transcreverAudio?: Transcrever;
   /** `refs`: quem foi citado na mensagem (nome = jid), guardado só no diálogo. */
   avisar(texto: string, refs?: string): Promise<void>;
   /** O resumo como imagem; sem isto, sai em texto. */
@@ -1169,7 +1172,9 @@ export function criarFerramentas(deps: DepsControle) {
         const contato = await conversaDoAgente(db, jid);
         if (!contato) return "Conversa não encontrada.";
         const msgs = await repo.ultimasMensagens(db, contato.jid, quantidade);
-        return msgs.length ? linhas(msgs, dono, repo.nomeDe(contato), fuso) : "Sem mensagens guardadas.";
+        if (!msgs.length) return "Sem mensagens guardadas.";
+        const semTexto = await transcreverPendentes(db, msgs, deps.transcreverAudio);
+        return [linhas(msgs, dono, repo.nomeDe(contato), fuso), avisoDeAudioSemTexto(semTexto)].filter(Boolean).join("\n");
       },
     }),
     betaZodTool({

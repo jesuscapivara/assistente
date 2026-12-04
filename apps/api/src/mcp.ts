@@ -28,6 +28,7 @@ import { MAX_FRIOS_DIA, motivoDeDisparo } from "./anti_disparo.js";
 import { faixasLivres, ocupadoNasAgendas } from "./horarios.js";
 import { lerVoz, vozEmInstrucoes } from "./voz.js";
 import { dataComAno } from "./formato.js";
+import { avisoDeAudioSemTexto, transcreverPendentes, type Transcrever } from "./audio_pendente.js";
 import { fotoDeGrupo, LADO_FOTO } from "./foto_grupo.js";
 import { adicionarInteresse, descreverInteresse, lerValor, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import * as repo from "./repo.js";
@@ -60,6 +61,8 @@ import { trechoDoPerfil } from "./perfis.js";
 
 export interface DepsMcp {
   db: Db;
+  /** Transcreve áudio de grupo não acompanhado na hora da leitura (audio_pendente.ts). */
+  transcreverAudio?: Transcrever;
   dono: string;
   fuso: string;
   /** O texto do resumo da manhã, montado na hora (sem modelo). Sem isto, `resumo_do_dia` não existe. */
@@ -380,6 +383,7 @@ const FERRAMENTAS = [
         : desde
           ? await repo.mensagensDesde(deps.db, c.jid, new Date(desde), quantidade)
           : await repo.ultimasMensagens(deps.db, c.jid, quantidade);
+      const semTexto = await transcreverPendentes(deps.db, msgs, deps.transcreverAudio);
       const nome = repo.nomeDe(c);
       if (formato === "json")
         return JSON.stringify({
@@ -390,8 +394,8 @@ const FERRAMENTAS = [
         });
       if (!msgs.length) return `${nome}: sem mensagens guardadas${ate ? " antes dessa data" : desde ? " depois dessa data" : ""}.`;
       const ficha = repo.fichaEmTexto(c);
-      return [`Conversa com ${nome}${c.grupo ? " (grupo)" : ""} — jid ${c.jid}`, ficha, "", ...msgs.map((m) => linha(m, nome, deps))]
-        .filter((x, i) => i !== 1 || x)
+      return [`Conversa com ${nome}${c.grupo ? " (grupo)" : ""} — jid ${c.jid}`, ficha, "", ...msgs.map((m) => linha(m, nome, deps)), avisoDeAudioSemTexto(semTexto)]
+        .filter((x, i, todas) => (i !== 1 && i !== todas.length - 1) || x)
         .join("\n");
     },
   }),
