@@ -147,6 +147,8 @@ export interface PedidoAgente {
   ferramentas: Ferramentas;
   /** Servidor MCP remoto (o KoreOS), chamado pelo conector MCP da API do Claude. */
   mcp?: { nome: string; url: string; token: string };
+  /** Cada volta que pede ferramentas: o chat usa para avisar o dono de que o pedido vai demorar. */
+  aoFerramenta?(chamadas: Array<{ nome: string; entrada: unknown }>): void;
 }
 
 const INSTRUCOES_EXTRACAO = `Você lê trechos de conversas do WhatsApp pessoal de uma pessoa (o "dono") para manter a agenda e a memória dela.
@@ -342,6 +344,8 @@ export function criarIa(opts: {
       let final: Anthropic.Beta.BetaMessage | null = null;
       for await (const msg of runner) {
         registrar(p.funcao ?? "agente", modelo, msg.usage);
+        const chamadas = msg.content.flatMap((b) => (b.type === "tool_use" || b.type === "mcp_tool_use" ? [{ nome: b.name, entrada: b.input }] : []));
+        if (chamadas.length) p.aoFerramenta?.(chamadas);
         final = msg;
       }
       if (!final) return "";
