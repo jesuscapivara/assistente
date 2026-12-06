@@ -469,6 +469,19 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect((await repo.lerRascunho(db, 1))?.status).toBe("enviado");
   });
 
+  it("pedido livre: o agente acompanha grupo e vigia conversa (não diz que não tem a função)", async () => {
+    await ing(msg(GRUPO, "bom dia obra", { grupo: true, nome: "Tia" }));
+    await ing(msg(FERNANDA, "oi"));
+    const ferramentas = criarFerramentas(deps);
+    const acompanhar = ferramentas.find((f) => f.name === "acompanhar_grupo")!;
+    expect(await acompanhar.run({ jid: GRUPO, acompanhar: true } as any)).toMatch(/^Acompanhando/);
+    expect((await repo.lerContato(db, GRUPO))?.acompanhado).toBe(true);
+    expect(await acompanhar.run({ jid: FERNANDA, acompanhar: true } as any)).toMatch(/não é grupo/);
+    const vigiar = ferramentas.find((f) => f.name === "vigiar_conversa")!;
+    expect(await vigiar.run({ jid: FERNANDA, horas: 24, motivo: "" } as any)).toMatch(/^Vigia #\d+/);
+    expect(await vigiar.run({ jid: GRUPO, horas: 24, motivo: "" } as any)).toMatch(/só para conversa individual/);
+  });
+
   it("rascunho com [preencher] não sai", async () => {
     await ing(msg(FERNANDA, "Qual o valor?"));
     const id = await repo.criarRascunho(db, FERNANDA, "O valor fica [preencher: valor].", "responder valor");

@@ -988,6 +988,8 @@ export function sistemaAgente(dono: string, perfil: string, extras: string[]): s
 - Mensagem curta ("sim", "pode", "esse", "o segundo", "faz isso") responde ao que está na CONVERSA RECENTE e no CADERNO: resolva por eles e aja. Só pergunte se de fato houver duas leituras.
 - Contato sem nome: diga quem é pelo que a ficha e a conversa mostram ("o cliente da obra do Largo"), nunca só o número.
 - Se ele disser que algo que você entendeu está errado (um compromisso, quem espera resposta, a situação de uma conversa, alguém que é robô), use corrigir_leitura: corrige e ensina a leitura das próximas.
+- Para monitorar ou acompanhar um grupo, use acompanhar_grupo; para avisar quando alguém responder, vigiar_conversa.
+- Antes de dizer que não tem uma função, veja se algum comando faz (ajuda mostra a lista) e diga o comando a ele.
 - Se não achar a informação, diga que não achou. Não invente.${extras.map((e) => `\n- ${e}`).join("")}${perfil ? `\n\nPERFIL DE ${dono.toUpperCase()}:\n${perfil}` : ""}`;
 }
 
@@ -1354,6 +1356,38 @@ export function criarFerramentas(deps: DepsControle) {
         if (!contato) return "Conversa não encontrada: ache o jid com buscar_contato.";
         const id = await proporResposta(deps, contato.jid, instrucao);
         return `Rascunho #${id} enviado para aprovação.`;
+      },
+    }),
+    // As duas abaixo já existiam no comando fixo e no MCP, mas não aqui: pedido em texto livre
+    // ("deixa o grupo monitorado") caía no agente, que respondia que não tinha a função (06/12/2026).
+    betaZodTool({
+      name: "acompanhar_grupo",
+      description:
+        "Liga ou desliga o acompanhamento de um grupo (monitorar, seguir, ficar de olho): passa a ler tudo o que chega nele, não só quando citam o dono, descreve as fotos e entra no resumo dos grupos às 19h. Use quando ele pedir para monitorar ou acompanhar um grupo.",
+      inputSchema: z.object({ jid: z.string().describe("jid do grupo, achado com buscar_contato"), acompanhar: z.boolean().default(true) }),
+      run: async ({ jid, acompanhar }) => {
+        const contato = await conversaDoAgente(db, jid);
+        if (!contato) return "Conversa não encontrada: ache o jid com buscar_contato.";
+        if (!contato.grupo) return `${repo.nomeDe(contato)} não é grupo: conversa individual já é lida sempre. Para avisar quando a pessoa responder, use vigiar_conversa.`;
+        await repo.acompanharGrupo(db, contato.jid, acompanhar);
+        return acompanhar ? `Acompanhando ${repo.nomeDe(contato)}.` : `${repo.nomeDe(contato)} volta a ser lido só quando citam o dono.`;
+      },
+    }),
+    betaZodTool({
+      name: "vigiar_conversa",
+      description:
+        "Vigia uma conversa individual: avisa o dono quando a pessoa responder e, se o prazo vencer sem resposta, avisa também. Use para 'me avisa quando X responder'.",
+      inputSchema: z.object({
+        jid: z.string(),
+        horas: z.number().int().min(1).max(720).default(24).describe("prazo para responder"),
+        motivo: z.string().max(300).default("").describe("o que se espera, ex.: 'a proposta assinada'"),
+      }),
+      run: async ({ jid, horas, motivo }) => {
+        const contato = await conversaDoAgente(db, jid);
+        if (!contato) return "Conversa não encontrada: ache o jid com buscar_contato.";
+        if (contato.grupo) return "Vigia é só para conversa individual. Para grupo, use acompanhar_grupo.";
+        const id = await vigiarConversa(db, contato.jid, { origem: "agente", horas, motivo });
+        return `Vigia #${id}: aviso quando ${repo.nomeDe(contato)} responder${motivo ? ` (${motivo})` : ""}, ou em ${horas} h se não responder.`;
       },
     }),
   ];
