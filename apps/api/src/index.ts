@@ -16,7 +16,7 @@ import { ehIcs, ehNao, ehSim, eventoEmTexto, guardarPendente, lerIcs, lerPendent
 import { criarAuth } from "./auth.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { registrarUso } from "./consumo.js";
-import { comandoDaReacao, depsDaPauta, lerComando, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
+import { comandoDaReacao, depsDaPauta, enviarAgendadosDoDono, lerComando, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
 import { corrigirLeitura } from "./corrigir.js";
 import { atualizarCaderno, limparCaderno } from "./memoria.js";
 import { avaliarOferta } from "./ofertas.js";
@@ -791,6 +791,9 @@ const pararAgenda = iniciarAgenda({
   },
   porMinuto: [
     () => enviarAgendados(depsAutonomia),
+    // O ok do dono com hora marcada ("ok 12 amanhã 7h", envio_agendado.ts). A `pausa` limpa esses
+    // horários (controle.ts): o que sobra aqui foi marcado por ele depois dela.
+    () => enviarAgendadosDoDono(depsAutonomia),
     () => briefings(base, cfg.BRIEFING_MIN),
     () => lembretesNaHora(base, cfg.LEMBRETE_MIN),
     () => vigiasVencidos(base),

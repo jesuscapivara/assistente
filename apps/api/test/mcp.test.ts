@@ -159,6 +159,7 @@ describe("protocolo do MCP", () => {
     expect(envio).toEqual([
       "acompanhar_grupo",
       "adicionar_interesse",
+      "agendar_envio",
       "ajustar_grupo",
       "anexar_arquivo",
       "anotar_aguardando",
@@ -384,6 +385,20 @@ describe.skipIf(!URL_TESTE)("ferramentas do MCP com banco", () => {
     expect((await ferramenta(app2, "ler_conversa", { contato: FERNANDA })).content[0].text).toContain("Lucas: Oi Fernanda, tudo certo.");
     expect((await ferramenta(app2, "enviar_rascunho", { id: 1 })).content[0].text).toMatch(/não está aguardando/);
     expect(envio.enviadas).toHaveLength(1);
+  });
+
+  it("agendar_envio: marca a hora, cancela e não aceita hora passada", async () => {
+    await msg(FERNANDA, "Oi Lucas");
+    const envio = new EnvioFalso();
+    const app2 = servidor(db, envio);
+    await ferramenta(app2, "preparar_mensagem", { contato: "Fernanda", texto: "Bom dia, Fernanda." });
+    const amanha = new Date(Date.now() + 86_400_000).toISOString();
+    expect((await ferramenta(app2, "agendar_envio", { id: 1, quando: amanha })).content[0].text).toMatch(/^Agendado: o #1 sai para Fernanda/);
+    expect(envio.avisos.at(-1)).toMatch(/#1 agendado/);
+    expect(envio.enviadas).toHaveLength(0);
+    expect((await ferramenta(app2, "agendar_envio", { id: 1, quando: "2020-01-01T07:00:00-04:00" })).content[0].text).toMatch(/já passou/);
+    expect((await ferramenta(app2, "agendar_envio", { id: 1, cancelar: true })).content[0].text).toMatch(/cancelado/);
+    expect((await db.query("SELECT envio_dono_em FROM rascunhos WHERE id = 1")).rows[0].envio_dono_em).toBeNull();
   });
 
   it("cria grupo só com confirmar, e o grupo já serve de destino", async () => {

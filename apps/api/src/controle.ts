@@ -25,6 +25,7 @@ import { marcarPromoTelegramPeloNome } from "./telegram_conta.js";
 import { montarResumo } from "./resumo.js";
 import type { Evolution } from "./whatsapp/evolution.js";
 import { HORAS_VIGIA_ENVIO, vigiarConversa } from "./vigia.js";
+import { agendadosDoDono, agendarEnvioDoDono, desagendarEnvioDoDono, horarioInvalido, lerHorario, quandoPorExtenso, rascunhosDoDonoParaEnviar } from "./envio_agendado.js";
 import { conferirEReservar, motivoDeDisparo } from "./anti_disparo.js";
 
 export interface DepsControle {
@@ -83,6 +84,9 @@ export type Comando =
   | { tipo: "enviar"; id?: number }
   | { tipo: "descartar"; id?: number }
   | { tipo: "ajustar"; id?: number; instrucao: string }
+  | { tipo: "agendar"; id: number; quando: string }
+  | { tipo: "desagendar"; id?: number }
+  | { tipo: "agendados" }
   | { tipo: "compromisso"; acao: "confirmado" | "feito" | "descartado"; id: number }
   | { tipo: "excluir"; nome: string }
   | { tipo: "incluir"; nome: string }
@@ -152,6 +156,13 @@ export function comandoDaReacao(
 export function lerComando(texto: string): Comando {
   const t = texto.trim();
   let m: RegExpMatchArray | null;
+  // "ok 12 amanhã 7h": o ok com hora marcada (envio_agendado.ts). Só com hora no texto, para
+  // "ok 12 obrigado" não virar agendamento.
+  if ((m = t.match(/^(ok|envia|enviar|manda|pode mandar)\s+#?(\d+)\s+(.*\d{1,2}\s*(?:h|:)\s*\d{0,2}\s*h?)[.!]?$/i)))
+    return { tipo: "agendar", id: Number(m[2]), quando: m[3].trim() };
+  if ((m = t.match(/^(desagenda|desagendar|n[aã]o agenda|tira o agendamento)(?:\s+(?:do\s+)?#?(\d+))?[.!]?$/i)))
+    return { tipo: "desagendar", id: m[2] ? Number(m[2]) : undefined };
+  if (/^(agendados|agendadas|envios agendados)[.!?]?$/i.test(t)) return { tipo: "agendados" };
   if ((m = t.match(/^(ok|envia|enviar|manda|pode mandar)(?:\s+#?(\d+))?[.!]?$/i)))
     return { tipo: "enviar", id: m[2] ? Number(m[2]) : undefined };
   if ((m = t.match(/^(descarta|descartar|cancela|veta|não manda|nao manda)(?:\s+#?(\d+))?[.!]?$/i)))
@@ -323,6 +334,7 @@ const AJUDA_TOPICOS: Record<string, { titulo: string; linhas: string[] }> = {
       "Nada sai sem o seu ok. Cada rascunho tem um número:",
       "",
       "`ok 12` envia",
+      "`ok 12 amanhã 7h` envia na hora marcada · `desagenda 12` · `agendados`",
       "`ajusta 12 mais curto e sem emoji` refaço",
       "`descarta 12` jogo fora",
       "`veta 12` cancela um envio automático agendado",
@@ -459,7 +471,7 @@ const AJUDA_TUDO = [
   "`responde B <o quê>` · `cobra B`",
   "",
   "✉️ *Rascunhos*",
-  "`ok 12` · `ajusta 12 <o quê>` · `descarta 12` · `veta 12`",
+  "`ok 12` · `ok 12 amanhã 7h` · `ajusta 12 <o quê>` · `descarta 12` · `veta 12`",
   "",
   "📌 *Compromissos*",
   "`confirma 3` · `feito 3` · `ignora 3`",
@@ -492,6 +504,32 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
   switch (c.tipo) {
     case "enviar":
       return enviarRascunho(deps, c.id);
+    case "agendar": {
+      const r = await rascunhoDoComando(deps, c.id);
+      if (!r) return;
+      const agora = new Date();
+      const quando = lerHorario(c.quando, agora, deps.fuso);
+      if (!quando) return deps.avisar(`🕐 Não entendi o horário "${c.quando}". Ex.: \`ok ${r.id} amanhã 7h\`, \`ok ${r.id} 19h30\`, \`ok ${r.id} 07/12 8h\``);
+      const invalido = horarioInvalido(quando, agora);
+      if (invalido) return deps.avisar(`🕐 Não agendei o #${r.id}: ${invalido}.`);
+      if (/\[preencher:/i.test(r.texto)) return deps.avisar(`✏️ O rascunho #${r.id} ainda tem [preencher: …]. Ajuste antes: \`ajusta ${r.id} <o quê>\``);
+      if (!(await agendarEnvioDoDono(deps.db, r.id, quando))) return deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
+      const contato = await repo.lerContato(deps.db, r.chat_jid);
+      return deps.avisar(
+        `🕐 *#${r.id} agendado* para ${quandoPorExtenso(quando, deps.fuso)}${contato ? `, para *${repo.nomeDe(contato)}*` : ""}.\n_desagenda ${r.id} · ok ${r.id} (manda já) · descarta ${r.id}_`,
+      );
+    }
+    case "desagendar": {
+      const r = await rascunhoDoComando(deps, c.id, (id) => `desagenda ${id}`);
+      if (!r) return;
+      if (!(await desagendarEnvioDoDono(deps.db, r.id))) return deps.avisar(`ℹ️ O #${r.id} não estava agendado.`);
+      return deps.avisar(`↩️ Agendamento do #${r.id} cancelado. O rascunho continua esperando: \`ok ${r.id}\` quando quiser.`);
+    }
+    case "agendados": {
+      const lista = await agendadosDoDono(deps.db);
+      if (!lista.length) return deps.avisar("🕐 Nenhum envio agendado.");
+      return deps.avisar(`🕐 *Envios agendados*\n${lista.map((a) => `• #${a.id} para *${a.nome}*, ${quandoPorExtenso(a.envio_dono_em, deps.fuso)}`).join("\n")}`);
+    }
     case "descartar": {
       const r = await rascunhoDoComando(deps, c.id, (id) => `descarta ${id}`);
       if (!r) return;
@@ -505,7 +543,8 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       if (!c.instrucao) return deps.avisar(`✏️ O que ajusto no #${r.id}? \`ajusta ${r.id} <o quê>\` (ex.: \`ajusta ${r.id} mais curto\`)`);
       // Sai do envio automático antes de chamar o modelo, que leva segundos: o prazo de
       // veto não pode vencer no meio e mandar o texto antigo. Conta contra a taxa de acerto.
-      const ainda = await deps.db.query("UPDATE rascunhos SET ajustado = TRUE, enviar_em = NULL WHERE id = $1 AND status = 'aguardando'", [r.id]);
+      // O agendamento do dono também cai: o texto vai mudar, e ele aprovou o antigo.
+      const ainda = await deps.db.query("UPDATE rascunhos SET ajustado = TRUE, enviar_em = NULL, envio_dono_em = NULL WHERE id = $1 AND status = 'aguardando'", [r.id]);
       if (!ainda.rowCount) return deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
       const novo = await escreverRascunho(deps, r.chat_jid, `${r.pedido}\nAjuste: ${c.instrucao}`, r.texto);
       if (!(await repo.atualizarRascunho(deps.db, r.id, novo))) return deps.avisar(`ℹ️ O #${r.id} foi decidido enquanto eu ajustava.`);
@@ -527,8 +566,8 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
     case "pausa":
       await gravarEstado(deps.db, "autonomia:pausada", "1");
       // O que estava para sair sozinho volta a esperar ok.
-      await deps.db.query("UPDATE rascunhos SET enviar_em = NULL WHERE status = 'aguardando' AND enviar_em IS NOT NULL");
-      return deps.avisar("⏸️ *Pausado.* Nada sai sem o seu ok; os rascunhos agendados voltaram a esperar.\nPara religar: `retoma`");
+      await deps.db.query("UPDATE rascunhos SET enviar_em = NULL, envio_dono_em = NULL WHERE status = 'aguardando' AND (enviar_em IS NOT NULL OR envio_dono_em IS NOT NULL)");
+      return deps.avisar("⏸️ *Pausado.* Nada sai sem o seu ok; os rascunhos agendados (inclusive os que você marcou hora) voltaram a esperar.\nPara religar: `retoma`");
     case "retoma":
       await gravarEstado(deps.db, "autonomia:pausada", "0");
       return deps.avisar("▶️ *Retomado.* A autonomia de cada contato volta a valer.");
@@ -656,6 +695,25 @@ async function rascunhoDoComando(
       : "✉️ Não há rascunho aguardando.",
   );
   return null;
+}
+
+/**
+ * A cada minuto: os rascunhos que o dono mandou sair numa hora marcada (envio_agendado.ts). É o
+ * ok dele, adiado: executarEnvio sem `auto`, com a reserva no banco de sempre.
+ */
+export async function enviarAgendadosDoDono(deps: Pick<DepsControle, "db" | "evolution" | "avisar">, agora = new Date()): Promise<number> {
+  let enviados = 0;
+  for (const r of await rascunhosDoDonoParaEnviar(deps.db, agora)) {
+    if (await executarEnvio(deps, r, " _(na hora agendada)_")) {
+      enviados++;
+      continue;
+    }
+    // Não saiu (teto por hora, erro, disparo): tira o horário para não tentar a cada minuto, e o
+    // dono fica sabendo. O aviso do motivo, quando há, já foi pelo executarEnvio.
+    const voltou = await deps.db.query("UPDATE rascunhos SET envio_dono_em = NULL WHERE id = $1 AND status = 'aguardando'", [r.id]);
+    if (voltou.rowCount) await deps.avisar(`⏸️ O #${r.id} agendado não saiu e voltou a esperar. \`ok ${r.id}\` quando quiser.`);
+  }
+  return enviados;
 }
 
 async function enviarRascunho(deps: DepsControle, id?: number): Promise<void> {
