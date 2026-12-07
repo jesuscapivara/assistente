@@ -29,6 +29,10 @@ branch nela.
   `preparar_mensagem` → sim → `enviar_rascunho`. Publicar é público: nunca pela autonomia
   (`NOT c.canal` em `reservarEnvio`), e o canal não grava mensagem, ficha nem pendência
   (`executarEnvio` pula a conversa; o webhook segue tratando `@newsletter` como ruído).
+- **Envio agendado pelo dono** (pedido do Lucas, 06/12/2026; `apps/api/src/envio_agendado.ts`): `ok 12 amanhã 7h` no
+  chat ou `agendar_envio` no MCP. É o ok dele adiado, em `rascunhos.envio_dono_em` (separado do `enviar_em` da
+  autonomia): na hora sai por `executarEnvio` sem `auto`, com reserva, anti-disparo e teto por hora; vale para grupo,
+  como o ok. `desagenda`, `ajusta`, `descarta` e `pausa` cancelam. Não misture com a janela de veto da autonomia.
 - Arquivo (1.18.0): sobe por `POST /arquivo` para a tabela `anexos` e vai num rascunho com
   `anexo_id`, que sai só pelo ok do dono: `reservarEnvio` recusa anexo no envio automático.
 - E-mail e convite de evento (pedido do Lucas, 22/10/2026): saem por ordem dele, e só para
