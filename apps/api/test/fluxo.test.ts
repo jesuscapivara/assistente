@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { tique } from "../src/agenda.js";
 import { aprenderComCorrecoes, conhecerContato } from "../src/conhecer.js";
-import { criarFerramentas, tratarComando, type DepsControle } from "../src/controle.js";
+import { criarFerramentas, enviarAgendadosDoDono, tratarComando, type DepsControle } from "../src/controle.js";
 import { abrirDb, gravarEstado, migrar, type Db } from "../src/db.js";
 import { extrairChat } from "../src/extracao.js";
 import type { EntradaExtracao, Extracao, Ia } from "../src/ia.js";
@@ -480,6 +480,33 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     const vigiar = ferramentas.find((f) => f.name === "vigiar_conversa")!;
     expect(await vigiar.run({ jid: FERNANDA, horas: 24, motivo: "" } as any)).toMatch(/^Vigia #\d+/);
     expect(await vigiar.run({ jid: GRUPO, horas: 24, motivo: "" } as any)).toMatch(/só para conversa individual/);
+  });
+
+  it("ok com hora: sai na hora marcada, até em grupo; desagenda, ajusta e pausa cancelam", async () => {
+    await ing(msg(GRUPO, "bom dia obra", { grupo: true, nome: "Tia" }));
+    const id = await repo.criarRascunho(db, GRUPO, "Bom dia, pessoal.", "dúvida do escopo");
+    await tratarComando(deps, `ok ${id} amanhã 7h`);
+    expect(avisos.at(-1)).toContain(`#${id} agendado* para `);
+    expect(avisos.at(-1)).toContain("às 07:00");
+    expect(whats.enviadas).toHaveLength(0);
+    const marcado = (await db.query("SELECT envio_dono_em FROM rascunhos WHERE id = $1", [id])).rows[0].envio_dono_em as Date;
+    expect(await enviarAgendadosDoDono(deps, new Date(marcado.getTime() - 60_000))).toBe(0);
+    await tratarComando(deps, "agendados");
+    expect(avisos.at(-1)).toMatch(new RegExp(`#${id} para`));
+    expect(await enviarAgendadosDoDono(deps, new Date(marcado.getTime() + 1000))).toBe(1);
+    expect(whats.enviadas).toEqual([{ destino: GRUPO, texto: "Bom dia, pessoal." }]);
+    expect((await repo.lerRascunho(db, id))?.status).toBe("enviado");
+
+    const id2 = await repo.criarRascunho(db, GRUPO, "Segunda mensagem.", "teste");
+    await tratarComando(deps, `ok ${id2} 23h`);
+    await tratarComando(deps, `desagenda ${id2}`);
+    expect(avisos.at(-1)).toMatch(/cancelado/);
+    await tratarComando(deps, `ok ${id2} 23h`);
+    await tratarComando(deps, "pausa");
+    expect((await db.query("SELECT envio_dono_em FROM rascunhos WHERE id = $1", [id2])).rows[0].envio_dono_em).toBeNull();
+    await tratarComando(deps, `ok ${id2} ontem 99h`);
+    expect((await repo.lerRascunho(db, id2))?.status).toBe("aguardando");
+    expect(whats.enviadas).toHaveLength(1);
   });
 
   it("rascunho com [preencher] não sai", async () => {
