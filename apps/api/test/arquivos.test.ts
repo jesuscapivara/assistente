@@ -9,6 +9,8 @@ import { abrirDb, migrar, type Db } from "../src/db.js";
 import { ingerir } from "../src/ingestao.js";
 import * as repo from "../src/repo.js";
 import { criarServidor } from "../src/server.js";
+import { assinarLink } from "../src/arquivos_nuvem.js";
+import { dicaDeArquivoNaoAchado, textoDoLinkDeEnvio } from "../src/mcp.js";
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE;
 const TOKEN = "t".repeat(40);
@@ -63,6 +65,52 @@ describe("arquivo", () => {
     expect(ok.body).toBe("%PDF");
     expect((await app.inject({ method: "GET", url: "/arquivo/M2", headers: { authorization: `Bearer ${TOKEN}` } })).statusCode).toBe(404);
     expect((await app.inject({ method: "GET", url: "/arquivo/M3", headers: { authorization: `Bearer ${TOKEN}` } })).statusCode).toBe(502);
+  });
+
+  it("o agente sobe arquivo local por POST no link de envio, sem token; link de baixar ou vencido não sobe", async () => {
+    const recebidos: { nome: string; dados: string }[] = [];
+    const app = criarServidor({
+      webhookToken: "w".repeat(20),
+      aoEvento: async () => {},
+      arquivos: {
+        token: TOKEN,
+        baixar: async () => null,
+        receber: async ({ dados, nome }) => {
+          recebidos.push({ nome, dados: dados.toString() });
+          return { id: 7, nome, mimetype: mimePeloNome(nome) };
+        },
+      },
+    });
+    const subir = (token: string) =>
+      app.inject({
+        method: "POST",
+        url: `/arquivo/t/${token}`,
+        headers: { "content-type": "application/octet-stream", "x-nome-arquivo": encodeURIComponent("Pendências de preço.pdf") },
+        payload: Buffer.from("%PDF-1.7"),
+      });
+    const ok = await subir(assinarLink(TOKEN, "e", "envio", 30));
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({ id: 7, nome: "Pendências de preço.pdf", mimetype: "application/pdf" });
+    expect(recebidos).toEqual([{ nome: "Pendências de preço.pdf", dados: "%PDF-1.7" }]);
+    expect((await subir(assinarLink(TOKEN, "b", "M1", 30))).statusCode).toBe(410);
+    expect((await subir(assinarLink(TOKEN, "e", "envio", 30, Date.now() - 31 * 60_000))).statusCode).toBe(410);
+    expect((await subir(assinarLink("outro-segredo".repeat(4), "e", "envio", 30))).statusCode).toBe(410);
+    expect(recebidos).toHaveLength(1);
+    // A página não fica em "Enviando…" calada quando o fetch falha.
+    const pagina = await app.inject({ method: "GET", url: `/arquivo/t/${assinarLink(TOKEN, "e", "envio", 30)}` });
+    expect(pagina.body).toMatch(/não chegou ao/);
+  });
+
+  it("o link de envio ensina o POST e o 404 do Drive e do OneDrive diz a causa", () => {
+    const url = "https://teo.exemplo/t/abc/e.x.1.y";
+    const t = textoDoLinkDeEnvio(url);
+    expect(t.split("\n")[0]).toBe(url);
+    expect(t).toContain(`--data-binary @"<caminho do arquivo>" "${url}"`);
+    expect(t).not.toMatch(/Authorization|Bearer/);
+    expect(dicaDeArquivoNaoAchado("drive", new Error("Google 404: File not found"))).toMatch(/drive\.file/);
+    expect(dicaDeArquivoNaoAchado("onedrive", new Error("Microsoft 404: itemNotFound"))).toMatch(/conta Microsoft ligada em Conexões/);
+    expect(dicaDeArquivoNaoAchado("drive", new Error("Google 500: erro"))).toBe("");
+    expect(dicaDeArquivoNaoAchado("url", new Error("404"))).toBe("");
   });
 });
 
