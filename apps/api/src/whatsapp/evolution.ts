@@ -41,6 +41,11 @@ export interface Evolution {
   /** Os canais do WhatsApp (newsletter) que o dono segue ou administra, com o papel dele em cada um. */
   canais(): Promise<CanalDoDono[]>;
   baixarMidia(mensagem: Record<string, unknown>): Promise<{ buffer: Buffer; mimetype: string }>;
+  /**
+   * O número tem WhatsApp? Devolve o jid que o WhatsApp usa (no Brasil, número antigo pode vir
+   * sem o 9) ou null. Opcional: sem ele, o número vale como foi digitado.
+   */
+  verificarNumero?(numero: string): Promise<string | null>;
 }
 
 export interface MudancaDeGrupo {
@@ -194,6 +199,9 @@ export function criarEvolution(baseUrl: string, tokenInstancia: string, fetcher:
       const raw = (await chamar(ligar ? "/community/add" : "/community/remove", { communityJid: comunidade, groupJid: grupos }, 60_000)) as Record<string, any>;
       return Array.isArray(raw?.data?.failed) ? raw.data.failed.map(String) : [];
     },
+    async verificarNumero(numero) {
+      return jidDaVerificacao(await chamar("/user/check", { number: [numero], formatJid: true }));
+    },
     async contatos() {
       return lerAgenda(await chamar("/user/contacts", null, 30_000, "GET"));
     },
@@ -325,4 +333,20 @@ export function lerInfoDoGrupo(raw: unknown): InfoDoGrupo {
       };
     }),
   };
+}
+
+/**
+ * Resposta do /user/check da Evolution GO (whatsmeow IsOnWhatsApp): `data.Users[]` com
+ * `IsInWhatsapp` e `JID`. Aceita as variações de caixa e de envelope que a Evolution já teve.
+ */
+export function jidDaVerificacao(raw: unknown): string | null {
+  const r = (raw ?? {}) as Record<string, any>;
+  const d = (r.data ?? r) as Record<string, any>;
+  const lista: any[] = Array.isArray(d) ? d : (d.Users ?? d.users ?? d.Results ?? []);
+  const u = lista[0];
+  if (!u || typeof u !== "object") return null;
+  const existe = u.IsInWhatsapp ?? u.isInWhatsapp ?? u.IsIn ?? u.exists ?? u.Exists;
+  if (!existe) return null;
+  const jid = String(u.JID ?? u.jid ?? u.RemoteJID ?? u.remoteJid ?? "");
+  return /^\d{8,15}@s\.whatsapp\.net$/.test(jid) ? jid : null;
 }
