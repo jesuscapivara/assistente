@@ -398,7 +398,7 @@ describe.skipIf(!URL_TESTE)("ferramentas do MCP com banco", () => {
     expect((await ferramenta(app2, "enviar_rascunho", { id: 1 })).content[0].text).toMatch(/^Enviado o #1\./);
     expect(envio.enviadas).toEqual([{ destino: "5565988887777@s.whatsapp.net", texto: "Oi, aqui é o Lucas." }]);
     const salvo = (await ferramenta(app2, "salvar_contato", { contato: "65 98888-7777", nome: "Carlos Obra" })).content[0].text;
-    expect(salvo).toMatch(/Teo: "Carlos Obra"/);
+    expect(salvo).toMatch(/: "Carlos Obra"/);
     expect(salvo).toMatch(/Agenda do celular/);
     expect((await ferramenta(app2, "buscar_contato", { nome: "Carlos Obra" })).content[0].text).toContain("5565988887777");
     expect((await ferramenta(app2, "preparar_mensagem", { contato: "Ninguém Assim", texto: "Oi" })).content[0].text).toMatch(/número com DDD/);

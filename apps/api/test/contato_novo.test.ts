@@ -98,7 +98,7 @@ describe("salvar contato", () => {
       { onde: "ms", url: "/me/contacts", corpo: { givenName: "Robson", mobilePhone: "+5565996845831" } },
     ]);
     expect(texto).toMatch(/Google Contatos \(dono@gmail\.com\)/);
-    expect(texto).toMatch(/Agenda do celular: o Teo não consegue salvar.*Robson, \+55 65 99684-5831/);
+    expect(texto).toMatch(/Agenda do celular: o .* não consegue salvar.*Robson, \+55 65 99684-5831/);
   });
 
   it("sem permissão ou sem conexão, diz onde não gravou, sem chamar a API", async () => {

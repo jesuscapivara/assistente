@@ -13,6 +13,7 @@
 import type { Db } from "./db.js";
 import type { Google } from "./google.js";
 import type { Microsoft } from "./ferramentas_microsoft.js";
+import { MARCA } from "./marca.js";
 import * as repo from "./repo.js";
 import type { Evolution } from "./whatsapp/evolution.js";
 
@@ -40,7 +41,7 @@ export function numeroLegivel(numero: string): string {
  */
 export async function contatoDoNumero(db: Db, evolution: Evolution | undefined, numero: string): Promise<{ contato: repo.Contato; novo: boolean } | string> {
   const jaTem = await repo.lerContato(db, await repo.resolverJid(db, `${numero}@s.whatsapp.net`));
-  if (jaTem) return jaTem.excluido ? "Essa conversa está fora do Teo (excluída pelo dono)." : { contato: jaTem, novo: false };
+  if (jaTem) return jaTem.excluido ? `Essa conversa está fora do ${MARCA.nome} (excluída pelo dono).` : { contato: jaTem, novo: false };
   let jid = `${numero}@s.whatsapp.net`;
   if (evolution?.verificarNumero) {
     const achado = await evolution.verificarNumero(numero).catch((err: Error) => `!${String(err.message ?? err).slice(0, 150)}`);
@@ -49,7 +50,7 @@ export async function contatoDoNumero(db: Db, evolution: Evolution | undefined, 
     jid = achado;
     // O WhatsApp pode devolver o jid sem o 9: se esse já tem conversa, é ela.
     const existente = await repo.lerContato(db, await repo.resolverJid(db, jid));
-    if (existente) return existente.excluido ? "Essa conversa está fora do Teo (excluída pelo dono)." : { contato: existente, novo: false };
+    if (existente) return existente.excluido ? `Essa conversa está fora do ${MARCA.nome} (excluída pelo dono).` : { contato: existente, novo: false };
   }
   return { contato: await repo.garantirContato(db, jid, { grupo: false }), novo: true };
 }
@@ -73,7 +74,7 @@ export async function salvarContato(db: Db, contas: ContasDeContato, contato: re
   const fone = `+${numero}`;
   const linhas: string[] = [];
   await db.query("UPDATE contatos SET nome = $2, atualizado_em = now() WHERE jid = $1", [contato.jid, nome]);
-  linhas.push(`✅ Teo: "${nome}" (${numeroLegivel(numero)}).`);
+  linhas.push(`✅ ${MARCA.nome}: "${nome}" (${numeroLegivel(numero)}).`);
 
   const g = contas.google;
   if (!g) linhas.push("➖ Google: não está ligado.");
@@ -105,6 +106,6 @@ export async function salvarContato(db: Db, contas: ContasDeContato, contato: re
       linhas.push(`⚠️ Microsoft: não gravou (${String((err as Error).message ?? err).slice(0, 120)}).`);
     }
 
-  linhas.push(`📱 Agenda do celular: o Teo não consegue salvar lá (o WhatsApp não deixa). Salve à mão: ${nome}, ${numeroLegivel(numero)}.`);
+  linhas.push(`📱 Agenda do celular: o ${MARCA.nome} não consegue salvar lá (o WhatsApp não deixa). Salve à mão: ${nome}, ${numeroLegivel(numero)}.`);
   return linhas.join("\n");
 }
