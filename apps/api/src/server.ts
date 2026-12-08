@@ -409,7 +409,10 @@ document.getElementById("f").addEventListener("change", async (e) => {
   const ids = [];
   for (const arq of e.target.files) {
     s.textContent = "Enviando " + arq.name + "…";
-    const r = await fetch(location.href, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Nome-Arquivo": encodeURIComponent(arq.name) }, body: arq });
+    // Sem rede (ou app que bloqueia o envio), o fetch rejeita: antes a página ficava em
+    // "Enviando…" para sempre e a pessoa achava que tinha subido (08/12/2026).
+    const r = await fetch(location.href, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Nome-Arquivo": encodeURIComponent(arq.name) }, body: arq }).catch(() => null);
+    if (!r) { s.textContent = "Não deu: " + arq.name + " não chegou ao Teo (sem conexão?). Tente de novo; se continuar, abra o link no navegador do celular."; return; }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { s.textContent = "Não deu: " + (j.error || r.status); return; }
     ids.push("#" + j.id + " (" + j.nome + ")");

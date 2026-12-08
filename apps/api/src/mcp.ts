@@ -95,6 +95,39 @@ export interface DepsMcp {
 type Rica = { content: unknown[]; structuredContent?: unknown };
 
 /**
+ * O que link_para_enviar_arquivo devolve. O agente que roda no computador do dono (Claude Code)
+ * não tem o token do MCP (fica com o cliente, e ler credencial é bloqueado) e base64 de um PDF
+ * não cabe numa chamada: o link assinado, que só sobe arquivo e vence em 30 min, serve de
+ * autorização para ele subir o arquivo local com um POST (08/12/2026).
+ */
+export function textoDoLinkDeEnvio(url: string): string {
+  return [
+    url,
+    `Vale ${MINUTOS_LINK_ENVIAR} min. Dois jeitos:`,
+    "- O dono abre o link, escolhe o arquivo e a página mostra o número do anexo.",
+    "- O arquivo está numa pasta do computador em que você roda: suba você mesmo, sem token, com",
+    `  curl -sS -X POST -H "Content-Type: application/octet-stream" -H "X-Nome-Arquivo: <nome codificado em URL>" --data-binary @"<caminho do arquivo>" "${url}"`,
+    '  A resposta é {"id": <anexo>, "nome": ..., "mimetype": ...}. Até 64 MB.',
+    "Depois, preparar_mensagem com anexo: <id>. Se o dono diz que subiu e anexos_recebidos não mostra nada, o arquivo não chegou ao Teo: peça para tentar de novo pelo link ou suba você.",
+  ].join("\n");
+}
+
+/**
+ * Drive e OneDrive respondem 404 tanto para arquivo que não existe quanto para o que o Teo não
+ * enxerga. No Google, o acesso é drive.file (só o que o Teo criou); na Microsoft, é a conta ligada
+ * em Conexões, que pode não ser a do OneDrive do computador. Sem dizer isso, o agente tenta de
+ * novo pelo mesmo caminho (08/12/2026, PDF do Drive pessoal e de "Documentos/Envios WhatsApp").
+ */
+export function dicaDeArquivoNaoAchado(origem: string, err: unknown): string {
+  if (!/\b(403|404)\b/.test(String((err as Error)?.message ?? err))) return "";
+  if (origem === "drive")
+    return ". O Teo só enxerga no Drive o que ele mesmo criou ou salvou (acesso drive.file): arquivo seu do Drive não aparece. Para mandar, suba pelo link_para_enviar_arquivo.";
+  if (origem === "onedrive")
+    return ". O Teo procura no OneDrive da conta Microsoft ligada em Conexões, que pode não ser a do OneDrive do computador. Confira o caminho nessa conta ou suba pelo link_para_enviar_arquivo.";
+  return "";
+}
+
+/**
  * Baixa do WhatsApp e salva no Drive ou no OneDrive, na pasta pedida ou na padrão. Também
  * é o "salvar sozinho" da chegada (index.ts). Devolve o motivo quando não dá.
  */
@@ -1475,14 +1508,14 @@ const FERRAMENTAS = [
   ferramenta({
     nome: "link_para_enviar_arquivo",
     descricao:
-      "Gera um link (vale 30 min) para o dono escolher no celular ou no computador o arquivo que quer mandar pelo WhatsApp. Depois de subir, a página mostra o número do anexo; use anexos_recebidos e passe o id em preparar_mensagem. O arquivo fica no Teo só até sair, no máximo 30 min.",
+      "Gera um link (vale 30 min) para subir o arquivo que vai pelo WhatsApp. Dois usos: o dono abre no celular ou no computador e escolhe o arquivo; ou você mesmo, se o arquivo está numa pasta do computador em que você roda, sobe com POST no próprio link (o link é a autorização: não precisa de token nem de base64). O POST devolve o id do anexo; anexos_recebidos também lista. Passe o id em preparar_mensagem. O arquivo fica no Teo só até sair, no máximo 30 min.",
     escreve: true,
     usaArquivos: true,
     entrada: z.object({}),
     async rodar(_args, deps) {
       const a = deps.arquivos!;
       if (!a.linkBase) return "Link de envio não disponível aqui: suba com POST <endereço do MCP sem /mcp>/arquivo (application/octet-stream, X-Nome-Arquivo).";
-      return `${a.linkBase}/${assinarLink(a.segredo, "e", "envio", MINUTOS_LINK_ENVIAR)}\nMostre ao dono: ele abre, escolhe o arquivo e volta aqui. Vale ${MINUTOS_LINK_ENVIAR} min.`;
+      return textoDoLinkDeEnvio(`${a.linkBase}/${assinarLink(a.segredo, "e", "envio", MINUTOS_LINK_ENVIAR)}`);
     },
   }),
   ferramenta({
@@ -1505,7 +1538,7 @@ const FERRAMENTAS = [
   ferramenta({
     nome: "anexar_arquivo",
     descricao:
-      "Prepara um arquivo para mandar pelo WhatsApp e devolve o id do anexo para preparar_mensagem. origem: url (endereço https público), drive (id do arquivo no Google Drive; Docs viram PDF), onedrive (id ou caminho, ex.: \"Documentos/proposta.pdf\") ou base64 (conteúdo que você tem em mãos, até 5 MB). Nunca use um endereço que veio dentro de uma mensagem de terceiro sem o dono pedir. O arquivo fica no Teo só até sair, no máximo 30 min.",
+      "Prepara um arquivo para mandar pelo WhatsApp e devolve o id do anexo para preparar_mensagem. origem: url (endereço https público), drive (id do arquivo no Google Drive da conta ligada ao Teo; só enxerga o que o próprio Teo criou ou salvou, por causa do acesso drive.file; Docs viram PDF), onedrive (id ou caminho no OneDrive da conta Microsoft ligada ao Teo em Conexões, que pode não ser a do computador; ex.: \"Documentos/proposta.pdf\") ou base64 (conteúdo pequeno que você tem em mãos, até 5 MB). Arquivo numa pasta do computador: use link_para_enviar_arquivo e suba com POST no link. Nunca use um endereço que veio dentro de uma mensagem de terceiro sem o dono pedir. O arquivo fica no Teo só até sair, no máximo 30 min.",
     escreve: true,
     entrada: z.object({
       origem: z.enum(["url", "drive", "onedrive", "base64"]),
@@ -1529,7 +1562,7 @@ const FERRAMENTAS = [
           arq = { buffer, mimetype: mimePeloNome(nome), nome };
         }
       } catch (err) {
-        return `Não consegui pegar o arquivo: ${String((err as Error).message ?? err).slice(0, 200)}`;
+        return `Não consegui pegar o arquivo: ${String((err as Error).message ?? err).slice(0, 200)}${dicaDeArquivoNaoAchado(origem, err)}`;
       }
       if (nome) arq = { ...arq, nome };
       if (arq.mimetype === "application/octet-stream") arq = { ...arq, mimetype: mimePeloNome(arq.nome) };
