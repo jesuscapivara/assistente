@@ -181,6 +181,7 @@ describe("protocolo do MCP", () => {
       "regras_do_grupo",
       "remover_interesse",
       "sair_do_grupo",
+      "salvar_contato",
       "vigiar_conversa",
     ]);
     const ini = (await chamar(comEnvio, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} })).json();
@@ -385,6 +386,22 @@ describe.skipIf(!URL_TESTE)("ferramentas do MCP com banco", () => {
     expect((await ferramenta(app2, "ler_conversa", { contato: FERNANDA })).content[0].text).toContain("Lucas: Oi Fernanda, tudo certo.");
     expect((await ferramenta(app2, "enviar_rascunho", { id: 1 })).content[0].text).toMatch(/não está aguardando/);
     expect(envio.enviadas).toHaveLength(1);
+  });
+
+  it("conversa nova por número: cria o contato, prepara, envia e salva o nome no Teo", async () => {
+    const envio = new EnvioFalso();
+    const app2 = servidor(db, envio);
+    const prep = (await ferramenta(app2, "preparar_mensagem", { contato: "65 98888-7777", texto: "Oi, aqui é o Lucas." })).content[0].text;
+    expect(prep).toMatch(/Rascunho #1 para \+5565988887777/);
+    expect(prep).toMatch(/conversa nova com \+55 65 98888-7777/);
+    expect(envio.enviadas).toHaveLength(0);
+    expect((await ferramenta(app2, "enviar_rascunho", { id: 1 })).content[0].text).toMatch(/^Enviado o #1\./);
+    expect(envio.enviadas).toEqual([{ destino: "5565988887777@s.whatsapp.net", texto: "Oi, aqui é o Lucas." }]);
+    const salvo = (await ferramenta(app2, "salvar_contato", { contato: "65 98888-7777", nome: "Carlos Obra" })).content[0].text;
+    expect(salvo).toMatch(/Teo: "Carlos Obra"/);
+    expect(salvo).toMatch(/Agenda do celular/);
+    expect((await ferramenta(app2, "buscar_contato", { nome: "Carlos Obra" })).content[0].text).toContain("5565988887777");
+    expect((await ferramenta(app2, "preparar_mensagem", { contato: "Ninguém Assim", texto: "Oi" })).content[0].text).toMatch(/número com DDD/);
   });
 
   it("agendar_envio: marca a hora, cancela e não aceita hora passada", async () => {

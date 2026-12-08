@@ -41,6 +41,7 @@ import { salvarArquivoDaConversa } from "./mcp.js";
 import * as repo from "./repo.js";
 import { assuntoDe, coletarDia, diasEsperando, ficouParaTras, montarResumo, resumoEmTexto } from "./resumo.js";
 import { comCaixaEncaminhada, receberEmail, temGmail } from "./caixa_email.js";
+import { googleGravaContato, microsoftGravaContato } from "./contato_novo.js";
 import { googleCombinado, lerContas, type ContaMicrosoft } from "./contas.js";
 import { lerOutlook } from "./outlook_entrada.js";
 import { criarServidor } from "./server.js";
@@ -633,6 +634,15 @@ const app = criarServidor({
         google,
         microsoft: depsControle.microsoft,
         microsoftTodas: contasMicrosoft.map((c) => c.ms),
+        // salvar_contato grava na conta padrão de cada um, se a conexão permite escrever contatos.
+        contasDeContato: {
+          google: google && contasGoogle[0]
+            ? { api: (u, i) => google.api(u, i), conta: contasGoogle[0].conta || undefined, grava: googleGravaContato(contasGoogle[0].escopos) }
+            : undefined,
+          microsoft: contasMicrosoft[0]
+            ? { api: (u, i) => contasMicrosoft[0].ms.api(u, i), conta: contasMicrosoft[0].conta || undefined, grava: microsoftGravaContato(contasMicrosoft[0].escopos) }
+            : undefined,
+        },
         arquivos: arquivosMcp,
         linkPublico: cfg.TEO_LINK_BASE ? new URL(cfg.TEO_LINK_BASE).origin : undefined,
         // Mesmo texto do resumo da manhã, sem modelo; não grava a pauta das letras.

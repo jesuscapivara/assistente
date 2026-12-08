@@ -33,6 +33,11 @@ branch nela.
   chat ou `agendar_envio` no MCP. É o ok dele adiado, em `rascunhos.envio_dono_em` (separado do `enviar_em` da
   autonomia): na hora sai por `executarEnvio` sem `auto`, com reserva, anti-disparo e teto por hora; vale para grupo,
   como o ok. `desagenda`, `ajusta`, `descarta` e `pausa` cancelam. Não misture com a janela de veto da autonomia.
+- **Conversa nova e salvar contato** (pedido do Lucas, 08/12/2026; `apps/api/src/contato_novo.ts`): `preparar_mensagem`
+  aceita número com DDD de quem nunca conversou (conferido no WhatsApp por `/user/check`, que pode devolver o jid sem o 9);
+  o envio segue o mesmo sim → `executarEnvio`, e a trava dos frios do anti-disparo conta essa pessoa. `salvar_contato`
+  grava o nome no Teo, no Google Contatos (só com o escopo `contacts`) e no Outlook (`Contacts.ReadWrite`); a agenda do
+  celular a Evolution não alcança, e a resposta diz isso ao dono.
 - Arquivo (1.18.0): sobe por `POST /arquivo` para a tabela `anexos` e vai num rascunho com
   `anexo_id`, que sai só pelo ok do dono: `reservarEnvio` recusa anexo no envio automático.
 - E-mail e convite de evento (pedido do Lucas, 22/10/2026): saem por ordem dele, e só para
