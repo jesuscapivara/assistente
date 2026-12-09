@@ -136,9 +136,33 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
 
   /** Erros de código por chat ou número (em memória: reiniciar zera, e o código vence em 15 min). */
   const tentativas = new Map<string, { erros: number; ate: number }>();
+  /**
+   * Multi WhatsApp (F4): os canais de aviso são da conta e moram no perfil principal (grupo 🤖 Teo,
+   * Telegram, notificação do site, WhatsApp do KoreOS). Um perfil secundário entrega e liga canais
+   * por ele; sem principal (conta antiga, dado faltando), vale o próprio id.
+   */
+  async function ancora(assistenteId: string): Promise<{ id: string; nome: string; perfis: number }> {
+    const r = await db.query<{ ancora: string | null; nome: string | null; perfis: number }>(
+      `SELECT (SELECT p.id FROM assistentes p WHERE p.user_id = a.user_id AND p.principal LIMIT 1) AS ancora, a.perfil_nome AS nome,
+              (SELECT count(*)::int FROM assistentes x WHERE x.user_id = a.user_id AND x.estado IN ('pareando', 'conectado')) AS perfis
+         FROM assistentes a WHERE a.id = $1`,
+      [assistenteId],
+    );
+    const x = r.rows[0];
+    return { id: x?.ancora ?? assistenteId, nome: x?.nome ?? "", perfis: x?.perfis ?? 1 };
+  }
+
   const central = {
-    /** Entrega um aviso. Devolve os canais que receberam; vazio = o assistente usa o chat consigo mesmo. */
-    async entregar(assistenteId: string, a: { texto: string; png?: Buffer }): Promise<Canal[]> {
+    ancora,
+    /**
+     * Entrega um aviso. Devolve os canais que receberam; vazio = o assistente usa o chat consigo mesmo.
+     * `doPerfil`: o aviso veio do processo de um número; com dois ou mais na conta, ganha o nome do
+     * perfil na frente ("[Empresa] ..."), porque todos chegam pelos mesmos canais.
+     */
+    async entregar(id: string, a: { texto: string; png?: Buffer }, opcoes: { doPerfil?: boolean } = {}): Promise<Canal[]> {
+      const anc = await ancora(id);
+      const assistenteId = anc.id;
+      if (opcoes.doPerfil && anc.perfis >= 2 && anc.nome) a = { ...a, texto: `[${anc.nome}] ${a.texto}` };
       const r = await db.query<{ telegram_chat_id: string | null; aviso_whatsapp: string | null }>(
         "SELECT telegram_chat_id, aviso_whatsapp FROM assistentes WHERE id = $1",
         [assistenteId],
@@ -156,7 +180,8 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
       return canais;
     },
 
-    async situacao(assistenteId: string) {
+    async situacao(id: string) {
+      const assistenteId = (await ancora(id)).id;
       const r = await db.query<{ telegram_chat_id: string | null; aviso_whatsapp: string | null; aparelhos: number }>(
         `SELECT a.telegram_chat_id, a.aviso_whatsapp, (SELECT count(*)::int FROM push_inscricoes p WHERE p.assistente_id = a.id) AS aparelhos
          FROM assistentes a WHERE a.id = $1`,
@@ -177,7 +202,8 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
      * todos os clientes no mesmo espaço e sem limite de chutes, um chat qualquer acertaria o código
      * de alguém e passaria a receber os avisos e mandar comandos como se fosse o dono.
      */
-    async gerarCodigo(assistenteId: string, canal: "telegram" | "whatsapp"): Promise<string> {
+    async gerarCodigo(id: string, canal: "telegram" | "whatsapp"): Promise<string> {
+      const assistenteId = (await ancora(id)).id;
       await db.query("DELETE FROM avisos_codigos WHERE expira_em < now() OR (assistente_id = $1 AND canal = $2)", [assistenteId, canal]);
       for (;;) {
         const codigo = Array.from({ length: 10 }, () => ALFABETO_CODIGO[randomInt(ALFABETO_CODIGO.length)]).join("");
@@ -211,7 +237,8 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
       return Boolean(t && t.ate > Date.now() && t.erros >= MAX_ERROS_CODIGO);
     },
 
-    async inscreverPush(assistenteId: string, s: { endpoint: string; keys: { p256dh: string; auth: string } }, aparelho: string) {
+    async inscreverPush(id: string, s: { endpoint: string; keys: { p256dh: string; auth: string } }, aparelho: string) {
+      const assistenteId = (await ancora(id)).id;
       await db.query(
         `INSERT INTO push_inscricoes (assistente_id, endpoint, p256dh, auth, aparelho) VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (endpoint) DO UPDATE SET assistente_id = EXCLUDED.assistente_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth`,
@@ -219,7 +246,8 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
       );
     },
 
-    async desligar(assistenteId: string, canal: Canal) {
+    async desligar(id: string, canal: Canal) {
+      const assistenteId = (await ancora(id)).id;
       if (canal === "telegram") await db.query("UPDATE assistentes SET telegram_chat_id = NULL WHERE id = $1", [assistenteId]);
       if (canal === "whatsapp") await db.query("UPDATE assistentes SET aviso_whatsapp = NULL WHERE id = $1", [assistenteId]);
       if (canal === "push") await db.query("DELETE FROM push_inscricoes WHERE assistente_id = $1", [assistenteId]);

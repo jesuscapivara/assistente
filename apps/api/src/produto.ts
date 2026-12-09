@@ -1931,8 +1931,30 @@ app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/i
   if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
   const texto = String(req.body?.texto ?? "").slice(0, 8000);
   if (!texto) return reply.code(400).send();
-  const canais = await central.entregar(req.params.id, { texto, png: req.body?.png ? Buffer.from(req.body.png, "base64") : undefined });
+  const canais = await central.entregar(req.params.id, { texto, png: req.body?.png ? Buffer.from(req.body.png, "base64") : undefined }, { doPerfil: true });
   return { canais };
+});
+
+// Multi WhatsApp (F4): o dono escreve no grupo 🤖 Teo (ou no Telegram), o comando chega ao principal e,
+// se o id tem a letra de outro perfil ("ok E12"), o principal manda aqui. Só para outro número da
+// MESMA conta, achado pela letra: um processo nunca alcança outra conta por este caminho.
+app.post<{ Params: { id: string }; Body: { texto?: string; letra?: string } }>("/interno/encaminhar/:id", async (req, reply) => {
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
+  if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
+  const texto = String(req.body?.texto ?? "").trim().slice(0, 4000);
+  const letra = String(req.body?.letra ?? "").toUpperCase();
+  if (!texto || !/^[A-Z]$/.test(letra)) return reply.code(400).send();
+  const r = await db.query<{ id: string; perfil_nome: string }>(
+    `SELECT b.id, b.perfil_nome FROM assistentes a JOIN assistentes b ON b.user_id = a.user_id AND b.id <> a.id
+      WHERE a.id = $1 AND b.perfil_letra = $2 AND b.estado IN ('pareando', 'conectado')`,
+    [req.params.id, letra],
+  );
+  const alvo = r.rows[0];
+  if (!alvo || !supervisor.rodando(alvo.id)) return reply.code(404).send({ erro: `Não achei o WhatsApp ${letra} ligado nesta conta.` });
+  req.log.info({ de: req.params.id, para: alvo.id }, "comando encaminhado a outro perfil");
+  // Não espera a resposta: o perfil de destino avisa pelos canais da conta, como qualquer aviso.
+  void encaminharAoAssistente(alvo.id, { texto }).catch((err) => app.log.warn({ err: String(err).slice(0, 200), para: alvo.id }, "encaminhar comando falhou"));
+  return { ok: true, perfil: alvo.perfil_nome };
 });
 
 // O número que de fato conectou (index.ts, `conferirNumeroReal`): o digitado na tela pode ser outro
@@ -2103,7 +2125,8 @@ async function cuidarDaFrota() {
   try {
     await frota.verificar();
     const r = await db.query<Assistente>(
-      `SELECT * FROM assistentes WHERE estado = 'conectado' AND (grupo_teo IS NULL OR grupo_pronto_em IS NULL)
+      // Só o principal tem grupo 🤖 Teo (Multi WhatsApp F4): os outros números da conta usam o dele.
+      `SELECT * FROM assistentes WHERE estado = 'conectado' AND principal AND (grupo_teo IS NULL OR grupo_pronto_em IS NULL)
          AND (grupo_tentado_em IS NULL
               OR grupo_tentado_em < now() - CASE WHEN grupo_teo IS NULL THEN interval '30 minutes' ELSE interval '5 minutes' END)
        ORDER BY grupo_teo IS NULL, criado_em LIMIT 2`,

@@ -589,7 +589,8 @@ export function ambienteDoAssistente(
     TEO_PERFIS: String(1 + irmaos.length),
     TEO_OUTROS_DONOS: irmaos.map((i) => i.numero).filter(Boolean).join(","),
     // O grupo "🤖 Teo": o que a pessoa escreve nele é comando, como no chat consigo mesmo.
-    ...(a.grupo_teo ? { TEO_GRUPO_JID: a.grupo_teo } : {}),
+    // Só o principal tem o grupo (F4): o comando de outro perfil chega por ele e é encaminhado.
+    ...(a.grupo_teo && a.principal !== false ? { TEO_GRUPO_JID: a.grupo_teo } : {}),
     // Links de arquivo que abrem no celular: o produto repassa /t/<id>/* a este processo.
     ...(base.URL_PUBLICA ? { TEO_LINK_BASE: `${base.URL_PUBLICA.replace(/\/+$/, "")}/t/${a.id}` } : {}),
     ...(o.apps?.google && google

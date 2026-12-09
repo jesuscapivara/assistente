@@ -86,3 +86,47 @@ export function janelaEmTexto(j: JanelaEnvio): string {
 function seguidos(dias: number[]): boolean {
   return dias.length > 2 && dias.every((d, i) => i === 0 || d === dias[i - 1] + 1);
 }
+
+// ─── Avisos ao dono no horário de silêncio (F4) ─────────────────────────────────
+
+/** O dono escreveu ao Teo há pouco: a resposta é dele, sai mesmo no silêncio. */
+const CONVERSA_RECENTE_MIN = 10;
+/** Teto do resumo da manhã: o resto fica para o próximo (o aviso do WhatsApp corta em 4000). */
+const TAMANHO_DO_RESUMO = 3500;
+
+/**
+ * Segura o aviso se este número tem horário de silêncio gravado, está fora dele e o dono não
+ * falou com o Teo nos últimos minutos. Sem janela gravada, nada muda (o padrão não segura aviso).
+ */
+export async function segurarAviso(db: Pick<Db, "query">, texto: string, refs: string, agora: Date, fuso: string): Promise<boolean> {
+  const r = await db.query<JanelaEnvio>("SELECT hora_inicio, hora_fim, dias FROM janela_envio LIMIT 1").catch(() => ({ rows: [] as JanelaEnvio[] }));
+  const j = r.rows[0];
+  if (!j || dentroDaJanela(agora, fuso, { hora_inicio: Number(j.hora_inicio), hora_fim: Number(j.hora_fim), dias: j.dias.map(Number) })) return false;
+  const falou = await db.query("SELECT 1 FROM dialogo WHERE autor = 'dono' AND criado_em > now() - make_interval(mins => $1) LIMIT 1", [CONVERSA_RECENTE_MIN]);
+  if (falou.rowCount) return false;
+  await db.query("INSERT INTO avisos_segurados (texto, refs) VALUES ($1, $2)", [texto, refs]);
+  return true;
+}
+
+/**
+ * Dentro do horário de novo: junta os avisos que esperaram num texto só e os apaga. Null: nada a
+ * entregar (ainda em silêncio, ou nenhum aviso esperando).
+ */
+export async function soltarAvisos(db: Pick<Db, "query">, agora: Date, fuso: string): Promise<string | null> {
+  const j = await lerJanela(db);
+  if (!dentroDaJanela(agora, fuso, j)) return null;
+  const r = await db.query<{ id: number; texto: string }>("SELECT id, texto FROM avisos_segurados ORDER BY id");
+  if (!r.rows.length) return null;
+  const partes: string[] = [];
+  const ids: number[] = [];
+  let tamanho = 0;
+  for (const a of r.rows) {
+    if (ids.length && tamanho + a.texto.length > TAMANHO_DO_RESUMO) break;
+    partes.push(a.texto);
+    ids.push(a.id);
+    tamanho += a.texto.length;
+  }
+  await db.query("DELETE FROM avisos_segurados WHERE id = ANY($1::int[])", [ids]);
+  const resto = r.rows.length - ids.length;
+  return `🌙 *Enquanto este número estava em silêncio* (${ids.length} ${ids.length === 1 ? "aviso" : "avisos"}${resto ? `, mais ${resto} no próximo` : ""}):\n\n${partes.join("\n\n—\n\n")}`;
+}

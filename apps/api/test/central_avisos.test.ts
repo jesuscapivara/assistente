@@ -4,7 +4,7 @@
  * com DATABASE_URL_TESTE (sem ela, pula). Telegram e Evolution são falsos (fetch).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarAssistente } from "../src/assistentes.js";
+import { criarAssistente, criarPerfil } from "../src/assistentes.js";
 import { criarCentralDeAvisos, WHATSAPP_POR_PESSOA_HORA } from "../src/central_avisos.js";
 import { criarCofre } from "../src/cofre.js";
 import { abrirDb, migrar, pastaMigracoesProduto, type Db } from "../src/db.js";
@@ -87,4 +87,62 @@ describe.skipIf(!URL_TESTE)("central de avisos", () => {
     for (let i = 0; i < WHATSAPP_POR_PESSOA_HORA; i++) await db.query("INSERT INTO avisos_whatsapp_enviados (assistente_id) VALUES ($1)", [id]);
     expect(await c.entregar(id, { texto: "mais um" })).toEqual([]);
   }, 30_000);
+});
+
+describe.skipIf(!URL_TESTE)("central da conta com dois números (Multi WhatsApp F4)", () => {
+  let db: Db;
+  let principal = "";
+  let empresa = "";
+  let grupo: { id: string; texto: string }[] = [];
+  const central = () =>
+    criarCentralDeAvisos({
+      db,
+      cofre,
+      urlPublica: "https://teo.exemplo",
+      evolutionUrl: "http://evolution",
+      encaminhar: async () => undefined,
+      log: { info: () => {}, warn: () => {} },
+      porGrupo: async (id, texto) => (grupo.push({ id, texto }), true),
+    });
+
+  beforeAll(async () => {
+    db = abrirDb(URL_TESTE!);
+    await db.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    const velhos = await db.query<{ rolname: string }>("SELECT rolname FROM pg_roles WHERE rolname ~ '^a_[0-9a-f]{12}$'");
+    for (const { rolname } of velhos.rows) {
+      await db.query(`DROP SCHEMA IF EXISTS ${rolname} CASCADE`);
+      await db.query(`DROP ROLE ${rolname}`);
+    }
+    await migrar(db, pastaMigracoesProduto);
+    await db.query(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ('u2', 'Lucas', 'l@x.com', true)`);
+    principal = (await criarAssistente(db, cofre, "u2", "Lucas")).id;
+    empresa = (await criarPerfil(db, cofre, "u2", { nome: "Empresa", limite: 2 })).id;
+  });
+  afterAll(async () => db?.end());
+  beforeEach(() => void (grupo = []));
+
+  it("com um número ligado, o aviso sai sem nome; com dois, pelo grupo do principal e com o nome do perfil", async () => {
+    await db.query("UPDATE assistentes SET estado = 'conectado' WHERE id = $1", [principal]);
+    await db.query("UPDATE assistentes SET estado = 'novo' WHERE id = $1", [empresa]);
+    await central().entregar(principal, { texto: "oi" }, { doPerfil: true });
+    expect(grupo).toEqual([{ id: principal, texto: "oi" }]);
+
+    await db.query("UPDATE assistentes SET estado = 'conectado' WHERE id = $1", [empresa]);
+    grupo = [];
+    await central().entregar(empresa, { texto: "💬 Bruno respondeu" }, { doPerfil: true });
+    await central().entregar(principal, { texto: "⏰ lembrete" }, { doPerfil: true });
+    expect(grupo).toEqual([
+      { id: principal, texto: "[Empresa] 💬 Bruno respondeu" },
+      { id: principal, texto: "[Pessoal] ⏰ lembrete" },
+    ]);
+    // Aviso do próprio produto (fim do acesso, teste) não leva nome de perfil.
+    await central().entregar(empresa, { texto: "🔔 teste" });
+    expect(grupo.at(-1)).toEqual({ id: principal, texto: "🔔 teste" });
+  });
+
+  it("o Telegram ligado pelo perfil secundário fica no principal, o da conta", async () => {
+    const c = central();
+    const codigo = await c.gerarCodigo(empresa, "telegram");
+    expect(await c.consumirCodigo(codigo, "telegram")).toBe(principal);
+  });
 });

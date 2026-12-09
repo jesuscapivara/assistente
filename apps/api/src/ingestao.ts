@@ -50,13 +50,16 @@ export type Resultado = "ignorado" | "comando" | "excluido" | "promo" | "repetid
  * - chat fora do assistente: descarta sem gravar nada;
  * - o resto: grava, e a extração pega depois.
  */
-/** Lembrete ("⏰ ... _feito N · ignora N_") ou lista de tarefas do resumo ("#136 ..."). */
+/**
+ * Lembrete ("⏰ ... _feito N · ignora N_") ou lista de tarefas do resumo ("#136 ..."). Com dois números
+ * na conta, o id vem com a letra do perfil ("ok E12", perfil.ts).
+ */
 export function pareceAvisoDoTeo(texto: string): boolean {
   return (
-    /\n_feito \d+ · ignora \d+_\s*$/u.test(texto) ||
+    /\n_feito [A-Z]?\d+ · ignora [A-Z]?\d+_\s*$/u.test(texto) ||
     /_confirma N · feito N · ignora N_/u.test(texto) ||
-    /\n`ok \d+` envia · `ajusta \d+ <o quê>` · `descarta \d+`\s*$/u.test(texto) ||
-    /\n_veta \d+ · ok \d+ \(manda já\) · ajusta \d+ <o quê>_\s*$/u.test(texto)
+    /\n`ok [A-Z]?\d+` envia · `ajusta [A-Z]?\d+ <o quê>` · `descarta [A-Z]?\d+`\s*$/u.test(texto) ||
+    /\n_veta [A-Z]?\d+ · ok [A-Z]?\d+ \(manda já\) · ajusta [A-Z]?\d+ <o quê>_\s*$/u.test(texto)
   );
 }
 

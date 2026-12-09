@@ -7,7 +7,8 @@ import { ambienteDoAssistente, assinaturaDaConta, type Assistente } from "../src
 import { outrosDonos } from "../src/config.js";
 import { abrirDb, migrar, type Db } from "../src/db.js";
 import { ingerir } from "../src/ingestao.js";
-import { dentroDaJanela, gravarJanela, janelaEmTexto, lerJanela, validarJanela } from "../src/janela_envio.js";
+import { dentroDaJanela, gravarJanela, janelaEmTexto, lerJanela, segurarAviso, soltarAvisos, validarJanela } from "../src/janela_envio.js";
+import { pareceAvisoDoTeo } from "../src/ingestao.js";
 import { comLetra, idSemLetra, perfilDoAmbiente, semLetra } from "../src/perfil.js";
 import * as repo from "../src/repo.js";
 
@@ -40,6 +41,13 @@ describe("letra do perfil nos ids", () => {
     // Volta e ida: o que o Teo escreveu é lido de novo igual.
     const aviso = comLetra("`ok 5` envia · `ajusta 5 <o quê>` · `descarta 5`", EMPRESA);
     expect(semLetra(aviso, EMPRESA)).toEqual({ texto: "`ok 5` envia · `ajusta 5 <o quê>` · `descarta 5`" });
+  });
+});
+
+describe("rodapé com letra no grupo", () => {
+  it("o aviso do Teo com id de perfil continua reconhecido", () => {
+    expect(pareceAvisoDoTeo("[Empresa] ✉️ Rascunho #E12\n\n`ok E12` envia · `ajusta E12 <o quê>` · `descarta E12`")).toBe(true);
+    expect(pareceAvisoDoTeo("⏰ ligar\n_feito E3 · ignora E3_")).toBe(true);
   });
 });
 
@@ -115,6 +123,23 @@ describe.skipIf(!URL_TESTE)("travas no banco", () => {
     // O ok do dono (sem `auto`) não passa pela janela.
     const outro = await rascunhoDaAna();
     expect(await repo.reservarEnvio(db, outro)).not.toBeNull();
+  });
+
+  it("aviso ao dono espera o horário de silêncio e sai num resumo; resposta a pedido recente passa", async () => {
+    await db.query("DELETE FROM avisos_segurados; DELETE FROM dialogo");
+    // Sem janela gravada, nada espera.
+    expect(await segurarAviso(db, "💬 Ana respondeu", "", quarta(23), SP)).toBe(false);
+    await gravarJanela(db, { hora_inicio: 8, hora_fim: 18, dias: [1, 2, 3, 4, 5] });
+    expect(await segurarAviso(db, "💬 Ana respondeu", "", quarta(19), SP)).toBe(true);
+    expect(await segurarAviso(db, "⏰ lembrete", "", quarta(20), SP)).toBe(true);
+    expect(await soltarAvisos(db, quarta(21), SP)).toBeNull();
+    const resumo = await soltarAvisos(db, new Date("2026-12-10T08:05:00-03:00"), SP);
+    expect(resumo).toContain("2 avisos");
+    expect(resumo).toContain("💬 Ana respondeu");
+    expect(await soltarAvisos(db, new Date("2026-12-10T08:06:00-03:00"), SP)).toBeNull();
+    // O dono acabou de escrever: a resposta é dele, sai na hora.
+    await repo.registrarFala(db, "dono", "quem me escreveu?");
+    expect(await segurarAviso(db, "Ninguém novo.", "", new Date(), SP)).toBe(false);
   });
 
   it("a conversa entre os números do próprio dono não vira contato", async () => {

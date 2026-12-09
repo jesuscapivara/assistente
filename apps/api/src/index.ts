@@ -9,6 +9,7 @@ import { enviarAgendados, responderSozinho } from "./autonomia.js";
 import { desenharCartao, planoDoCartao } from "./cartao.js";
 import { expediente, googleLigado, jidsDoDono, lerConfig, outrosDonos, urlInterna } from "./config.js";
 import { comLetra, idSemLetra, perfilDoAmbiente, semLetra } from "./perfil.js";
+import { segurarAviso, soltarAvisos } from "./janela_envio.js";
 import { aprenderComCorrecoes, estudar } from "./conhecer.js";
 import { mimeDaMidia, mimePeloNome, nomeDoArquivo } from "./arquivos.js";
 
@@ -166,7 +167,10 @@ async function espelharFala(texto: string, origem: "grupo" | "telegram"): Promis
 }
 const doGrupo = (jid: string) => Boolean(cfg.TEO_GRUPO_JID && jid === cfg.TEO_GRUPO_JID);
 
-async function avisar(textoSemLetra: string, refs = ""): Promise<void> {
+async function avisar(textoSemLetra: string, refs = "", soltando = false): Promise<void> {
+  // Horário de silêncio deste número (janela_envio.ts): fora dele, o aviso espera e sai num resumo
+  // quando o horário abre. Resposta ao que o dono acabou de pedir passa sempre.
+  if (!soltando && (await segurarAviso(db, textoSemLetra, refs, new Date(), cfg.FUSO).catch(() => false))) return;
   // Conta com dois números: os ids levam a letra deste perfil ("ok E12"), num ponto só (perfil.ts).
   const texto = comLetra(textoSemLetra, perfil);
   // Com espelho, vai pela central (grupo) e pelo Telegram; sem ele, por um só.
@@ -189,6 +193,13 @@ async function avisar(textoSemLetra: string, refs = ""): Promise<void> {
 
 const log = (o: object, t: string) => app.log.warn(o, t);
 
+// Os avisos que esperaram o horário de silêncio acabar saem juntos, a cada minuto conferido.
+setInterval(() => {
+  void soltarAvisos(db, new Date(), cfg.FUSO)
+    .then((t) => (t ? avisar(t, "", true) : undefined))
+    .catch((err) => log({ err: String(err).slice(0, 200) }, "soltar avisos do silêncio falhou"));
+}, 60_000).unref();
+
 /**
  * ✅ ou 👍 num lembrete marca a tarefa como feita (Douglas, 01/12/2026), no WhatsApp (o id da
  * mensagem) e no Telegram ("tg:<id>"). Toda reação do dono vai ao log com o que se achou dela: é
@@ -199,7 +210,34 @@ const log = (o: object, t: string) => app.log.warn(o, t);
  * nesse tempo cancela. Fica só na memória: se o processo reiniciar no meio, nada sai (o lado seguro).
  */
 const ESPERA_REACAO_MS = 10_000;
-const enviosPorReacao = new Map<string, { timer: NodeJS.Timeout; rascunho: number }>();
+const enviosPorReacao = new Map<string, { timer: NodeJS.Timeout; rascunho: string }>();
+
+/**
+ * Multi WhatsApp (F4): comando com o id de outro número da conta ("ok E12" escrito no grupo, que
+ * chega a este processo, o principal). O produto acha o perfil pela letra, só dentro da conta, e
+ * repassa; o outro processo responde pelos canais da conta. Devolve se foi entregue.
+ */
+async function encaminharAoPerfil(letra: string, texto: string): Promise<boolean> {
+  if (!cfg.TEO_AVISOS_URL) return false;
+  try {
+    const r = await fetch(cfg.TEO_AVISOS_URL.replace("/interno/avisos/", "/interno/encaminhar/"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.MCP_TOKEN}` },
+      body: JSON.stringify({ texto, letra }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (r.ok) return true;
+    const erro = ((await r.json().catch(() => ({}))) as { erro?: string }).erro;
+    await avisar(`⚠️ ${erro ?? `Não consegui passar o comando ao WhatsApp ${letra}.`}`);
+  } catch (err) {
+    log({ err: String(err).slice(0, 200), letra }, "encaminhar a outro perfil falhou");
+    await avisar(`⚠️ Não consegui passar o comando ao WhatsApp ${letra} agora. Tente de novo em um minuto.`);
+  }
+  return false;
+}
+
+/** O aviso de qualquer perfil chega com "[Nome] " na frente (central_avisos.ts): sai antes de ler o rodapé. */
+const semNomeDoPerfil = (t: string) => t.replace(/^\[[^\]\n]{1,40}\] /u, "");
 
 async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "telegram"): Promise<void> {
   // Tirou a reação (ou trocou por outra) dentro dos 10 s: o envio pendente daquela mensagem cai.
@@ -210,9 +248,11 @@ async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "
     if (!emoji || !["👍", "✅"].some((e) => emoji.startsWith(e))) await avisar(`↩️ Não enviei o #${pendente.rascunho}.`);
   }
   if (!emoji) return;
-  const guardado = await repo.textoDoAviso(db, alvoId);
-  // O aviso foi guardado com a letra do perfil; de outro perfil, este processo não age.
+  const bruto = await repo.textoDoAviso(db, alvoId);
+  const guardado = bruto ? semNomeDoPerfil(bruto) : null;
+  // O aviso foi guardado com a letra do perfil. De outro número da conta, o comando vai para ele.
   const limpo = guardado ? semLetra(guardado, perfil) : null;
+  if (guardado && limpo && "outra" in limpo) return reacaoDeOutroPerfil(alvoId, guardado, limpo.outra, emoji);
   const aviso = limpo && "texto" in limpo ? limpo.texto : null;
   const r = aviso ? comandoDaReacao(aviso, emoji) : null;
   app.log.info(
@@ -230,7 +270,7 @@ async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "
       // O mesmo caminho do "ok N" digitado: executarEnvio, com todas as travas.
       void comando(`ok ${r.enviar}`, true).catch((err) => log({ err: String(err), rascunho: r.enviar }, "envio por reação falhou"));
     }, ESPERA_REACAO_MS);
-    enviosPorReacao.set(alvoId, { timer, rascunho: r.enviar });
+    enviosPorReacao.set(alvoId, { timer, rascunho: String(r.enviar) });
     return;
   }
   if ("comando" in r && !r.comando.startsWith("feito ")) return comando(r.comando, true);
@@ -242,6 +282,30 @@ async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "
   // Sem número de exemplo: este aviso também fica guardado e não pode parecer lembrete.
   await avisar(`Essa mensagem tem ${r.varias.length} tarefas (${r.varias.map((n) => `#${n}`).join(", ")}). Para marcar uma, responda \`feito\` e o número dela, ou reaja ✅ no lembrete.`);
 }
+/**
+ * Reação a um aviso de outro número da conta (F4): este processo lê o rodapé com a letra dele e
+ * passa o comando adiante, com a letra. O 👍 em rascunho espera os mesmos 10 s antes de ir.
+ */
+async function reacaoDeOutroPerfil(alvoId: string, aviso: string, letra: string, emoji: string): Promise<void> {
+  const lido = semLetra(aviso, { ...perfil, letra });
+  const r = "texto" in lido ? comandoDaReacao(lido.texto, emoji) : null;
+  app.log.info({ emoji, letra, resultado: r ? ("enviar" in r ? "enviar" : "comando" in r ? r.comando.split(" ")[0] : "varias") : "nada" }, "reação a aviso de outro perfil");
+  if (!r) return;
+  const comLetraDoOutro = (cmd: string) => cmd.replace(/^(\S+) (\d+)/u, `$1 ${letra}$2`);
+  if ("enviar" in r) {
+    const rotulo = `${letra}${r.enviar}`;
+    await avisar(`Envio o #${rotulo} em 10 s. Tire a reação ou reaja 👎 para cancelar.`);
+    const timer = setTimeout(() => {
+      enviosPorReacao.delete(alvoId);
+      void encaminharAoPerfil(letra, `ok ${rotulo}`);
+    }, ESPERA_REACAO_MS);
+    enviosPorReacao.set(alvoId, { timer, rascunho: rotulo });
+    return;
+  }
+  if ("comando" in r) return void (await encaminharAoPerfil(letra, comLetraDoOutro(r.comando)));
+  await avisar(`Essa mensagem tem ${r.varias.length} tarefas. Para marcar uma, responda \`feito\` e o número dela com a letra.`);
+}
+
 // O mesmo token MCP, chamado direto (sem o Claude) para as tarefas e contas do resumo.
 const koreosDireto = koreos ? criarKoreosDireto(koreos.url, koreos.token) : undefined;
 // Várias contas da Microsoft: a padrão é a das ferramentas e dos arquivos; a agenda e o Outlook leem todas.
@@ -506,7 +570,8 @@ async function comando(texto: string, interno = false): Promise<void> {
   // Conta com dois números: "ok E12" é deste perfil, "ok P12" de outro (o produto roteia antes de
   // chegar aqui) e "ok 12" é ambíguo. Nada é executado sem saber de qual número é.
   const s = interno ? { texto } : semLetra(texto, perfil);
-  if ("outra" in s) return avisar(`ℹ️ Esse id é do WhatsApp *${s.outra}*, não deste (${perfil.nome}). Nada foi feito por aqui.`);
+  // Id de outro número da conta: vai para ele (o principal recebe tudo do grupo e do Telegram).
+  if ("outra" in s) return void (await encaminharAoPerfil(s.outra, texto));
   const ambiguo = interno ? null : idSemLetra(s.texto, perfil);
   if (ambiguo)
     return avisar(`❓ Você tem mais de um WhatsApp no Teo. De qual é o ${ambiguo}? Responda com a letra, por exemplo \`${s.texto.trim().split(/\s+/)[0]} ${perfil.letra}${ambiguo}\` para o ${perfil.nome}.`);
