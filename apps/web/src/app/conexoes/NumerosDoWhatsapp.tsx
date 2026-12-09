@@ -47,7 +47,10 @@ function AdicionarNumero({ pode, limite }: { pode: boolean; limite: number }) {
   const [nome, setNome] = useState("Empresa");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
-  const [oferta, setOferta] = useState(!pode);
+  // A oferta segue o limite que a página traz a cada atualização (o useState com `!pode` ficava com o
+  // valor de quando o cartão montou: com o segundo número já ligado, o botão continuava aparecendo).
+  const [recusou, setOferta] = useState(false);
+  const oferta = !pode || recusou;
 
   async function criar(e: React.FormEvent) {
     e.preventDefault();

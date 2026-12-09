@@ -589,7 +589,9 @@ async function comando(texto: string, interno = false): Promise<void> {
   const s = interno ? { texto } : semLetra(texto, perfil);
   // Id de outro número da conta: vai para ele (o principal recebe tudo do grupo e do Telegram).
   if ("outra" in s) return void (await encaminharAoPerfil(s.outra, texto));
-  const ambiguo = interno ? null : idSemLetra(s.texto, perfil);
+  // Confere o que o dono escreveu, não o texto já sem a letra: "feito E999" virava "feito 999" e era
+  // tomado por ambíguo no próprio número E (bug do teste com dois chips, 09/12/2026).
+  const ambiguo = interno ? null : idSemLetra(texto, perfil);
   if (ambiguo)
     return avisar(`❓ Você tem mais de um WhatsApp no Teo. De qual é o ${ambiguo}? Responda com a letra, por exemplo \`${s.texto.trim().split(/\s+/)[0]} ${perfil.letra}${ambiguo}\` para o ${perfil.nome}.`);
   texto = s.texto;

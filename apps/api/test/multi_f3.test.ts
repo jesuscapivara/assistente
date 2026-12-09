@@ -39,6 +39,9 @@ describe("letra do perfil nos ids", () => {
     expect(semLetra("ok P12", EMPRESA)).toEqual({ outra: "P" });
     expect(idSemLetra("ok 12", EMPRESA)).toBe("12");
     expect(idSemLetra("ok, pode mandar", EMPRESA)).toBeNull();
+    // A conferência de ambíguo é no que o dono escreveu: com a letra, nunca pergunta (bug de 09/12/2026,
+    // em que "feito E999" virava "feito 999" antes da conferência e o número E perguntava "de qual?").
+    expect(idSemLetra("feito E999", EMPRESA)).toBeNull();
     // Volta e ida: o que o Teo escreveu é lido de novo igual.
     const aviso = comLetra("`ok 5` envia · `ajusta 5 <o quê>` · `descarta 5`", EMPRESA);
     expect(semLetra(aviso, EMPRESA)).toEqual({ texto: "`ok 5` envia · `ajusta 5 <o quê>` · `descarta 5`" });
