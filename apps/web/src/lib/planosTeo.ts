@@ -25,7 +25,7 @@ export function precoComPromocao(p: PlanoDoCatalogo, ciclo: Ciclo): number {
 /** Igual ao da API: o site usa antes de a pessoa entrar. */
 export const CATALOGO_PADRAO: PlanoDoCatalogo[] = [
   { id: "solo", nome: "Solo", disponivel: true, mensal_centavos: 3900, anual_centavos: 39000 },
-  { id: "duo", nome: "Duo", disponivel: false, mensal_centavos: 6900, anual_centavos: 69000 },
+  { id: "duo", nome: "Duo", disponivel: true, mensal_centavos: 6900, anual_centavos: 69000 },
   { id: "completo", nome: "Completo", disponivel: true, mensal_centavos: 19700, anual_centavos: 197000 },
 ];
 
@@ -39,7 +39,7 @@ export const TEXTO_DO_PLANO: Record<IdPlano, { frase: string; paraQuem: string; 
   duo: {
     frase: "Empresa e pessoal, cada um no seu lugar.",
     paraQuem: "Para quem tem dois WhatsApps",
-    itens: ["2 WhatsApps: empresa e pessoal", "Tudo do Solo nos dois números", "A mesma pessoa reconhecida nos dois"],
+    itens: ["2 WhatsApps: empresa e pessoal", "Tudo do Solo nos dois números", "Os dois no mesmo grupo 🤖 Teo"],
   },
   completo: {
     frase: "Converse com o Teo direto no WhatsApp.",

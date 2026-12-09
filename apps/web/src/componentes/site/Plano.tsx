@@ -9,8 +9,8 @@ import { DIAS_GARANTIA } from "./constantes";
 export const CHAVE_PLANO_ESCOLHIDO = "teo_plano_escolhido";
 
 /**
- * Os três planos do Teo, com a chave mensal/anual (o anual custa 10 mensais). O Duo aparece
- * como "em breve": o segundo WhatsApp por conta ainda não existe.
+ * Os três planos do Teo, com a chave mensal/anual (o anual custa 10 mensais). Plano que a API
+ * marcar como indisponível aparece como "em breve" (o Duo esteve assim até 09/12/2026).
  */
 export function Plano() {
   const [ciclo, setCiclo] = useState<Ciclo>("anual");

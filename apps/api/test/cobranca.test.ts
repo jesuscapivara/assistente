@@ -251,9 +251,8 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(porId.u3).toMatchObject({ situacao: "sem_assinatura", acesso: false });
   });
 
-  it("planos: Completo anual sai por 10 mensais e libera um ano; Duo ainda não; troca vai ao Asaas", async () => {
+  it("planos: Completo anual sai por 10 mensais e libera um ano; troca vai ao Asaas", async () => {
     const c = cobranca();
-    expect(await c.assinar(ana, { ...pix, plano: "duo", ciclo: "mensal" })).toMatchObject({ ok: false, code: "PLANO_EM_BREVE" });
     expect(await c.assinar(ana, { ...pix, plano: "completo", ciclo: "anual" })).toMatchObject({ ok: true });
     const criada = pedidos.find((p) => p.url.endsWith("/subscriptions") && p.metodo === "POST")!.corpo;
     expect(criada).toMatchObject({ value: 1970, cycle: "YEARLY", description: "KoreOS Teo Completo, assinatura anual" });
@@ -328,7 +327,8 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     pedidos = [];
     expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: true, plano: "completo" });
     expect(pedidos).toHaveLength(0);
-    expect(await c.trocarPlano("u1", "duo", "mensal")).toMatchObject({ ok: false, code: "PLANO_EM_BREVE" });
+    // O Duo está à venda (F9, 09/12/2026).
+    expect(await c.trocarPlano("u1", "duo", "mensal")).toMatchObject({ ok: true, plano: "duo" });
   });
 
   it("com a cobrança desligada (beta) ou isento, sempre tem acesso", async () => {

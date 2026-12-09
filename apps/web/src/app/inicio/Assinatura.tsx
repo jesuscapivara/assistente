@@ -3,7 +3,7 @@
 /**
  * "Sua assinatura", no formato da aba de assinatura do KoreOS (`AssinaturaKore.tsx`): a situação
  * num selo, o plano e o preço, a próxima data que importa e as ações. Antes de pagar, a pessoa
- * escolhe o plano (Solo, Completo; o Duo chega em breve) e o ciclo (anual com 2 meses grátis);
+ * escolhe o plano (Solo, Duo ou Completo) e o ciclo (anual com 2 meses grátis);
  * pagar abre o checkout dentro do Teo (`ContratarModal`). Quem já assina, ou é isento, troca de
  * plano aqui mesmo. Cancelar abre o diálogo que diz antes até quando fica o acesso e se há reembolso.
  */

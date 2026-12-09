@@ -2,7 +2,7 @@
 
 /**
  * Os três planos em cards, com a chave mensal/anual (2 meses grátis no anual). Clicar escolhe;
- * o Duo fica "em breve" e não pode ser escolhido. Usado na tela de assinar e na troca de plano.
+ * plano indisponível na API fica "em breve" e não pode ser escolhido. Usado na tela de assinar e na troca de plano.
  */
 import { Check, Sparkles, User, Users, type LucideIcon } from "lucide-react";
 import { precoNoCard, TEXTO_DO_PLANO, type Ciclo, type IdPlano, type PlanoDoCatalogo } from "@/lib/planosTeo";
