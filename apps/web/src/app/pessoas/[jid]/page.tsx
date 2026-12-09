@@ -9,11 +9,14 @@ import { Ficha } from "./Ficha";
 
 export const dynamic = "force-dynamic";
 
-export default async function PaginaFicha({ params }: { params: Promise<{ jid: string }> }) {
+export default async function PaginaFicha({ params, searchParams }: { params: Promise<{ jid: string }>; searchParams: Promise<{ perfil?: string }> }) {
   const sessao = await lerSessao();
   const { jid } = await params;
+  // Multi WhatsApp: a lista no modo "Todos" diz de qual número é a ficha.
+  const { perfil } = await searchParams;
+  const doNumero = perfil && /^[0-9a-f]{12}$/.test(perfil) ? `?perfil=${perfil}` : "";
   if (!sessao) redirect(`/entrar?volta=${encodeURIComponent(`/pessoas/${jid}`)}`);
-  const { status, dados: ficha } = await lerApiComStatus<FichaPessoa>(`/api/teo/app/pessoa/${encodeURIComponent(decodeURIComponent(jid))}`);
+  const { status, dados: ficha } = await lerApiComStatus<FichaPessoa>(`/api/teo/app/pessoa/${encodeURIComponent(decodeURIComponent(jid))}${doNumero}`);
   // Só o 404 é "essa pessoa não existe"; o resto (assistente parado, sem assinatura, rede) é indisponível.
   if (!ficha && status === 404) notFound();
   if (!ficha) {
@@ -32,7 +35,7 @@ export default async function PaginaFicha({ params }: { params: Promise<{ jid: s
   return (
     <Casca usuario={{ nome: sessao.user.name, email: sessao.user.email }} titulo={`Pessoas · ${ficha.nome}`}>
       <div className="mx-auto max-w-6xl">
-        <Ficha f={ficha} />
+        <Ficha f={doNumero && !ficha.perfil ? { ...ficha, perfil } : ficha} />
       </div>
     </Casca>
   );

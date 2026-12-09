@@ -13,6 +13,7 @@ import { Alert, Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTit
 import { ContratarModal, type FormaAsaas, type TitularSalvo } from "@/componentes/cobranca/ContratarModal";
 import { CancelarModal } from "@/componentes/cobranca/CancelarModal";
 import { EscolherPlano, type Escolha } from "@/componentes/cobranca/EscolherPlano";
+import { NumerosExtras } from "@/componentes/cobranca/NumerosExtras";
 import { PacoteIa } from "@/componentes/cobranca/PacoteIa";
 import { CHAVE_PLANO_ESCOLHIDO } from "@/componentes/site/Plano";
 import { CATALOGO_PADRAO, precoComPromocao, precoNoCard, TEXTO_DO_PLANO, type PlanoDoCatalogo } from "@/lib/planosTeo";
@@ -51,7 +52,13 @@ interface Situacao {
   planos?: PlanoDoCatalogo[];
   pacote_ia?: boolean;
   pacote?: { nome: string; mensal_centavos: number; anual_centavos: number };
+  /** Números extras de WhatsApp (Multi WhatsApp F7) e o preço de cada um. */
+  numeros_extras?: number;
+  numero_extra?: { nome: string; mensal_centavos: number; anual_centavos: number; maximo: number };
 }
+
+/** Quantos WhatsApps cada plano já dá (apps/api/src/planos.ts, LIMITES_DO_PLANO). */
+const NUMEROS_DO_PLANO: Record<string, number> = { solo: 1, duo: 2, completo: 2 };
 
 const NOME_DA_FORMA: Record<FormaAsaas, string> = { CREDIT_CARD: "no cartão", PIX: "no Pix", BOLETO: "no boleto" };
 
@@ -215,7 +222,9 @@ export function Assinatura() {
   // O checkout cobra o plano e, se ficou ligado (Solo e Duo), o pacote: o valor na tela é o cobrado.
   const pacoteNoCheckout =
     (s.pacote_guardado ?? s.pacote_ia) && escolha.plano !== "completo" && s.pacote ? (escolha.ciclo === "anual" ? s.pacote.anual_centavos : s.pacote.mensal_centavos) : 0;
-  const precoEscolhido = precoComPromocao(doEscolhido, escolha.ciclo) + pacoteNoCheckout;
+  // Números extras guardados também entram no checkout (cobranca.ts soma `numeros_extras`).
+  const extrasNoCheckout = (s.numeros_extras ?? 0) * (s.numero_extra ? (escolha.ciclo === "anual" ? s.numero_extra.anual_centavos : s.numero_extra.mensal_centavos) : 0);
+  const precoEscolhido = precoComPromocao(doEscolhido, escolha.ciclo) + pacoteNoCheckout + extrasNoCheckout;
   const naGarantia = Boolean(s.garantia_ate && new Date(s.garantia_ate) > new Date());
   const forma = s.forma ? NOME_DA_FORMA[s.forma] : "";
   const selo = s.isento ? (
@@ -331,6 +340,21 @@ export function Assinatura() {
               ciclo={atual.ciclo}
               mensalCentavos={s.pacote.mensal_centavos}
               anualCentavos={s.pacote.anual_centavos}
+              isento={s.isento}
+              onMudou={(t) => (setAviso(t), void carregar())}
+            />
+          ) : null}
+
+          {/* Multi WhatsApp: mais um número na conta, para quem já assina ou é cortesia. */}
+          {podeTrocar && s.numero_extra ? (
+            <NumerosExtras
+              atuais={s.numeros_extras ?? 0}
+              plano={atual.plano}
+              ciclo={atual.ciclo}
+              mensalCentavos={s.numero_extra.mensal_centavos}
+              anualCentavos={s.numero_extra.anual_centavos}
+              maximo={s.numero_extra.maximo}
+              incluidos={NUMEROS_DO_PLANO[atual.plano] ?? 1}
               isento={s.isento}
               onMudou={(t) => (setAviso(t), void carregar())}
             />

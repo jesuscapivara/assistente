@@ -6,6 +6,7 @@ import { useCabecalhoNaPagina } from "./CascaContext";
 import { Avatar, MenuDaConta, type UsuarioDaCasca } from "./MenuDaConta";
 import { tituloDaPagina } from "./menu";
 import { ThemeToggle } from "./ThemeToggle";
+import { SeletorDePerfil } from "@/componentes/perfis/SeletorDePerfil";
 
 /**
  * Barra de cima. Reduzida de ro7/vm/frontend/src/components/Topbar.tsx: o título da
@@ -43,6 +44,8 @@ export function Topbar({ usuario, titulo }: { usuario: UsuarioDaCasca; titulo?: 
       )}
 
       <div className="flex shrink-0 items-center gap-1">
+        {/* Multi WhatsApp: de qual número é a tela (só com dois ou mais ligados). */}
+        <SeletorDePerfil />
         <ThemeToggle />
         <div className="relative md:hidden" ref={contaRef}>
           <button

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SeloDoPerfil } from "@/componentes/perfis/SeloDoPerfil";
 import { redirect } from "next/navigation";
 import { Badge } from "ui";
 import { Casca, EmptyState, PageHeader, Panel, PanelBody } from "@/componentes/casca";
@@ -62,11 +63,12 @@ export default async function PaginaPessoas({ searchParams }: { searchParams: Pr
             <PanelBody>
               <ul className="divide-y divide-[var(--color-border)]">
                 {lista.map((p) => (
-                  <li key={p.jid}>
-                    <Link href={`/pessoas/${encodeURIComponent(p.jid)}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--color-surface-hover)]">
+                  <li key={`${p.perfil ?? ""}${p.jid}`}>
+                    <Link href={`/pessoas/${encodeURIComponent(p.jid)}${p.perfil ? `?perfil=${p.perfil}` : ""}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--color-surface-hover)]">
                       <span className="min-w-0">
                         <span className="flex items-center gap-2">
                           <span className="truncate text-sm font-medium text-[var(--color-text-primary)]">{p.nome}</span>
+                          <SeloDoPerfil letra={p.perfil_letra} nome={p.perfil_nome} cor={p.perfil_cor} soLetra />
                           {p.importancia === "importante" ? <Badge variant="success">importante</Badge> : null}
                           {p.importancia === "silenciar" ? <Badge>silenciada</Badge> : null}
                           {p.espera_resposta ? <Badge variant="warning">espera você</Badge> : null}

@@ -4,7 +4,7 @@ import { AssineParaLigar, SemResposta } from "@/componentes/cobranca/AssineParaL
 import { lerAssinatura, precisaAssinar } from "@/lib/acesso";
 import type { DadosAgora } from "@/lib/app";
 import { lerApi, lerSessao } from "@/lib/sessao";
-import type { Agentes, Conexoes } from "@/lib/tipos";
+import type { Agentes, SituacaoWhatsApp } from "@/lib/tipos";
 import { Agora } from "./Agora";
 
 export const dynamic = "force-dynamic";
@@ -16,14 +16,16 @@ export const dynamic = "force-dynamic";
 export default async function Inicio() {
   const sessao = await lerSessao();
   if (!sessao) redirect("/entrar?volta=%2Finicio");
-  const [c, agentes, assinatura] = await Promise.all([
-    lerApi<Conexoes>("/api/teo/conexoes"),
+  const [w, agentes, assinatura] = await Promise.all([
+    lerApi<SituacaoWhatsApp>("/api/teo/assistente"),
     lerApi<Agentes>("/api/teo/agentes"),
     lerAssinatura(),
   ]);
   // No Completo o agente é opcional (o Teo responde no grupo dele): exigir aqui fazia laço com o Começar.
   const completo = assinatura?.plano === "completo";
-  if (c?.whatsapp.estado !== "conectado" || (!completo && !agentes?.conexoes.length)) redirect("/comecar");
+  // Multi WhatsApp: basta um número conectado (o escolhido pode estar pareando).
+  const algumConectado = w?.perfis ? w.perfis.some((p) => p.estado === "conectado") : w?.estado === "conectado";
+  if (!algumConectado || (!completo && !agentes?.conexoes.length)) redirect("/comecar");
   const dados = await lerApi<DadosAgora>("/api/teo/app/agora");
   const primeiroNome = sessao.user.name.trim().split(/\s+/)[0];
 

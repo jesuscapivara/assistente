@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SeloDoPerfil } from "@/componentes/perfis/SeloDoPerfil";
 import { redirect } from "next/navigation";
 import { Badge } from "ui";
 import { Casca, EmptyState, PageHeader, Panel, PanelBody, PanelHeader, PanelSubtitle, PanelTitle } from "@/componentes/casca";
@@ -71,12 +72,16 @@ export default async function PaginaAtividade() {
               <PanelBody>
                 {d.enviados.length ? (
                   <ul className="divide-y divide-[var(--color-border)]">
-                    {d.enviados.map((e) => (
-                      <li key={e.id} className="flex flex-col gap-1 px-4 py-3">
+                    {/* No modo "Todos", os números chegam um depois do outro: a tela ordena pela hora. */}
+                    {[...d.enviados].sort((a, b) => b.quando.localeCompare(a.quando)).map((e) => (
+                      <li key={`${e.perfil ?? ""}${e.id}`} className="flex flex-col gap-1 px-4 py-3">
                         <div className="flex items-baseline justify-between gap-3">
-                          <Link href={`/pessoas/${encodeURIComponent(e.jid)}`} className="text-sm font-medium text-[var(--color-text-primary)] hover:underline">
-                            {e.nome}
-                          </Link>
+                          <span className="flex min-w-0 items-center gap-2">
+                            <Link href={`/pessoas/${encodeURIComponent(e.jid)}${e.perfil ? `?perfil=${e.perfil}` : ""}`} className="truncate text-sm font-medium text-[var(--color-text-primary)] hover:underline">
+                              {e.nome}
+                            </Link>
+                            <SeloDoPerfil letra={e.perfil_letra} nome={e.perfil_nome} cor={e.perfil_cor} soLetra />
+                          </span>
                           <span className="shrink-0 text-caption text-[var(--color-text-secondary)]">{horario(e.quando)}</span>
                         </div>
                         <p className="line-clamp-3 text-sm text-[var(--color-text-secondary)]">{e.texto}</p>
@@ -104,10 +109,11 @@ export default async function PaginaAtividade() {
               <PanelBody>
                 {d.acoes.length ? (
                   <ul className="divide-y divide-[var(--color-border)]">
-                    {d.acoes.map((a, i) => (
+                    {[...d.acoes].sort((a, b) => b.criado_em.localeCompare(a.criado_em)).map((a, i) => (
                       <li key={i} className="flex items-baseline justify-between gap-3 px-4 py-2.5 text-sm">
                         <span className="min-w-0">
-                          <span className="text-[var(--color-text-primary)]">{FERRAMENTA[a.ferramenta] ?? a.ferramenta}</span>
+                          <span className="text-[var(--color-text-primary)]">{FERRAMENTA[a.ferramenta] ?? a.ferramenta}</span>{" "}
+                          <SeloDoPerfil letra={a.perfil_letra} nome={a.perfil_nome} cor={a.perfil_cor} soLetra className="align-middle" />
                           {a.ok ? null : <span className="text-[var(--color-text-secondary)]"> (não deu certo)</span>}
                           <span className="block truncate text-caption text-[var(--color-text-secondary)]">{a.resumo}</span>
                         </span>
