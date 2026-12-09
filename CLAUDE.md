@@ -71,6 +71,12 @@ branch nela.
   grupo antes dos outros canais. O grupo é chat do dono no processo da pessoa (`TEO_GRUPO_JID` em `jidsDoDono`): o que ela escreve é
   comando, o resto é ignorado. Não afrouxe o aquecimento, a capacidade por número, os tetos por hora nem a fila com intervalo, e o
   número da frota nunca escreve fora dos grupos 🤖 Teo: um bloqueio derrubaria o canal de muitos clientes.
+- **Multi WhatsApp** (plano em `docs/planos/PLANO-MULTI-WHATSAPP.md`): cada número da conta é um processo (perfil, com letra).
+  Com 2+ números, os ids levam a letra (`apps/api/src/perfil.ts`: entra no `avisar`, sai no `comando`), id sem letra vira pergunta,
+  e o comando com letra de outro número vai do principal ao dono dela por `/interno/encaminhar` (só dentro da conta). Avisos e grupo
+  são do principal (`central.ancora`), com "[Perfil]" na frente. O número secundário entra no grupo 🤖 Teo e manda comando como o
+  principal (pedido do Lucas, 09/12/2026); fora do grupo, a conversa entre os números do dono é ignorada, nunca comando. O MCP com
+  2+ números passa pelo agregador (`mcp_conta.ts`): escrita e envio exigem `perfil`. Não afrouxe essas travas.
 - No KoreOS Teo (`TEO_AVISOS_URL`), o `avisar` entrega primeiro à central de avisos do produto
   (`apps/api/src/central_avisos.ts`: Telegram do Teo, notificação do site, WhatsApp do KoreOS); só sem canal ligado
   cai no chat consigo mesmo. Os comandos que chegam por esses canais voltam ao assistente por `/interno/comando`.
