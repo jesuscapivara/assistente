@@ -48,6 +48,9 @@ export interface Assistente {
   perfil_cor: string;
   principal: boolean;
   ordem: number;
+  /** Número secundário que já entrou no grupo 🤖 Teo do principal (F9) e o LID dele lá. */
+  no_grupo_em?: Date | null;
+  lid?: string | null;
 }
 
 /** Cores dos perfis no site (tokens perfil-1 a perfil-5), na ordem em que são criados. */
@@ -510,12 +513,12 @@ export function webhookDe(a: Pick<Assistente, "porta">, host: string, token: str
 }
 
 /** Outro número ligado da mesma conta, como o processo precisa saber dele. */
-export type Irmao = Pick<Assistente, "id" | "numero" | "perfil_letra">;
+export type Irmao = Pick<Assistente, "id" | "numero" | "perfil_letra"> & { lid?: string | null };
 
 /** Os outros perfis ligados (pareando ou conectados) da conta deste assistente. */
 export async function perfisIrmaos(db: Pick<Db, "query">, a: Pick<Assistente, "id" | "user_id">): Promise<Irmao[]> {
   const r = await db.query<Irmao>(
-    `SELECT id, numero, perfil_letra FROM assistentes
+    `SELECT id, numero, perfil_letra, lid FROM assistentes
      WHERE user_id = $1 AND id <> $2 AND estado IN ('pareando', 'conectado') ORDER BY ordem, criado_em`,
     [a.user_id, a.id],
   );
@@ -524,7 +527,7 @@ export async function perfisIrmaos(db: Pick<Db, "query">, a: Pick<Assistente, "i
 
 /** O que o processo sabe da conta: mudou (número novo, apagado, trocado), ele reinicia. */
 export function assinaturaDaConta(irmaos: Irmao[]): string {
-  return irmaos.map((i) => `${i.id}:${i.numero ?? ""}:${i.perfil_letra ?? ""}`).join("|");
+  return irmaos.map((i) => `${i.id}:${i.numero ?? ""}:${i.perfil_letra ?? ""}:${i.lid ?? ""}`).join("|");
 }
 
 export function ambienteDoAssistente(
@@ -587,7 +590,8 @@ export function ambienteDoAssistente(
     TEO_PERFIL_LETRA: a.perfil_letra ?? "P",
     TEO_PERFIL_COR: a.perfil_cor ?? "perfil-1",
     TEO_PERFIS: String(1 + irmaos.length),
-    TEO_OUTROS_DONOS: irmaos.map((i) => i.numero).filter(Boolean).join(","),
+    // O número e, quando já está no grupo 🤖 Teo, o LID dele ali (o remetente no grupo vem por ele).
+    TEO_OUTROS_DONOS: irmaos.flatMap((i) => [i.numero, i.lid]).filter(Boolean).join(","),
     // O grupo "🤖 Teo": o que a pessoa escreve nele é comando, como no chat consigo mesmo.
     // Só o principal tem o grupo (F4): o comando de outro perfil chega por ele e é encaminhado.
     ...(a.grupo_teo && a.principal !== false ? { TEO_GRUPO_JID: a.grupo_teo } : {}),

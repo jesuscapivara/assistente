@@ -214,6 +214,24 @@ export function criarFrota(o: OpcoesFrota) {
   }
 
   const frota = {
+    /**
+     * Multi WhatsApp (F9): o número secundário da conta entra no grupo 🤖 Teo do principal, pelo
+     * mesmo convite e promoção a admin do número da frota (`entrarNoGrupo`). `tokenPrincipal` já
+     * decifrado; `secundario.token` cifrado, como na tabela. Devolve o LID dele no grupo (o
+     * remetente das mensagens dele ali), ou null se o grupo não deixou ler.
+     */
+    async colocarNoGrupo(tokenPrincipal: string, grupo: string, secundario: { numero: string; token: string }): Promise<string | null> {
+      await entrarNoGrupo(tokenPrincipal, grupo, { numero: secundario.numero, token: secundario.token } as NumeroDaFrota);
+      return (await membroDoGrupo(tokenPrincipal, grupo, secundario.numero))?.lid ?? null;
+    },
+
+    /** Tira o número secundário do grupo (apagado ou desconectado). Falhar não impede o resto. */
+    async tirarDoGrupo(tokenPrincipal: string, grupo: string, numero: string): Promise<void> {
+      const membro = await membroDoGrupo(tokenPrincipal, grupo, numero);
+      for (const alvo of [...new Set([membro?.lid, `${numero}@s.whatsapp.net`].filter((x): x is string => Boolean(x)))])
+        await chamar(tokenPrincipal, "/group/participant", { groupJid: grupo, action: "remove", Participants: [alvo] }).catch(() => undefined);
+    },
+
     /** Todos os números, com a carga e os envios (para o painel do admin). */
     async lista() {
       const r = await db.query<

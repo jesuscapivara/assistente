@@ -426,6 +426,7 @@ app.post<{ Body: { confirmacao?: string } }>("/api/teo/conta/excluir", async (re
  * metade: a pessoa tenta de novo e cada passo aguenta ser repetido.
  */
 async function desligarEApagarPerfil(a: Assistente): Promise<void> {
+  await tirarSecundarioDoGrupo(a);
   // Parado no banco antes de tudo: o vigia, a conciliação e o reinício automático não religam um
   // perfil que está sendo apagado (nem o que ficou pela metade, até a nova tentativa).
   await mudarEstado(db, a.id, "parado");
@@ -825,6 +826,7 @@ app.post<{ Body: { perfil?: string } }>("/api/teo/assistente/desconectar", async
   // O principal é a âncora da conta (grupo 🤖 Teo, avisos): com outro número ligado, ele fica.
   if (a.principal && (await assistentesDoUsuario(db, user.id)).some((p) => !p.principal && (p.estado === "pareando" || p.estado === "conectado")))
     return reply.code(409).send({ erro: "Este é o WhatsApp principal da conta. Desconecte antes os outros números." });
+  await tirarSecundarioDoGrupo(a);
   supervisor.parar(a.id);
   if (evolution) await evolution.sair(cofre.decifrar(a.token_instancia)).catch(() => null);
   await mudarEstado(db, a.id, "parado");
@@ -2120,6 +2122,50 @@ async function encaminharAoAssistente(id: string, m: { texto: string } | { audio
   });
 }
 
+/** O grupo 🤖 Teo não é conversa: fica fora da leitura do assistente (o principal e, desde a F9, o secundário). */
+async function grupoForaDaLeitura(a: Assistente, grupo: string) {
+  await noEsquema(a, async (d) => {
+    await d.query(
+      `INSERT INTO contatos (jid, nome, grupo, excluido) VALUES ($1, 'Teo KoreOS', TRUE, TRUE)
+       ON CONFLICT (jid) DO UPDATE SET excluido = TRUE, nome = 'Teo KoreOS', atualizado_em = now()`,
+      [grupo],
+    );
+  });
+}
+
+/**
+ * Multi WhatsApp (F9, Lucas: "é a mesma pessoa, deve reconhecer os comandos"): o número secundário
+ * conectado entra no grupo 🤖 Teo do principal, como admin, e o grupo sai da leitura dele. O LID dele
+ * no grupo vai para o principal (TEO_OUTROS_DONOS), que passa a aceitar dali os comandos.
+ */
+async function secundariosNoGrupo() {
+  const r = await db.query<Assistente & { grupo_principal: string; token_principal: string }>(
+    `SELECT s.*, p.grupo_teo AS grupo_principal, p.token_instancia AS token_principal
+       FROM assistentes s JOIN assistentes p ON p.user_id = s.user_id AND p.principal
+      WHERE NOT s.principal AND s.estado = 'conectado' AND s.numero IS NOT NULL AND s.no_grupo_em IS NULL
+        AND p.grupo_teo IS NOT NULL AND p.estado = 'conectado'
+      ORDER BY s.criado_em LIMIT 3`,
+  );
+  for (const s of r.rows) {
+    try {
+      await grupoForaDaLeitura(s, s.grupo_principal);
+      const lid = await frota.colocarNoGrupo(cofre.decifrar(s.token_principal), s.grupo_principal, { numero: s.numero!, token: s.token_instancia });
+      await db.query("UPDATE assistentes SET no_grupo_em = now(), lid = $2 WHERE id = $1", [s.id, lid]);
+      app.log.info({ assistente: s.id, lid: Boolean(lid) }, "número secundário entrou no grupo do Teo");
+    } catch (err) {
+      app.log.warn({ assistente: s.id, err: String(err).slice(0, 200) }, "número secundário não entrou no grupo do Teo");
+    }
+  }
+}
+
+/** Tira o número secundário do grupo do principal (desconectado ou apagado). */
+async function tirarSecundarioDoGrupo(a: Assistente) {
+  if (a.principal || !a.no_grupo_em || !a.numero) return;
+  const p = await assistenteDoUsuario(db, a.user_id);
+  if (p?.grupo_teo) await frota.tirarDoGrupo(cofre.decifrar(p.token_instancia), p.grupo_teo, a.numero).catch(() => undefined);
+  await db.query("UPDATE assistentes SET no_grupo_em = NULL, lid = NULL WHERE id = $1", [a.id]).catch(() => undefined);
+}
+
 // Frota de números do Teo e o grupo do Teo de cada pessoa ("✨ Teo KoreOS · Nome", frota.ts).
 const frota = criarFrota({
   db,
@@ -2127,14 +2173,7 @@ const frota = criarFrota({
   evolutionUrl: cfg.EVOLUTION_API_URL,
   admin: evolution,
   webhookDe: (id) => `http://${cfg.HOST_INTERNO}:${cfg.PORT}/interno/frota/${id}/${tokenMcpDe(cofre, `frota-${id}`)}`,
-  excluirDaLeitura: (a, grupo) =>
-    noEsquema(a, async (d) => {
-      await d.query(
-        `INSERT INTO contatos (jid, nome, grupo, excluido) VALUES ($1, 'Teo KoreOS', TRUE, TRUE)
-         ON CONFLICT (jid) DO UPDATE SET excluido = TRUE, nome = 'Teo KoreOS', atualizado_em = now()`,
-        [grupo],
-      );
-    }),
+  excluirDaLeitura: (a, grupo) => grupoForaDaLeitura(a, grupo),
   reiniciar: async (id) => {
     const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
     if (!a) return;
@@ -2420,6 +2459,7 @@ async function cuidarDaFrota() {
         app.log.warn({ assistente: a.id, err: erro }, "frota: montar o grupo falhou");
       }
     }
+    await secundariosNoGrupo();
   } catch (err) {
     app.log.warn({ err: String(err).slice(0, 200) }, "frota: rodada falhou");
   } finally {

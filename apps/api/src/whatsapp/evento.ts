@@ -23,6 +23,11 @@ export interface MensagemRecebida {
    * como LID, ou o LID quando veio como número. É o que junta as duas conversas.
    */
   jidAlternativo: string | null;
+  /**
+   * Todos os endereços de quem escreveu, quando o evento traz (`Sender` e `SenderAlt`: o LID e o
+   * número). No grupo 🤖 Teo é por eles que o principal reconhece o outro número do dono (F9).
+   */
+  remetentes?: string[];
 }
 
 type Obj = Record<string, unknown>;
@@ -118,6 +123,8 @@ export interface ReacaoRecebida {
   alvoId: string;
   /** O emoji; vazio quando a reação foi tirada. */
   emoji: string;
+  /** Os endereços de quem reagiu (LID e número), como em `MensagemRecebida.remetentes`. */
+  remetentes?: string[];
 }
 
 /**
@@ -137,6 +144,7 @@ export function lerReacao(payload: unknown): ReacaoRecebida | null {
   return {
     chatJid,
     deMim: info.IsFromMe === true || info.isFromMe === true,
+    remetentes: remetentesDe(info),
     alvoId,
     emoji: typeof campo(r, "text") === "string" ? String(campo(r, "text")).trim() : "",
   };
@@ -178,7 +186,13 @@ export function lerMensagem(payload: unknown): MensagemRecebida | null {
     enviadaEm: Number.isNaN(quando.getTime()) ? new Date() : quando,
     bruto: msg,
     jidAlternativo: grupo ? null : alternativo(chatJid, info, deMim),
+    remetentes: remetentesDe(info),
   };
+}
+
+/** `Sender` e `SenderAlt` sem o aparelho (":12" antes do @), para comparar com o número do dono. */
+function remetentesDe(info: Obj): string[] {
+  return [...new Set([str(info, "Sender", "sender"), str(info, "SenderAlt", "senderAlt"), str(info, "Participant")].filter((x): x is string => Boolean(x)).map((j) => j.replace(/:\d+(?=@)/, "")))];
 }
 
 /**

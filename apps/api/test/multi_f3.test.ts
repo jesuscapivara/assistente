@@ -161,6 +161,25 @@ describe.skipIf(!URL_TESTE)("travas no banco", () => {
     expect(await motivoDeDisparo(db, BIA, "Oi, tudo bem?", undefined, { conversas: [], frios: MAX_FRIOS_DIA })).toMatch(/nunca escreveram/);
   });
 
+  it("no grupo 🤖 Teo, o outro número do dono manda comando; um estranho, não (F9)", async () => {
+    const GRUPO = "120363000000000001@g.us";
+    const comandos: string[] = [];
+    const deps = {
+      db,
+      jidsDoDono: new Set(["5565999990000@s.whatsapp.net", GRUPO]),
+      outrosDonos: new Set(["5547900000025@s.whatsapp.net", "99887766554433@lid"]),
+      aoComando: async (t: string) => void comandos.push(t),
+    };
+    const noGrupo = (id: string, sender: string, texto: string) => ({
+      event: "Message",
+      data: { Info: { ID: id, Chat: GRUPO, Sender: sender, IsFromMe: false, IsGroup: true, PushName: "x", Timestamp: new Date().toISOString() }, Message: { conversation: texto } },
+    });
+    // Pelo LID, com o aparelho no endereço (":7"), como o grupo manda.
+    expect(await ingerir(noGrupo("G1", "99887766554433:7@lid", "feito E3"), deps)).toBe("comando");
+    expect(await ingerir(noGrupo("G2", "5565911112222@s.whatsapp.net", "ok 12"), deps)).toBe("ignorado");
+    expect(comandos).toEqual(["feito E3"]);
+  });
+
   it("a conversa entre os números do próprio dono não vira contato", async () => {
     const evento = {
       event: "Message",

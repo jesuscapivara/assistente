@@ -63,6 +63,11 @@ export function pareceAvisoDoTeo(texto: string): boolean {
   );
 }
 
+/** Quem escreveu é um dos outros números do dono (TEO_OUTROS_DONOS: número e LID no grupo)? */
+export function doOutroNumero(remetentes: string[] | undefined, outros: Set<string> | undefined): boolean {
+  return Boolean(outros?.size && remetentes?.some((j) => outros.has(j)));
+}
+
 export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Resultado> {
   if (tipoDoEvento(payload) === "HistorySync") {
     const n = await ingerirHistorico(payload, deps);
@@ -75,7 +80,9 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
   const reacao = lerReacao(payload);
   if (reacao) {
     // Reação tirada (emoji vazio) também passa: cancela o envio de um rascunho aprovado com 👍.
-    if (reacao.deMim && deps.jidsDoDono.has(reacao.chatJid) && deps.aoReacaoDoDono) {
+    // No grupo 🤖 Teo, a reação do outro número do dono vale como a dele (F9: "é a mesma pessoa").
+    const doDono = reacao.deMim || (reacao.chatJid.endsWith("@g.us") && doOutroNumero(reacao.remetentes, deps.outrosDonos));
+    if (doDono && deps.jidsDoDono.has(reacao.chatJid) && deps.aoReacaoDoDono) {
       await deps.aoReacaoDoDono(reacao.alvoId, reacao.emoji);
       return "reacao";
     }
@@ -92,8 +99,10 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
     // outra pessoa posta no grupo não vira origem de comando. A legenda da imagem do resumo também vale.
     if (!msg.deMim && msg.grupo && (msg.tipo === "texto" || msg.tipo === "imagem") && pareceAvisoDoTeo(msg.texto))
       await repo.guardarAvisoVisto(deps.db, msg.id, msg.texto).catch(() => undefined);
-    // O que o próprio assistente escreveu ali volta pelo webhook como "de mim".
-    if (!msg.deMim || (await repo.foiEnviadaPeloAssistente(deps.db, msg.id))) return "ignorado";
+    // O que o próprio assistente escreveu ali volta pelo webhook como "de mim". No grupo 🤖 Teo, o
+    // outro número do dono manda comando como ele (F9, Lucas: "é a mesma pessoa").
+    const doDono = msg.deMim || (msg.grupo && doOutroNumero(msg.remetentes, deps.outrosDonos));
+    if (!doDono || (await repo.foiEnviadaPeloAssistente(deps.db, msg.id))) return "ignorado";
     if (msg.tipo === "audio" && deps.aoComandoAudio) {
       await deps.aoComandoAudio(msg);
       return "comando";
