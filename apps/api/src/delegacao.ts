@@ -27,6 +27,7 @@ import * as repo from "./repo.js";
 import { TetoDeIaAtingido } from "./teto_ia.js";
 import { avaliarGolpe } from "./vigia.js";
 import type { Evolution } from "./whatsapp/evolution.js";
+import { dentroDaJanela, lerJanela } from "./janela_envio.js";
 
 export const NIVEIS_DELEGACAO = ["observar", "rascunho", "autonomo"] as const;
 export type NivelDelegacao = (typeof NIVEIS_DELEGACAO)[number];
@@ -515,6 +516,9 @@ export async function processarDelegacao(deps: DepsDelegacao, d: Delegacao): Pro
   if (await encerrarSeVenceu(deps, d, agora)) return false;
   // Fora do horário o Teo espera: o que chegar à noite vira um lote só, de manhã.
   if (!dentroDoHorario(d, agora, deps.fuso)) return false;
+  // No autônomo, o horário de silêncio do número (janela_envio.ts) também segura o lote: decidir
+  // agora daria uma resposta que o banco recusaria e ficaria velha até a manhã.
+  if (d.nivel === "autonomo" && !dentroDaJanela(agora, deps.fuso, await lerJanela(deps.db))) return false;
 
   const mensagens = await lerLote(deps.db, d);
   if (!mensagens.length) return false;
@@ -715,6 +719,7 @@ async function porQueNaoSaiu(deps: DepsDelegacao, d: Delegacao, agora: Date): Pr
   if (atual.pausada) return "delegação pausada";
   if (atual.nivel !== "autonomo") return "o nível mudou";
   if (!dentroDoHorario(atual, agora, deps.fuso)) return "fora do horário combinado";
+  if (!dentroDaJanela(agora, deps.fuso, await lerJanela(deps.db))) return "fora do horário de envio deste número";
   const n = await deps.db.query<{ hora: number; dia: number }>(
     `SELECT count(*) FILTER (WHERE decidido_em > now() - interval '1 hour')::int AS hora, count(*)::int AS dia
      FROM rascunhos WHERE delegacao_id = $1 AND status = 'enviado' AND decidido_em > now() - interval '1 day'`,

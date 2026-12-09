@@ -6,6 +6,12 @@ import { lerHistorico, lerMensagem, lerReacao, tipoDoEvento, type MensagemRecebi
 export interface DepsIngestao {
   db: Db;
   jidsDoDono: Set<string>;
+  /**
+   * Os outros números do mesmo dono (Multi WhatsApp, `TEO_OUTROS_DONOS`): a conversa entre o número
+   * pessoal e o da empresa não vira contato nem conversa em nenhum dos dois. Não é canal de comando:
+   * o que sai do número da empresa para o pessoal pode ser de quem atende por ele.
+   */
+  outrosDonos?: Set<string>;
   /** Comando no canal de controle (o chat consigo mesmo). */
   aoComando(texto: string, msg: MensagemRecebida): Promise<void>;
   /** O dono reagiu a uma mensagem no chat dele (consigo mesmo ou o grupo 🤖 Teo). */
@@ -100,6 +106,7 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
     ? await repo.registrarApelido(deps.db, msg.chatJid, msg.jidAlternativo)
     : await repo.resolverJid(deps.db, msg.chatJid);
   const m = { ...msg, chatJid };
+  if (deps.outrosDonos?.size && [chatJid, msg.chatJid, msg.jidAlternativo].some((j) => j && deps.outrosDonos!.has(j))) return "ignorado";
 
   const contato = await repo.garantirContato(deps.db, chatJid, {
     grupo: m.grupo,
@@ -181,7 +188,7 @@ async function guardarArquivoDoDono(msg: MensagemRecebida, deps: DepsIngestao): 
  * Histórico do pareamento. Vem em vários eventos, às vezes com milhares de mensagens:
  * grava em lote, sem transcrever áudio antigo e sem extrair compromisso velho.
  */
-export async function ingerirHistorico(payload: unknown, deps: Pick<DepsIngestao, "db" | "jidsDoDono">): Promise<number> {
+export async function ingerirHistorico(payload: unknown, deps: Pick<DepsIngestao, "db" | "jidsDoDono" | "outrosDonos">): Promise<number> {
   const { mensagens, nomes, pares } = lerHistorico(payload);
   // Primeiro os pares LID ↔ número: a conversa que chegou pelo LID já é gravada no
   // número, e o nome que veio para um serve para o outro.
@@ -198,6 +205,7 @@ export async function ingerirHistorico(payload: unknown, deps: Pick<DepsIngestao
   for (const msg of mensagens) {
     if (deps.jidsDoDono.has(msg.chatJid)) continue;
     const chatJid = await repo.resolverJid(deps.db, msg.chatJid);
+    if (deps.outrosDonos?.has(chatJid) || deps.outrosDonos?.has(msg.chatJid)) continue;
     let excluido = excluidos.get(chatJid);
     if (excluido === undefined) {
       const c = await repo.garantirContato(deps.db, chatJid, {

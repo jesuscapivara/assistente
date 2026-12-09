@@ -69,6 +69,15 @@ const Esquema = z.object({
   MICROSOFT_CONTAS: z.string().optional(),
   // O grupo "🤖 Teo" desta pessoa (o produto passa, `frota.ts`).
   TEO_GRUPO_JID: z.string().optional(),
+  // Perfil deste número na conta (Multi WhatsApp, perfil.ts; o produto passa). TEO_PERFIS conta os
+  // números ligados da conta: com 2 ou mais, os ids levam a letra. TEO_OUTROS_DONOS são os números
+  // dos outros perfis: a conversa entre os números do próprio dono não vira contato.
+  TEO_PERFIL_ID: z.string().optional(),
+  TEO_PERFIL_NOME: z.string().optional(),
+  TEO_PERFIL_LETRA: z.string().optional(),
+  TEO_PERFIL_COR: z.string().optional(),
+  TEO_PERFIS: z.coerce.number().int().min(1).default(1),
+  TEO_OUTROS_DONOS: z.string().default(""),
   // Plano no KoreOS Teo (o produto passa): o limite de uso das perguntas no WhatsApp, em % do
   // custo (franquia.ts). Solo e Duo desviam o complexo para o agente da pessoa; Completo responde.
   TEO_PLANO: z.enum(["solo", "duo", "completo"]).default("solo"),
@@ -180,6 +189,18 @@ export function jidsDoDono(cfg: Pick<Config, "DONO_NUMERO" | "DONO_LIDS"> & { TE
   for (const lid of cfg.DONO_LIDS.split(",")) {
     const v = lid.trim();
     if (v) jids.add(v.includes("@") ? v : `${v}@lid`);
+  }
+  return jids;
+}
+
+/** Os números (e LIDs) dos outros perfis da conta: conversa entre eles não é gravada. */
+export function outrosDonos(cfg: { TEO_OUTROS_DONOS?: string }): Set<string> {
+  const jids = new Set<string>();
+  for (const x of (cfg.TEO_OUTROS_DONOS ?? "").split(",")) {
+    const v = x.trim();
+    if (!v) continue;
+    if (v.includes("@")) jids.add(v);
+    else if (/^\d+$/.test(v)) jids.add(`${v}@s.whatsapp.net`);
   }
   return jids;
 }

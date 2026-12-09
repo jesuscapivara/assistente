@@ -51,6 +51,7 @@ import type { Db } from "./db.js";
 import { funil, registrarEvento } from "./medicao.js";
 import { ESCOPOS_GOOGLE_PRODUTO } from "./escopos_google.js";
 import { consultarEventos, criarRegistro } from "./registro.js";
+import { gravarJanela, janelaEmTexto, lerJanela, validarJanela } from "./janela_envio.js";
 
 const cfg = z
   .object({
@@ -1153,6 +1154,28 @@ app.post<{ Body: Pastas }>("/api/teo/ajustes/pastas", async (req, reply) => {
   return { ok: true };
 });
 
+// Horário de silêncio do número (janela_envio.ts): até quando ele responde sozinho. Por perfil,
+// como o resto de Ajustes (assistenteDaSessao lê o perfil escolhido).
+app.get("/api/teo/ajustes/silencio", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  reply.header("Cache-Control", "no-store");
+  const j = await noEsquema(a, (d) => lerJanela(d));
+  return { ...j, texto: janelaEmTexto(j) };
+});
+
+app.put<{ Body: { hora_inicio?: unknown; hora_fim?: unknown; dias?: unknown } }>("/api/teo/ajustes/silencio", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const j = validarJanela(req.body ?? {});
+  if (typeof j === "string") return reply.code(400).send({ erro: `Não gravei: ${j}.` });
+  await noEsquema(a, (d) => gravarJanela(d, j)).catch(() => {
+    throw Object.assign(new Error("O Teo deste número ainda está iniciando. Tente de novo em um minuto."), { statusCode: 409 });
+  });
+  return { ...j, texto: janelaEmTexto(j) };
+});
+
 app.post<{ Body: { url?: string } }>("/api/teo/ajustes/webhook", async (req, reply) => {
   const a = await assistenteDaSessao(req, reply);
   if (!a) return;
@@ -2068,6 +2091,8 @@ async function vigiarConexoes() {
   }
 }
 setInterval(() => void vigiarConexoes(), 3 * 60_000).unref();
+// Multi WhatsApp: número novo, apagado ou trocado na conta reinicia os outros perfis (F3).
+setInterval(() => void supervisor.conferirContas().catch((err) => app.log.warn({ err: String(err) }, "conferir contas falhou")), 60_000).unref();
 
 // Frota: a cada minuto confere os números, monta o grupo do Teo de quem ainda não tem e conclui
 // o que ficou pela metade (criação falhou: 30 min para tentar de novo; etapa depois: 5 min).

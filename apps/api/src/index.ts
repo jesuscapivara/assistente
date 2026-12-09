@@ -7,7 +7,8 @@ import { direitosDe, type Direitos } from "./planos.js";
 import { iniciarAgenda, type TarefaDiaria } from "./agenda.js";
 import { enviarAgendados, responderSozinho } from "./autonomia.js";
 import { desenharCartao, planoDoCartao } from "./cartao.js";
-import { expediente, googleLigado, jidsDoDono, lerConfig, urlInterna } from "./config.js";
+import { expediente, googleLigado, jidsDoDono, lerConfig, outrosDonos, urlInterna } from "./config.js";
+import { comLetra, idSemLetra, perfilDoAmbiente, semLetra } from "./perfil.js";
 import { aprenderComCorrecoes, estudar } from "./conhecer.js";
 import { mimeDaMidia, mimePeloNome, nomeDoArquivo } from "./arquivos.js";
 
@@ -53,6 +54,9 @@ import { ehOiDoGrupo } from "./frota.js";
 import { conversaDelegada, iniciarDelegacoes, simulacaoEmTexto, simularDelegacao, type DepsDelegacao } from "./delegacao.js";
 
 const cfg = lerConfig();
+// Perfil deste número na conta (Multi WhatsApp, perfil.ts) e os outros números do mesmo dono.
+const perfil = perfilDoAmbiente(cfg);
+const outrosDonosDaConta = outrosDonos(cfg);
 const db = abrirDb(cfg.DATABASE_URL);
 const aplicadas = await migrar(db);
 
@@ -162,7 +166,9 @@ async function espelharFala(texto: string, origem: "grupo" | "telegram"): Promis
 }
 const doGrupo = (jid: string) => Boolean(cfg.TEO_GRUPO_JID && jid === cfg.TEO_GRUPO_JID);
 
-async function avisar(texto: string, refs = ""): Promise<void> {
+async function avisar(textoSemLetra: string, refs = ""): Promise<void> {
+  // Conta com dois números: os ids levam a letra deste perfil ("ok E12"), num ponto só (perfil.ts).
+  const texto = comLetra(textoSemLetra, perfil);
   // Com espelho, vai pela central (grupo) e pelo Telegram; sem ele, por um só.
   const pelaCentralFoi = await pelaCentral(texto);
   if (peloTelegram) {
@@ -204,7 +210,10 @@ async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "
     if (!emoji || !["👍", "✅"].some((e) => emoji.startsWith(e))) await avisar(`↩️ Não enviei o #${pendente.rascunho}.`);
   }
   if (!emoji) return;
-  const aviso = await repo.textoDoAviso(db, alvoId);
+  const guardado = await repo.textoDoAviso(db, alvoId);
+  // O aviso foi guardado com a letra do perfil; de outro perfil, este processo não age.
+  const limpo = guardado ? semLetra(guardado, perfil) : null;
+  const aviso = limpo && "texto" in limpo ? limpo.texto : null;
   const r = aviso ? comandoDaReacao(aviso, emoji) : null;
   app.log.info(
     { canal, emoji, avisoGuardado: Boolean(aviso), resultado: r ? ("enviar" in r ? "enviar" : "comando" in r ? r.comando.split(" ")[0] : "varias") : "nada" },
@@ -219,12 +228,12 @@ async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "
     const timer = setTimeout(() => {
       enviosPorReacao.delete(alvoId);
       // O mesmo caminho do "ok N" digitado: executarEnvio, com todas as travas.
-      void comando(`ok ${r.enviar}`).catch((err) => log({ err: String(err), rascunho: r.enviar }, "envio por reação falhou"));
+      void comando(`ok ${r.enviar}`, true).catch((err) => log({ err: String(err), rascunho: r.enviar }, "envio por reação falhou"));
     }, ESPERA_REACAO_MS);
     enviosPorReacao.set(alvoId, { timer, rascunho: r.enviar });
     return;
   }
-  if ("comando" in r && !r.comando.startsWith("feito ")) return comando(r.comando);
+  if ("comando" in r && !r.comando.startsWith("feito ")) return comando(r.comando, true);
   if ("comando" in r) {
     const id = Number(r.comando.split(" ")[1]);
     if (await repo.concluirPorReacao(db, id)) await avisar(`✅ #${id} feito.`);
@@ -487,12 +496,21 @@ async function respostaAoConvite(texto: string): Promise<boolean> {
   return true;
 }
 
-async function comando(texto: string): Promise<void> {
+/** `interno`: veio de uma reação já resolvida neste processo (o id é daqui, sem letra). */
+async function comando(texto: string, interno = false): Promise<void> {
   // Quem já tem o 🤖 é o próprio assistente (o id pode não ter vindo na resposta do envio).
   if (texto.startsWith("🤖")) return;
   // O "oi" que a montagem do grupo manda pelo número da pessoa (frota.ts) não é pedido dela.
   if (ehOiDoGrupo(texto)) return;
   await repo.registrarFala(db, "dono", texto).catch(() => undefined);
+  // Conta com dois números: "ok E12" é deste perfil, "ok P12" de outro (o produto roteia antes de
+  // chegar aqui) e "ok 12" é ambíguo. Nada é executado sem saber de qual número é.
+  const s = interno ? { texto } : semLetra(texto, perfil);
+  if ("outra" in s) return avisar(`ℹ️ Esse id é do WhatsApp *${s.outra}*, não deste (${perfil.nome}). Nada foi feito por aqui.`);
+  const ambiguo = interno ? null : idSemLetra(s.texto, perfil);
+  if (ambiguo)
+    return avisar(`❓ Você tem mais de um WhatsApp no Teo. De qual é o ${ambiguo}? Responda com a letra, por exemplo \`${s.texto.trim().split(/\s+/)[0]} ${perfil.letra}${ambiguo}\` para o ${perfil.nome}.`);
+  texto = s.texto;
   try {
     if (await respostaAoConvite(texto)) return;
     await tratarComando(depsControle, texto);
@@ -579,6 +597,7 @@ const app = criarServidor({
     ingerir(payload, {
       db,
       jidsDoDono: jidsDoDono(cfg),
+      outrosDonos: outrosDonosDaConta,
       aoComando: (texto, msg) => (doGrupo(msg.chatJid) && void espelharFala(texto, "grupo"), comando(texto)),
       // ✅ ou 👍 num lembrete marca a tarefa como feita, pelo mesmo comando do texto (Douglas, 01/12/2026).
       aoReacaoDoDono: (alvoId, emoji) => reacaoDoDono(alvoId, emoji, "whatsapp"),
