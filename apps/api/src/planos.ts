@@ -60,13 +60,28 @@ export function temPacote(plano: Plano, pacote: boolean): boolean {
   return pacote && plano !== "completo";
 }
 
-/** O valor da assinatura no Asaas: o plano mais o pacote, se houver. */
-export function valorDaAssinatura(plano: Plano, ciclo: Ciclo, pacote: boolean): number {
-  return precoCentavos(plano, ciclo) + (temPacote(plano, pacote) ? precoDoPacote(ciclo) : 0);
+/**
+ * Número extra de WhatsApp (Multi WhatsApp F7, 09/12/2026; roadmap: +R$ 29 em qualquer plano): soma um
+ * número ao limite do plano (`numerosDaConta`). No anual, também a 10 mensais.
+ */
+export const NUMERO_EXTRA = { nome: "Número extra de WhatsApp", mensalCentavos: 2900 };
+
+export function precoDoNumeroExtra(ciclo: Ciclo): number {
+  return ciclo === "anual" ? NUMERO_EXTRA.mensalCentavos * MESES_PAGOS_NO_ANUAL : NUMERO_EXTRA.mensalCentavos;
 }
 
-export function receitaMensalComPacote(plano: Plano, ciclo: Ciclo, pacote: boolean): number {
-  const total = valorDaAssinatura(plano, ciclo, pacote);
+/** "Solo + Teo responde no WhatsApp + 1 número extra", para a descrição no Asaas. */
+export function nomeDaAssinatura(plano: Plano, pacote: boolean, extras = 0): string {
+  return `${PLANOS[plano].nome}${temPacote(plano, pacote) ? ` + ${PACOTE_IA.nome}` : ""}${extras > 0 ? ` + ${extras} ${extras === 1 ? "número extra" : "números extras"}` : ""}`;
+}
+
+/** O valor da assinatura no Asaas: o plano mais o pacote, se houver, e os números extras. */
+export function valorDaAssinatura(plano: Plano, ciclo: Ciclo, pacote: boolean, extras = 0): number {
+  return precoCentavos(plano, ciclo) + (temPacote(plano, pacote) ? precoDoPacote(ciclo) : 0) + Math.max(0, extras) * precoDoNumeroExtra(ciclo);
+}
+
+export function receitaMensalComPacote(plano: Plano, ciclo: Ciclo, pacote: boolean, extras = 0): number {
+  const total = valorDaAssinatura(plano, ciclo, pacote, extras);
   return ciclo === "anual" ? Math.round(total / 12) : total;
 }
 

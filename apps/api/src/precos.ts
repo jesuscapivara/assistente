@@ -7,7 +7,7 @@
  * virar Solo): ele vai na referência da assinatura no Asaas (cobranca.ts) e o valor é só o que se cobra.
  */
 import type { Db } from "./db.js";
-import { catalogo, ehCiclo, ehPlano, PLANOS, precoCentavos, precoDoPacote, temPacote, type Ciclo, type Plano } from "./planos.js";
+import { catalogo, ehCiclo, ehPlano, PLANOS, precoCentavos, precoDoNumeroExtra, precoDoPacote, temPacote, type Ciclo, type Plano } from "./planos.js";
 
 export interface Promocao {
   plano: Plano;
@@ -160,9 +160,9 @@ export function criarPrecos(db: Db) {
     return v && v > 0 && v < cheio ? v : cheio;
   }
 
-  /** O valor da assinatura (plano com promoção + pacote), sem cupom. */
-  function valor(plano: Plano, ciclo: Ciclo, pacote: boolean, agora = new Date()): number {
-    return precoDoPlano(plano, ciclo, agora) + (temPacote(plano, pacote) ? precoDoPacote(ciclo) : 0);
+  /** O valor da assinatura (plano com promoção + pacote + números extras), sem cupom. */
+  function valor(plano: Plano, ciclo: Ciclo, pacote: boolean, agora = new Date(), extras = 0): number {
+    return precoDoPlano(plano, ciclo, agora) + (temPacote(plano, pacote) ? precoDoPacote(ciclo) : 0) + Math.max(0, extras) * precoDoNumeroExtra(ciclo);
   }
 
   /** O catálogo da tela, com o preço promocional de cada plano (null: sem promoção). */

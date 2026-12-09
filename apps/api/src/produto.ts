@@ -1470,12 +1470,13 @@ app.get("/api/teo/assinatura", async (req, reply) => {
 
 // Quanto a troca de plano (ou o pacote) custa hoje: a diferença proporcional, para a tela mostrar
 // antes de a pessoa confirmar.
-app.get<{ Querystring: { plano?: string; ciclo?: string; pacote?: string } }>("/api/teo/assinatura/previa", async (req, reply) => {
+app.get<{ Querystring: { plano?: string; ciclo?: string; pacote?: string; extras?: string } }>("/api/teo/assinatura/previa", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   reply.header("Cache-Control", "no-store");
   const pacote = req.query.pacote === undefined ? undefined : req.query.pacote === "1";
-  const r = await cobranca.previaDaTroca(user.id, req.query.plano, req.query.ciclo, pacote).catch(() => null);
+  const extras = req.query.extras === undefined ? undefined : Number(req.query.extras);
+  const r = await cobranca.previaDaTroca(user.id, req.query.plano, req.query.ciclo, pacote, extras).catch(() => null);
   return r ?? reply.code(400).send({ erro: "Plano inválido." });
 });
 
@@ -1642,6 +1643,36 @@ app.post<{ Body: { ativo?: unknown } }>("/api/teo/assinatura/pacote", async (req
   });
   if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
   req.log.info({ usuario: user.id, pacote: r.pacote_ia }, "pacote do Teo mudou");
+  await reiniciarNoPlanoNovo(user.id);
+  return r;
+});
+
+// Números extras de WhatsApp (Multi WhatsApp F7): comprar cobra o proporcional do período, como o pacote;
+// diminuir com mais números ligados do que o novo limite é recusado (a mesma regra da troca de plano).
+app.post<{ Body: { quantos?: unknown } }>("/api/teo/assinatura/numero-extra", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
+  const quantos = Number(req.body?.quantos);
+  const atuais = (await db.query<{ n: number }>("SELECT numeros_extras AS n FROM assinaturas WHERE usuario_id = $1", [user.id])).rows[0]?.n ?? 0;
+  if (Number.isInteger(quantos) && quantos < atuais) {
+    const novoLimite = (await limiteDeNumeros(db, user.id)) - (atuais - quantos);
+    const ligados = (await assistentesDoUsuario(db, user.id)).filter((a) => a.estado === "conectado" || a.estado === "pareando");
+    if (ligados.length > novoLimite) {
+      const sobra = ligados.length - novoLimite;
+      return reply.code(409).send({
+        code: "NUMEROS_DEMAIS",
+        message: `Com ${quantos} ${quantos === 1 ? "número extra" : "números extras"}, a conta fica com ${novoLimite} ${novoLimite === 1 ? "número" : "números"}, e tem ${ligados.length} ligados. Desconecte ${sobra === 1 ? "um deles" : `${sobra} deles`} antes.`,
+      });
+    }
+  }
+  const r = await cobranca.mudarNumerosExtras(user.id, quantos, { remoteIp: ipDoCliente(req) }).catch((err) => {
+    req.log.warn({ err: String(err).slice(0, 200) }, "número extra falhou");
+    return erroDeCobranca(err, "Não consegui mudar");
+  });
+  if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
+  req.log.info({ usuario: user.id, extras: r.numeros_extras }, "números extras do Teo mudaram");
+  // O limite novo vale já: o número que estava fora do plano sobe, e os outros leem os direitos novos.
   await reiniciarNoPlanoNovo(user.id);
   return r;
 });
