@@ -59,7 +59,18 @@ export const PARECIDO = 0.7;
  * conta contra ele mesmo. Canal fica de fora: publicar no próprio canal é um-para-muitos
  * por natureza e já só sai pelo sim do dono.
  */
-export async function motivoDeDisparo(db: Pick<Db, "query">, jid: string, texto: string, rascunhoId?: number): Promise<string | null> {
+/**
+ * O que os outros números da mesma conta já mandaram (Multi WhatsApp F6): o produto conta nos schemas
+ * deles e passa aqui, para um disparo não se esconder dividido entre os números. `conversas` são os
+ * números (a parte antes do @) que receberam texto parecido; `frios`, quantas pessoas que nunca
+ * escreveram receberam mensagem hoje.
+ */
+export interface DisparoFora {
+  conversas: string[];
+  frios: number;
+}
+
+export async function motivoDeDisparo(db: Pick<Db, "query">, jid: string, texto: string, rascunhoId?: number, fora?: DisparoFora): Promise<string | null> {
   const c = await db.query<{ canal: boolean; grupo: boolean; escreveu: boolean }>(
     `SELECT c.canal, c.grupo, EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = c.jid AND NOT m.de_mim) AS escreveu
      FROM contatos c WHERE c.jid = $1`,
@@ -77,7 +88,9 @@ export async function motivoDeDisparo(db: Pick<Db, "query">, jid: string, texto:
          AND ((r.status = 'enviado' AND r.decidido_em > now() - interval '24 hours') OR (r.status = 'aguardando' AND r.criado_em > now() - interval '24 hours'))`,
       [jid, rascunhoId ?? null],
     );
-    const outras = new Set(r.rows.filter((x) => semelhanca(texto, x.texto) >= PARECIDO).map((x) => x.chat_jid));
+    const numero = (j: string) => j.split("@")[0];
+    const outras = new Set(r.rows.filter((x) => semelhanca(texto, x.texto) >= PARECIDO).map((x) => numero(x.chat_jid)));
+    for (const n of fora?.conversas ?? []) if (n !== numero(jid)) outras.add(n);
     if (outras.size >= MAX_MESMO_TEXTO) return `${RECUSA} (texto parecido já foi para ${outras.size} outras conversas nas últimas 24 h.)`;
   }
 
@@ -90,7 +103,8 @@ export async function motivoDeDisparo(db: Pick<Db, "query">, jid: string, texto:
          AND NOT EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = r.chat_jid AND NOT m.de_mim)`,
       [jid],
     );
-    if (r.rows[0].n >= MAX_FRIOS_DIA) return `${RECUSA} (já foram mensagens para ${r.rows[0].n} pessoas que nunca escreveram a você hoje.)`;
+    const n = r.rows[0].n + (fora?.frios ?? 0);
+    if (n >= MAX_FRIOS_DIA) return `${RECUSA} (já foram mensagens para ${n} pessoas que nunca escreveram a você hoje.)`;
   }
   return null;
 }

@@ -11,6 +11,7 @@ import { dentroDaJanela, gravarJanela, janelaEmTexto, lerJanela, segurarAviso, s
 import { pareceAvisoDoTeo } from "../src/ingestao.js";
 import { comLetra, idSemLetra, perfilDoAmbiente, semLetra } from "../src/perfil.js";
 import * as repo from "../src/repo.js";
+import { MAX_FRIOS_DIA, motivoDeDisparo } from "../src/anti_disparo.js";
 
 const SP = "America/Sao_Paulo";
 const EMPRESA = perfilDoAmbiente({ TEO_PERFIL_LETRA: "E", TEO_PERFIL_NOME: "Empresa", TEO_PERFIS: 2 });
@@ -140,6 +141,21 @@ describe.skipIf(!URL_TESTE)("travas no banco", () => {
     // O dono acabou de escrever: a resposta é dele, sai na hora.
     await repo.registrarFala(db, "dono", "quem me escreveu?");
     expect(await segurarAviso(db, "Ninguém novo.", "", new Date(), SP)).toBe(false);
+  });
+
+  it("anti-disparo soma o que os outros números da conta mandaram (F6)", async () => {
+    const BIA = "5565944445555@s.whatsapp.net";
+    await repo.garantirContato(db, BIA, { grupo: false });
+    const modelo = "Olá! Temos uma promoção especial de fim de ano para você, aproveite hoje mesmo.";
+    // Sozinho, este número não mandou nada parecido: passa.
+    expect(await motivoDeDisparo(db, BIA, modelo)).toBeNull();
+    // Os outros números já mandaram o mesmo texto para 3 conversas: o disparo dividido é barrado.
+    const fora = { conversas: ["5565900000001", "5565900000002", "5565900000003"], frios: 0 };
+    expect(await motivoDeDisparo(db, BIA, modelo, undefined, fora)).toMatch(/disparo em massa/);
+    // A mesma pessoa no outro número não conta como outra conversa.
+    expect(await motivoDeDisparo(db, BIA, modelo, undefined, { conversas: ["5565944445555", "5565900000001"], frios: 0 })).toBeNull();
+    // Gente que nunca escreveu: os frios dos outros números entram na conta do dia.
+    expect(await motivoDeDisparo(db, BIA, "Oi, tudo bem?", undefined, { conversas: [], frios: MAX_FRIOS_DIA })).toMatch(/nunca escreveram/);
   });
 
   it("a conversa entre os números do próprio dono não vira contato", async () => {

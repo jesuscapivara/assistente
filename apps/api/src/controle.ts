@@ -36,6 +36,8 @@ export interface DepsControle {
    * pessoal), sem limite.
    */
   franquia?: { limites: Limites; desviar: boolean; pacote?: boolean } | null;
+  /** Gasto de IA dos outros números da conta desde a data (Multi WhatsApp F6): a franquia soma. */
+  gastoFora?: (desde: Date) => Promise<number>;
   /** Resumo dos grupos acompanhados (grupos_resumo.ts), para o comando "grupos". */
   resumoDosGrupos?(): Promise<string>;
   db: Db;
@@ -1059,7 +1061,7 @@ async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
   if (deps.franquia?.desviar) return deps.avisar(mensagemDoAgente(texto, "plano") + (await conviteDoPacote(deps.db, deps.fuso).catch(() => "")));
   // Completo: acabou o uso (do dia ou da semana), nem chama o modelo.
   if (deps.franquia) {
-    const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites);
+    const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites, undefined, deps.gastoFora);
     if (s.esgotado)
       // Com o pacote (Solo e Duo), passou do uso, volta ao agente da pessoa; no Completo, espera.
       return deps.avisar(
@@ -1079,7 +1081,7 @@ async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
   await aviso0;
   // A resposta que cruzou os 80% ganha o aviso no fim, uma vez por janela.
   const aviso = deps.franquia
-    ? await avisoDeOitenta(deps.db, await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites), deps.fuso).catch(() => "")
+    ? await avisoDeOitenta(deps.db, await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites, undefined, deps.gastoFora), deps.fuso).catch(() => "")
     : "";
   await deps.avisar(resposta + aviso);
   // Depois de responder: o dono não espera por isto.
@@ -1114,7 +1116,7 @@ export async function responderPedido(
   if (deps.franquia?.desviar) return mensagemDoAgente(texto, "plano");
   // O limite de uso vale também pela tela (que chama esta função direto, sem `atenderPedido`).
   if (deps.franquia) {
-    const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites);
+    const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites, undefined, deps.gastoFora);
     if (s.esgotado) return deps.franquia.pacote ? mensagemDoAgente(texto, "franquia", quandoVolta(s, deps.fuso)) : mensagemDeUsoEsgotado(s, deps.fuso);
   }
   const perfil = repo.perfilEmTexto(await repo.lerPerfil(deps.db));

@@ -25,7 +25,7 @@ import {
   type Arquivo,
 } from "./arquivos_nuvem.js";
 import type { Microsoft } from "./ferramentas_microsoft.js";
-import { MAX_FRIOS_DIA, motivoDeDisparo } from "./anti_disparo.js";
+import { MAX_FRIOS_DIA, motivoDeDisparo, type DisparoFora } from "./anti_disparo.js";
 import { faixasLivres, ocupadoNasAgendas } from "./horarios.js";
 import { lerVoz, vozEmInstrucoes } from "./voz.js";
 import { dataComAno } from "./formato.js";
@@ -62,6 +62,8 @@ import * as dlg from "./delegacao.js";
 
 export interface DepsMcp {
   db: Db;
+  /** O que os outros números da conta já mandaram (o produto passa, `X-Teo-Disparo-Fora`): o anti-disparo soma. */
+  disparoFora?: DisparoFora;
   /** Transcreve áudio de grupo não acompanhado na hora da leitura (audio_pendente.ts). */
   transcreverAudio?: Transcrever;
   dono: string;
@@ -762,7 +764,7 @@ const FERRAMENTAS = [
       if (c.canal && arquivo && !/^(image|video|audio)\//.test(arquivo.mimetype))
         return `Canal do WhatsApp não aceita documento (${arquivo.nome}): mande imagem, vídeo ou áudio, ou só o texto.`;
       // Disparo em massa é recusado já aqui, antes de virar rascunho (anti_disparo.ts).
-      const disparo = await motivoDeDisparo(deps.db, c.jid, texto.trim());
+      const disparo = await motivoDeDisparo(deps.db, c.jid, texto.trim(), undefined, deps.disparoFora);
       if (disparo) return disparo;
       const id = await repo.criarRascunho(deps.db, c.jid, texto.trim(), "pelo Claude Code", anexo ?? null);
       const nome = repo.nomeDe(c);

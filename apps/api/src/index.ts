@@ -430,7 +430,24 @@ const depsGrupos = (): DepsResumoGrupos => ({
         }),
 });
 
+/**
+ * Gasto de IA dos outros números da conta (Multi WhatsApp F6), pelo produto: a franquia é da conta.
+ * Falhou ou um número só: zero (o próprio gasto continua contando).
+ */
+const gastoFora =
+  perfil.multi && cfg.TEO_AVISOS_URL
+    ? async (desde: Date): Promise<number> => {
+        const r = await fetch(`${cfg.TEO_AVISOS_URL!.replace("/interno/avisos/", "/interno/uso-conta/")}?desde=${encodeURIComponent(desde.toISOString())}`, {
+          headers: { Authorization: `Bearer ${cfg.MCP_TOKEN}` },
+          signal: AbortSignal.timeout(5_000),
+        }).catch(() => null);
+        const j = r?.ok ? ((await r.json().catch(() => null)) as { usd?: number } | null) : null;
+        return typeof j?.usd === "number" && Number.isFinite(j.usd) ? j.usd : 0;
+      }
+    : undefined;
+
 const depsControle: DepsControle = {
+  gastoFora,
   resumoDosGrupos: () => respostaDoComandoGrupos(depsGrupos()),
   ...base,
   // KoreOS Teo: limite de uso das perguntas pelo plano; Solo e Duo desviam para o agente da pessoa.

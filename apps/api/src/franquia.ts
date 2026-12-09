@@ -52,7 +52,7 @@ function inicioDoDia(fuso: string, agora: Date): Date {
   return new Date(Date.UTC(+p.year, +p.month - 1, +p.day) - deslocamento);
 }
 
-async function gastoDesde(db: Db, desde: Date): Promise<{ usd: number; primeira: Date | null }> {
+export async function gastoDesde(db: Pick<Db, "query">, desde: Date): Promise<{ usd: number; primeira: Date | null }> {
   const r = await db.query<{ modelo: string; entrada: string; saida: string; cache_leitura: string; cache_escrita: string; primeira: Date }>(
     `SELECT modelo, sum(entrada) AS entrada, sum(saida) AS saida, sum(cache_leitura) AS cache_leitura,
             sum(cache_escrita) AS cache_escrita, min(criado_em) AS primeira
@@ -79,10 +79,18 @@ export interface SituacaoDoUso {
   esgotado: "dia" | "semana" | null;
 }
 
-export async function situacaoDoUso(db: Db, fuso: string, limites: Limites, agora = new Date()): Promise<SituacaoDoUso> {
+/**
+ * `fora`: o gasto dos outros números da conta desde a data (Multi WhatsApp F6). A franquia é da
+ * conta: a pergunta feita pelo número da empresa sai do mesmo saldo do pessoal.
+ */
+export async function situacaoDoUso(db: Db, fuso: string, limites: Limites, agora = new Date(), fora?: (desde: Date) => Promise<number>): Promise<SituacaoDoUso> {
   const hoje = inicioDoDia(fuso, agora);
   const semanaDesde = new Date(agora.getTime() - 7 * 86400_000);
-  const [dia, semana] = await Promise.all([gastoDesde(db, hoje), gastoDesde(db, semanaDesde)]);
+  const somar = async (desde: Date) => {
+    const [meu, deles] = await Promise.all([gastoDesde(db, desde), fora ? fora(desde).catch(() => 0) : Promise.resolve(0)]);
+    return { usd: meu.usd + deles, primeira: meu.primeira };
+  };
+  const [dia, semana] = await Promise.all([somar(hoje), somar(semanaDesde)]);
   // Limite 0 (o admin desligou o uso): 100% desde a primeira pergunta (0/0 dava NaN e deixava passar).
   const pct = (usd: number, teto: number) => (teto > 0 ? Math.round((usd / teto) * 100) : 100);
   const pct_dia = pct(dia.usd, limites.diaUsd);

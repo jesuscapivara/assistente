@@ -6,7 +6,7 @@
  * roda o `index.ts` com o ambiente dela (ver `assistentes.ts`).
  */
 import { numeroEmOutraConta, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "./indicacao.js";
-import { limitesDosDireitos, situacaoDoUso } from "./franquia.js";
+import { gastoDesde, limitesDosDireitos, situacaoDoUso } from "./franquia.js";
 import { ehPlano, ehRecurso, MAX_NUMEROS_POR_CONTA, PLANOS, RECURSOS, recursosDoCatalogo, type AjusteDeDireitos, type Plano } from "./planos.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
@@ -55,6 +55,8 @@ import { ESCOPOS_GOOGLE_PRODUTO } from "./escopos_google.js";
 import { consultarEventos, criarRegistro } from "./registro.js";
 import { gravarJanela, janelaEmTexto, lerJanela, validarJanela } from "./janela_envio.js";
 import { juntarRespostas } from "./perfis_juntar.js";
+import { tratarMcpDaConta, type DepsAgregador } from "./mcp_conta.js";
+import { PARECIDO, semelhanca, type DisparoFora } from "./anti_disparo.js";
 
 const cfg = z
   .object({
@@ -961,7 +963,12 @@ app.post("/mcp", async (req, reply) => {
   if (id && !(await acessoDoAssistente(id)))
     return reply.code(402).send({ jsonrpc: "2.0", error: { code: -32000, message: `O Teo está sem assinatura ativa. Assine em ${origem}/ajustes para continuar.` }, id: null });
   if (!id) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
-  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+  const dono = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+  // Multi WhatsApp (F6): o token é da conta (emitido pelo principal). Com dois ou mais números
+  // rodando, o agregador (mcp_conta.ts) fica na frente; com um, o repasse direto de sempre.
+  const rodando = dono ? (await assistentesDoUsuario(db, dono.user_id)).filter((p) => (p.estado === "pareando" || p.estado === "conectado") && supervisor.rodando(p.id)) : [];
+  if (rodando.length >= 2) return mcpDaConta(req.body, rodando, acesso!.permissao, reply);
+  const a = rodando[0] ?? dono;
   if (!a || !supervisor.rodando(a.id)) {
     return reply.code(503).send({ jsonrpc: "2.0", error: { code: -32000, message: "O seu assistente não está ligado agora. Confira o WhatsApp em teo.koreos.pro." }, id: null });
   }
@@ -985,6 +992,68 @@ app.post("/mcp", async (req, reply) => {
   return reply.send(await r.text());
 });
 app.get("/mcp", async (_req, reply) => reply.code(405).header("Allow", "POST").send());
+
+/** O MCP de cada número, chamado pelo agregador da conta. */
+async function chamarMcpDoPerfil(a: Assistente, corpo: unknown, permissao: string, timeoutMs: number, fora?: DisparoFora) {
+  const r = await fetch(`http://127.0.0.1:${a.porta}/mcp`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Authorization: `Bearer ${tokenMcpDe(cofre, a.id)}`,
+      "X-Teo-Permissao": permissao,
+      ...(fora ? { "X-Teo-Disparo-Fora": Buffer.from(JSON.stringify(fora)).toString("base64") } : {}),
+    },
+    body: JSON.stringify(corpo ?? null),
+    signal: AbortSignal.timeout(timeoutMs),
+  }).catch(() => null);
+  if (!r?.ok) return null;
+  return (await r.json().catch(() => null)) as { jsonrpc: string; id: unknown; result?: any; error?: any } | null;
+}
+
+/**
+ * Anti-disparo da conta: o que os OUTROS números mandaram nas últimas 24 h, lido direto nos schemas
+ * deles (as mesmas regras de anti_disparo.ts). O número que vai enviar soma isto ao que é dele.
+ */
+async function foraDoDisparo(perfis: Assistente[], alvoId: string, texto: string): Promise<DisparoFora> {
+  const conversas = new Set<string>();
+  let frios = 0;
+  for (const p of perfis) {
+    if (p.id === alvoId) continue;
+    await noEsquema(p, async (d) => {
+      if (texto.trim().length >= 30) {
+        const r = await d.query<{ chat_jid: string; texto: string }>(
+          `SELECT r.chat_jid, r.texto FROM rascunhos r JOIN contatos c ON c.jid = r.chat_jid
+            WHERE NOT c.canal AND ((r.status = 'enviado' AND r.decidido_em > now() - interval '24 hours') OR (r.status = 'aguardando' AND r.criado_em > now() - interval '24 hours'))`,
+        );
+        for (const x of r.rows) if (semelhanca(texto, x.texto) >= PARECIDO) conversas.add(x.chat_jid.split("@")[0]);
+      }
+      const f = await d.query<{ n: number }>(
+        `SELECT count(DISTINCT r.chat_jid)::int AS n FROM rascunhos r JOIN contatos c ON c.jid = r.chat_jid
+          WHERE r.status = 'enviado' AND r.decidido_em > now() - interval '24 hours' AND NOT c.grupo AND NOT c.canal
+            AND NOT EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = r.chat_jid AND NOT m.de_mim)`,
+      );
+      frios += f.rows[0]?.n ?? 0;
+    }).catch((err) => app.log.warn({ err: String(err).slice(0, 200), assistente: p.id }, "anti-disparo da conta: um número não leu"));
+  }
+  return { conversas: [...conversas], frios };
+}
+
+/** O agregador da conta (mcp_conta.ts), com os números rodando, o principal primeiro. */
+async function mcpDaConta(corpo: unknown, perfis: Assistente[], permissao: string, reply: import("fastify").FastifyReply) {
+  const ordenados = [...perfis].sort((x, y) => Number(y.principal) - Number(x.principal) || x.ordem - y.ordem);
+  const porId = new Map(ordenados.map((p) => [p.id, p]));
+  const deps: DepsAgregador = {
+    perfis: ordenados.map((p) => ({ id: p.id, nome: p.perfil_nome, letra: p.perfil_letra, numero: p.numero, principal: p.principal })),
+    chamar: (id, c, t, fora) => chamarMcpDoPerfil(porId.get(id)!, c, permissao, t, fora),
+    foraDoDisparo: (alvo, texto) => foraDoDisparo(ordenados, alvo.id, texto),
+  };
+  const pedidos = Array.isArray(corpo) ? corpo : [corpo];
+  const respostas = (await Promise.all(pedidos.map((p) => tratarMcpDaConta(p as never, deps)))).filter(Boolean);
+  reply.header("Content-Type", "application/json");
+  if (!respostas.length) return reply.code(202).send();
+  return reply.send(Array.isArray(corpo) ? respostas : respostas[0]);
+}
 
 // /arquivo: baixar e subir arquivos das conversas, com o mesmo token do /mcp (os scripts
 // do dono usam). Vai para o /arquivo do processo da pessoa.
@@ -1088,8 +1157,22 @@ async function arquivoDoAssistente(
   if (!acesso) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
   // Subir arquivo é para mandar junto de uma mensagem: conexão só de leitura não sobe.
   if (req.method === "POST" && acesso.permissao === "ler") return reply.code(403).send({ error: "esta conexão só pode ler" });
-  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [acesso.assistente])).rows[0];
-  if (!a || !supervisor.rodando(a.id)) return reply.code(503).send({ error: "assistente desligado" });
+  const dono = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [acesso.assistente])).rows[0];
+  if (!dono) return reply.code(503).send({ error: "assistente desligado" });
+  // Multi WhatsApp (F6): com dois ou mais números, o arquivo é de um deles (cabeçalho X-Teo-Perfil
+  // ou ?perfil=, a letra). O id do anexo só vale no número que o guardou: sem perfil, recusa.
+  const perfis = (await assistentesDoUsuario(db, dono.user_id)).filter((p) => p.estado === "pareando" || p.estado === "conectado");
+  let a = dono;
+  if (perfis.length >= 2) {
+    const q = new URL(req.url, "http://x").searchParams.get("perfil");
+    const h = req.headers["x-teo-perfil"];
+    const pedido = String((typeof h === "string" && h) || q || "").trim().toUpperCase();
+    const achado = perfis.find((p) => p.perfil_letra === pedido || p.id === pedido.toLowerCase());
+    if (!achado)
+      return reply.code(400).send({ error: `diga de qual WhatsApp é o arquivo: cabeçalho X-Teo-Perfil com a letra (${perfis.map((p) => `${p.perfil_letra} = ${p.perfil_nome}`).join(", ")})` });
+    a = achado;
+  }
+  if (!supervisor.rodando(a.id)) return reply.code(503).send({ error: "assistente desligado" });
   const cabecalhos: Record<string, string> = { Authorization: `Bearer ${tokenMcpDe(cofre, a.id)}` };
   for (const h of ["content-type", "x-nome-arquivo"]) {
     const v = req.headers[h];
@@ -1186,7 +1269,8 @@ app.get("/api/teo/uso", async (req, reply) => {
   reply.header("Cache-Control", "no-store");
   const { plano, pacote_ia } = await cobranca.situacao(a.user_id);
   const direitos = await cobranca.direitos(a.user_id);
-  const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limitesDosDireitos(direitos))).catch(() => null);
+  // A franquia é da conta (F6): o uso mostrado soma todos os números.
+  const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limitesDosDireitos(direitos), undefined, (desde) => gastoDosOutros(a.id, desde))).catch(() => null);
   return s ? { plano, pacote_ia, ...s } : { plano, pacote_ia, pct_dia: 0, pct_semana: 0, renova_dia: null, renova_semana: null, esgotado: null };
 });
 
@@ -2058,6 +2142,26 @@ app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/i
   const canais = await central.entregar(req.params.id, { texto, png: req.body?.png ? Buffer.from(req.body.png, "base64") : undefined }, { doPerfil: true });
   return { canais };
 });
+
+// Multi WhatsApp (F6): o gasto de IA dos OUTROS números da conta desde a data, para a franquia somar.
+app.get<{ Params: { id: string }; Querystring: { desde?: string } }>("/interno/uso-conta/:id", async (req, reply) => {
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
+  if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
+  const desde = new Date(String(req.query.desde ?? ""));
+  if (Number.isNaN(desde.getTime())) return reply.code(400).send();
+  return { usd: await gastoDosOutros(req.params.id, desde) };
+});
+
+/** Gasto de IA (franquia.ts) dos outros números da conta deste assistente, somado. */
+async function gastoDosOutros(assistenteId: string, desde: Date): Promise<number> {
+  const r = await db.query<Assistente>(
+    "SELECT b.* FROM assistentes a JOIN assistentes b ON b.user_id = a.user_id AND b.id <> a.id WHERE a.id = $1 AND b.estado <> 'novo'",
+    [assistenteId],
+  );
+  let usd = 0;
+  for (const b of r.rows) usd += (await noEsquema(b, (d) => gastoDesde(d, desde)).catch(() => ({ usd: 0 }))).usd;
+  return usd;
+}
 
 // Multi WhatsApp (F4): o dono escreve no grupo 🤖 Teo (ou no Telegram), o comando chega ao principal e,
 // se o id tem a letra de outro perfil ("ok E12"), o principal manda aqui. Só para outro número da
