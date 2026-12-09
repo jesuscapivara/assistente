@@ -261,6 +261,11 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
   try {
     const token = cofre.decifrar(a.token_instancia);
+    // Código novo sempre num cliente novo: a instância que já existe sem login (código vencido, tentativa
+    // anterior, aparelho que saiu) é apagada antes. Na Evolution, um laço de QR de cliente antigo derrubava
+    // o pareamento seguinte uns 30 s depois de dar certo (Pedro, 09/12/2026).
+    const antes = await evolution.status(token).catch(() => null);
+    if (antes && !antes.logado) await evolution.apagarInstancia(a.instancia).catch((err) => req.log.warn({ err: String(err).slice(0, 200) }, "instância antiga não saiu"));
     await evolution.criarInstancia(a.instancia, token);
     await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
     const codigo = await evolution.parear(token, numero);
@@ -2016,6 +2021,8 @@ app.log.info({ assistentes: n }, "assistentes iniciados");
 // Vigia do WhatsApp: a cada 3 min confere a sessão de cada número conectado na Evolution
 // e pede a reconexão do que caiu (uma troca de versão da Evolution derrubou a sessão em
 // 28/11 e ela ficou em "Reconnecting" até alguém notar). Também garante o processo de pé.
+// Rodadas seguidas em que a sessão estava ligada ao WhatsApp mas sem login (o aparelho saiu).
+const semLogin = new Map<string, number>();
 async function vigiarConexoes() {
   if (!evolution) return;
   const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE estado = 'conectado'");
@@ -2026,7 +2033,23 @@ async function vigiarConexoes() {
       if (!s.conectado) {
         app.log.warn({ assistente: a.id, logado: s.logado }, "WhatsApp caído; pedindo reconexão");
         await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
-      }
+      } else if (!s.logado) {
+        // Ligado sem login: o aparelho foi desconectado (pelo celular, ou pela Evolution, como o do
+        // Pedro em 09/12/2026). Antes ficava "conectado" para sempre e a tela recusava parear de novo.
+        // Duas rodadas seguidas (~3 min), para não pegar o instante em que a sessão está religando.
+        const n = (semLogin.get(a.id) ?? 0) + 1;
+        semLogin.set(a.id, n);
+        if (n >= 2) {
+          semLogin.delete(a.id);
+          app.log.warn({ assistente: a.id }, "WhatsApp sem login; volta a pedir o pareamento");
+          await mudarEstado(db, a.id, "novo");
+          supervisor.parar(a.id);
+          const conexoes = `${cfg.URL_PUBLICA.replace(/\/+$/, "")}/conexoes`;
+          await central
+            .entregar(a.id, { texto: `⚠️ O seu WhatsApp se desconectou do Teo. Para eu voltar a acompanhar as conversas, conecte de novo aqui: ${conexoes}` })
+            .catch(() => []);
+        }
+      } else semLogin.delete(a.id);
     } catch (err) {
       app.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "vigia do WhatsApp falhou");
     }
