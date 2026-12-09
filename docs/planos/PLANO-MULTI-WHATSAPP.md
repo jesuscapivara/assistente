@@ -1,6 +1,8 @@
 # Plano final do multi-WhatsApp no KoreOS Teo (Duo)
 
-> Estado: F2 no ar (01/12/2026): ciclo de vida, exclusão, exportação e contagens por número. Próxima: F3.
+> Estado: F3 no ar (09/12/2026, Teo f115). Próxima: F4.
+> Notas da F3: a letra entra no `avisar` e sai no `comando` e na reação (`perfil.ts`), num ponto só de cada lado; o resto do código segue com números. A conversa entre os números do dono é ignorada (`outrosDonos` na ingestão), não vira canal de comando: o que o número da empresa manda ao pessoal pode ser de quem atende por ele. O `avisar` não manda `perfil` no corpo porque a URL da central já leva o id do assistente. Ficaram para a F4: `TEO_GRUPO_JID` só no principal e o horário de silêncio nos avisos ao dono (hoje ele vale só para o envio automático: autonomia e delegação, no UPDATE). Memória medida em 09/12: cada processo usa uns 160 MB de RSS (uns 90 MB a mais no container), e a VM tem 1,1 GB livre com 6 números; o teto seguro desta VM fica perto de 15 números, abaixo do `TEO_VAGAS=20` de hoje.
+> Estado anterior: F2 no ar (01/12/2026): ciclo de vida, exclusão, exportação e contagens por número.
 > Notas da F2: a troca de plano (pela pessoa e pelo admin) recusa descer com números demais ligados (decisão 5: recusar); o perfil que mesmo assim não couber para sozinho, com aviso pelo principal. `TEO_VAGAS` passa a contar números (perfis pareando ou conectados, no mínimo 1 por conta). A exportação é `koreos-teo-exportacao-v2` (um bloco por número). Falta antes da F5: a trava de número repetido no `/interno/numero-real` deve olhar só o outro perfil conectado e desconectar o mais novo, e o checkout (`assinar`) também precisa da recusa por números.
 
 Parto da abordagem C, "a conta por cima dos processos". Ela venceu em dois dos três julgamentos: segurança 8,5 e custo 8,0. Enxerto nela as melhores travas da A e as vantagens de produto da B: anti-disparo e franquia somados pela conta, um resumo único e, depois, a ficha unificada da pessoa.
