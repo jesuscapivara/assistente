@@ -268,6 +268,12 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
     if (antes && !antes.logado) await evolution.apagarInstancia(a.instancia).catch((err) => req.log.warn({ err: String(err).slice(0, 200) }, "instância antiga não saiu"));
     await evolution.criarInstancia(a.instancia, token);
     await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
+    // O connect sobe o cliente em segundo plano; pedir o código antes de ele conectar fazia a Evolution
+    // subir um segundo cliente na mesma instância, e o primeiro derrubava o pareamento (09/12/2026).
+    for (let t = 0; t < 20; t++) {
+      if ((await evolution.status(token).catch(() => null))?.conectado) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
     const codigo = await evolution.parear(token, numero);
     await mudarEstado(db, a.id, "pareando", numero);
     await db.query("UPDATE assistentes SET pareado_por_codigo = true WHERE id = $1", [a.id]);
