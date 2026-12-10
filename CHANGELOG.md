@@ -2,6 +2,18 @@
 
 O histórico até a 1.23.1 está no `git log`. Daqui para frente, cada versão tem uma entrada aqui.
 
+## [Não publicado]
+
+### Added
+- **Moderador dos grupos, modo observação** (pedido do Lucas, 10/12/2026; `docs/planos/PLANO-MODERADOR-GRUPOS.md`).
+  `modera <grupo>` (ou `moderar_grupo` no MCP) liga: mensagem com cara de propaganda (convite de outro grupo ou
+  canal, wa.me, link fora do koreos.pro, telefone, duas frases de venda) vira ocorrência e aviso ao dono, sem
+  apagar nem remover ninguém. Admin do grupo, quem já conversa com o dono e quem já mandou 3 mensagens no grupo
+  nunca são suspeitos. O dono ensina com `spam N` / `não era N`; `moderação` (e `moderacao` no MCP) mostra as
+  últimas e a conta de acertos, que decide quando o robô pode apagar sozinho. Tudo por regra, sem modelo.
+  Banco: migration `023_moderacao.sql` (coluna `contatos.moderado`, tabela `moderacao_ocorrencias`); desfaz com
+  `migrations-desfazer/023_moderacao.sql`.
+
 ## 1.24.0 · 01/12/2026 · Conversa delegada (modo autônomo)
 
 O dono pode entregar uma conversa (grupo ou contato) ao Teo com uma missão. O Teo acompanha tudo o

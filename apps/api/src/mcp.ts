@@ -1,3 +1,4 @@
+import { avaliarOcorrencia, moderarGrupo, relatorioDaModeracao } from "./moderacao.js";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { executarEnvio } from "./controle.js";
@@ -28,7 +29,7 @@ import type { Microsoft } from "./ferramentas_microsoft.js";
 import { MAX_FRIOS_DIA, motivoDeDisparo, type DisparoFora } from "./anti_disparo.js";
 import { faixasLivres, ocupadoNasAgendas } from "./horarios.js";
 import { lerVoz, vozEmInstrucoes } from "./voz.js";
-import { dataComAno } from "./formato.js";
+import { dataComAno, dataCurta } from "./formato.js";
 import { avisoDeAudioSemTexto, transcreverPendentes, type Transcrever } from "./audio_pendente.js";
 import { fotoDeGrupo, LADO_FOTO } from "./foto_grupo.js";
 import { adicionarInteresse, descreverInteresse, lerValor, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
@@ -664,6 +665,57 @@ const FERRAMENTAS = [
       if (!c.grupo) return `${repo.nomeDe(c)} não é grupo (conversa individual já é lida sempre).`;
       await repo.acompanharGrupo(deps.db, c.jid, acompanhar);
       return acompanhar ? `Acompanhando ${repo.nomeDe(c)}.` : `${repo.nomeDe(c)} volta a ser lido só quando citam o dono.`;
+    },
+  }),
+  ferramenta({
+    nome: "moderar_grupo",
+    descricao:
+      "Liga (ou desliga) o moderador num grupo do dono, em modo observação: mensagem com cara de propaganda (convite de outro grupo, wa.me, link de fora, telefone, frase de venda) vira ocorrência e aviso ao dono, sem apagar nem remover ninguém. Admin, quem já conversa com o dono e quem já participa do grupo nunca são suspeitos.",
+    escreve: true,
+    entrada: z.object({ grupo: z.string().min(1).describe("nome ou jid do grupo"), moderar: z.boolean().default(true) }),
+    async rodar({ grupo, moderar }, deps) {
+      const c = await acharGrupo(deps.db, grupo);
+      if (typeof c === "string") return c;
+      await moderarGrupo(deps.db, c.jid, moderar);
+      return moderar
+        ? `Moderando ${repo.nomeDe(c)} em modo observação: o dono recebe um aviso a cada suspeita e responde "spam N" ou "não era N".`
+        : `${repo.nomeDe(c)} sem moderação.`;
+    },
+  }),
+  ferramenta({
+    nome: "moderacao",
+    descricao:
+      "Ocorrências do moderador dos grupos (mensagens suspeitas de propaganda), com a avaliação do dono e a conta de acertos (spam, não era, sem avaliação). Com avaliar e id, grava a avaliação que o dono deu nesta conversa.",
+    escreve: true,
+    entrada: z.object({
+      grupo: z.string().min(1).optional().describe("nome ou jid; sem ele, todos os grupos moderados"),
+      limite: z.number().int().min(1).max(100).default(20),
+      id: z.number().int().positive().optional().describe("número da ocorrência, para avaliar"),
+      avaliar: z.enum(["spam", "nao_era"]).optional().describe("só com o que o dono disse"),
+    }),
+    async rodar({ grupo, limite, id, avaliar }, deps) {
+      if (avaliar) {
+        if (!id) return "Para avaliar, passe o id da ocorrência.";
+        return avaliarOcorrencia(deps.db, id, avaliar);
+      }
+      let jid: string | undefined;
+      if (grupo) {
+        const c = await acharGrupo(deps.db, grupo);
+        if (typeof c === "string") return c;
+        jid = c.jid;
+      }
+      const r = await relatorioDaModeracao(deps.db, { grupo: jid, limite });
+      if (!r.moderados.length && !r.ocorrencias.length) return "Nenhum grupo moderado. Use moderar_grupo para ligar.";
+      const linhas = r.ocorrencias.map(
+        (o) =>
+          `#${o.id} ${dataCurta(o.criada_em, deps.fuso)} · ${o.grupo} · ${o.autor}: "${o.trecho}" (${o.motivos.join(", ")})${o.avaliacao ? ` → ${o.avaliacao === "spam" ? "spam" : "não era"}` : ""}`,
+      );
+      return [
+        `Grupos moderados: ${r.moderados.join(", ") || "nenhum"} (modo observação).`,
+        `Avaliadas: ${r.spam} spam, ${r.naoEra} não era; sem avaliação: ${r.semAvaliacao}.`,
+        "",
+        ...(linhas.length ? linhas : ["Nenhuma ocorrência ainda."]),
+      ].join("\n");
     },
   }),
   ferramenta({

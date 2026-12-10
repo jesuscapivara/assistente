@@ -37,6 +37,7 @@ import { ingerir } from "./ingestao.js";
 import { lerMensagem, type MensagemRecebida } from "./whatsapp/evento.js";
 import { comandoDoPainel, paginaDoPainel } from "./painel.js";
 import { briefings, cobrancas, fimDoDia, importarAniversarios, lembretesNaHora, posReuniao, revisaoSemanal, vespera } from "./proativo.js";
+import { moderarMensagem } from "./moderacao.js";
 import { aoChegarMensagem, emailsEnviadosSemResposta, emailsVigiados, importantesEsperando, importantesPorEmail, vigiasVencidos } from "./vigia.js";
 import { cabeAnexo, lerPastas, limparAnexos } from "./arquivos_nuvem.js";
 import { salvarArquivoDaConversa } from "./mcp.js";
@@ -717,6 +718,9 @@ const app = criarServidor({
         if (aviso) await avisar(aviso);
       },
       aoChegar: (contato, m) => aoChegarMensagem(base, contato, m),
+      aoModerar: async (grupo, m) => {
+        await moderarMensagem({ db, infoDoGrupo: (g) => evolution.infoDoGrupo(g), avisar, log }, grupo, m);
+      },
       // "Salvar sozinho" (definir_pastas_arquivos): vai direto do WhatsApp para a nuvem da pessoa.
       aoArquivo: async (id) => {
         if (!(await lerPastas(db)).automatico) return;

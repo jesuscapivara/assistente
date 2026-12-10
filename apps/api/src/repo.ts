@@ -25,6 +25,8 @@ export interface Contato {
   promo: boolean;
   /** Grupo lido sempre (obra, projeto), não só quando cita o dono; as fotos são descritas. */
   acompanhado: boolean;
+  /** Grupo moderado (moderacao.ts): mensagem suspeita vira ocorrência e aviso ao dono. */
+  moderado?: boolean;
   /**
    * Canal do WhatsApp (newsletter) em que o dono publica: só a busca e o envio o conhecem.
    * Não guarda mensagem, não tem ficha nem pendência, e só sai pelo ok do dono.
@@ -37,7 +39,7 @@ export interface Contato {
 }
 
 const COLUNAS_CONTATO =
-  "jid, nome, nome_push, grupo, excluido, memoria, relacao, resumo, tom, assuntos_abertos, aguardando, autonomia, situacao, espera_resposta, sistema, sugestoes, promo, acompanhado, canal, importancia, cadencia_dias";
+  "jid, nome, nome_push, grupo, excluido, memoria, relacao, resumo, tom, assuntos_abertos, aguardando, autonomia, situacao, espera_resposta, sistema, sugestoes, promo, acompanhado, moderado, canal, importancia, cadencia_dias";
 
 export interface Mensagem {
   id: string;

@@ -1,3 +1,4 @@
+import { avaliarOcorrencia, moderarGrupo, relatorioDaModeracao } from "./moderacao.js";
 import { raioXParaEnviar } from "./raio_x.js";
 import { promptDoEstudo } from "./estudo.js";
 import { avisoDeOitenta, conviteDoPacote, INSTRUCAO_DESVIO, linksDoAgente, mensagemDeUsoEsgotado, mensagemDoAgente, pedidoDesviado, quandoVolta, situacaoDoUso, type Limites } from "./franquia.js";
@@ -95,6 +96,9 @@ export type Comando =
   | { tipo: "promo"; nome: string }
   | { tipo: "promoTelegram"; nome: string; sim: boolean }
   | { tipo: "acompanhar"; nome: string; sim: boolean }
+  | { tipo: "moderar"; nome: string; sim: boolean }
+  | { tipo: "moderacao" }
+  | { tipo: "avaliarSpam"; id: number; avaliacao: "spam" | "nao_era" }
   | { tipo: "interesse"; termos: string; preco_max: number | null }
   | { tipo: "interesses" }
   | { tipo: "esquecerInteresse"; id: number }
@@ -192,6 +196,13 @@ export function lerComando(texto: string): Comando {
   if ((m = t.match(/^(promo|solta)(?:[çc][ãa]o)?\s+(?:no\s+)?telegram\s+(.+)$/i)) && pareceNome(m[2]))
     return { tipo: "promoTelegram", nome: m[2].trim(), sim: m[1].toLowerCase() === "promo" };
   if ((m = t.match(/^promo(?:[çc][ãa]o)?\s+(.+)$/i)) && pareceNome(m[1])) return { tipo: "promo", nome: m[1].trim() };
+  // Moderador (moderacao.ts). Antes do "solta <grupo>", que é do acompanhamento.
+  if ((m = t.match(/^spam\s+#?(\d+)[.!]?$/i))) return { tipo: "avaliarSpam", id: Number(m[1]), avaliacao: "spam" };
+  if ((m = t.match(/^n[aã]o\s+(?:era|é)(?:\s+spam)?\s+#?(\d+)[.!]?$/i))) return { tipo: "avaliarSpam", id: Number(m[1]), avaliacao: "nao_era" };
+  if (/^modera[cç][aã]o[.!?]?$/i.test(t)) return { tipo: "moderacao" };
+  if ((m = t.match(/^(?:solta|desliga|para)\s+(?:a\s+)?modera[cç][aã]o\s+(?:d[oe]\s+)?(?:grupo\s+)?(.+)$/i)) && pareceNome(m[1]))
+    return { tipo: "moderar", nome: m[1].trim(), sim: false };
+  if ((m = t.match(/^modera(?:r)?\s+(?:o\s+)?(?:grupo\s+)?(.+)$/i)) && pareceNome(m[1])) return { tipo: "moderar", nome: m[1].trim(), sim: true };
   if ((m = t.match(/^(acompanha|acompanhar|segue|seguir)\s+(?:o\s+)?(?:grupo\s+)?(.+)$/i)) && pareceNome(m[2])) return { tipo: "acompanhar", nome: m[2].trim(), sim: true };
   if ((m = t.match(/^(solta|soltar|deixa de acompanhar|para de acompanhar)\s+(?:o\s+)?(?:grupo\s+)?(.+)$/i)) && pareceNome(m[2]))
     return { tipo: "acompanhar", nome: m[2].trim(), sim: false };
@@ -371,6 +382,8 @@ const AJUDA_TOPICOS: Record<string, { titulo: string; linhas: string[] }> = {
       "`acompanha Obra do Largo` leio tudo, descrevo as fotos e resumo às 19h",
       "`grupos` o resumo de hoje dos grupos que você acompanha",
       "`solta Obra do Largo` volta ao normal",
+      "`modera Comunidade` aviso quando aparecer propaganda (sem apagar nada) · `solta moderação Comunidade`",
+      "`spam 3` · `não era 3` me diz se acertei · `moderação` mostra as últimas",
       "`promo Ofertas Tech` vira grupo de promoção (ver `ajuda ofertas`)",
       "`fora Grupo da Família` tiro o grupo do Teo",
     ],
@@ -487,6 +500,7 @@ const AJUDA_TUDO = [
   "",
   "👥 *Grupos*",
   "`acompanha Obra` leio sempre · `solta Obra`",
+  "`modera Comunidade` aviso propaganda · `moderação` · `spam 3` · `não era 3`",
   "`promo Ofertas` só comparo ofertas · `promo telegram <grupo>`",
   "",
   "🛒 *Ofertas*",
@@ -591,6 +605,19 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       return deps.avisar(await marcarPromoTelegramPeloNome(deps.db, c.nome, c.sim));
     case "acompanhar":
       return acompanharPeloNome(deps, c.nome, c.sim);
+    case "moderar":
+      return moderarPeloNome(deps, c.nome, c.sim);
+    case "avaliarSpam":
+      return deps.avisar(await avaliarOcorrencia(deps.db, c.id, c.avaliacao));
+    case "moderacao": {
+      const r = await relatorioDaModeracao(deps.db, { limite: 5 });
+      if (!r.moderados.length) return deps.avisar("🛡️ Nenhum grupo moderado. `modera <grupo>` liga o modo observação.");
+      const ultimas = r.ocorrencias.map((o) => `#${o.id} ${o.grupo} · ${o.autor}: "${o.trecho.slice(0, 80)}"${o.avaliacao ? (o.avaliacao === "spam" ? " ✅ spam" : " ❌ não era") : ""}`);
+      return deps.avisar(
+        `🛡️ *Moderação* (modo observação)\nGrupos: ${r.moderados.join(", ")}\nAvaliadas: ${r.spam} spam, ${r.naoEra} não era · sem avaliação: ${r.semAvaliacao}` +
+          (ultimas.length ? `\n\n${ultimas.join("\n")}` : ""),
+      );
+    }
     case "interesse": {
       const id = await adicionarInteresse(deps.db, c.termos, c.preco_max);
       return deps.avisar(`🛒 Anotado: ${descreverInteresse({ id, termos: c.termos, preco_max: c.preco_max })}.\nAviso quando sair nos grupos de promoção.`);
@@ -1006,6 +1033,21 @@ async function acompanharPeloNome(deps: DepsControle, nome: string, sim: boolean
     sim
       ? `👀 *Acompanhando ${repo.nomeDe(alvo)}*: leio tudo o que chegar, não só quando citam você, e descrevo as fotos.`
       : `↩️ *${repo.nomeDe(alvo)}* volta ao normal: só leio quando citam você.`,
+  );
+}
+
+/** "modera <grupo>" e "solta moderação <grupo>": só grupo, e só um. Fase 1: só observa. */
+async function moderarPeloNome(deps: DepsControle, nome: string, sim: boolean): Promise<void> {
+  const achados = (await repo.buscarContatos(deps.db, nome, 5)).filter((c) => c.grupo && !c.excluido);
+  if (!achados.length) return deps.avisar(`🔍 Não achei grupo "${nome}".`);
+  const exato = achados.filter((c) => repo.nomeDe(c).toLowerCase() === nome.toLowerCase());
+  const alvo = exato.length === 1 ? exato[0] : achados.length === 1 ? achados[0] : null;
+  if (!alvo) return deps.avisar(`🔍 Achei mais de um. Mande o nome exato:\n${achados.map((c) => `• ${repo.nomeDe(c)}`).join("\n")}`);
+  await moderarGrupo(deps.db, alvo.jid, sim);
+  return deps.avisar(
+    sim
+      ? `🛡️ *Moderando ${repo.nomeDe(alvo)}* (modo observação): aviso quando aparecer propaganda, sem apagar nada. Responda \`spam N\` ou \`não era N\` para medir os acertos.`
+      : `↩️ *${repo.nomeDe(alvo)}* sem moderação.`,
   );
 }
 
