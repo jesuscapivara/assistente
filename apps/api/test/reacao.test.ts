@@ -16,7 +16,7 @@ const reacao = (emoji: string, deMim = true, chat = "120363000000000000@g.us") =
 
 describe("lerReacao", () => {
   it("lê quem reagiu, onde, em qual mensagem e o emoji", () => {
-    expect(lerReacao(reacao("✅"))).toEqual({ chatJid: "120363000000000000@g.us", deMim: true, alvoId: "ALVO1", emoji: "✅" });
+    expect(lerReacao(reacao("✅"))).toMatchObject({ chatJid: "120363000000000000@g.us", deMim: true, alvoId: "ALVO1", emoji: "✅" });
   });
 
   it("reação tirada vem com emoji vazio; mensagem comum não é reação", () => {

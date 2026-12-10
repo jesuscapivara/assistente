@@ -6,13 +6,15 @@
  * roda o `index.ts` com o ambiente dela (ver `assistentes.ts`).
  */
 import { numeroEmOutraConta, recompensarVencidas, registrarIndicado, registrarNumero, situacaoDaIndicacao } from "./indicacao.js";
-import { limitesDosDireitos, situacaoDoUso } from "./franquia.js";
+import { gastoDesde, limitesDosDireitos, situacaoDoUso } from "./franquia.js";
 import { ehPlano, ehRecurso, MAX_NUMEROS_POR_CONTA, PLANOS, RECURSOS, recursosDoCatalogo, type AjusteDeDireitos, type Plano } from "./planos.js";
 import { randomBytes } from "node:crypto";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
 import {
   assistenteDoPerfil,
+  criarPerfil,
+  ErroDePerfil,
   assistenteDoUsuario,
   assistentesDoUsuario,
   limiteDeNumeros,
@@ -36,7 +38,7 @@ import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { criarServidor } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
-import { AsaasErro, criarCobranca, definirSegredoDoHash, TOLERANCIA_DIAS, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
+import { AsaasErro, criarCobranca, definirSegredoDoHash, numeroCanonico, TOLERANCIA_DIAS, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
 import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
 import { criarFrota } from "./frota.js";
 import { MODELO_TRANSCRICAO_NUVEM, transcrever } from "./transcricao.js";
@@ -51,6 +53,10 @@ import type { Db } from "./db.js";
 import { funil, registrarEvento } from "./medicao.js";
 import { ESCOPOS_GOOGLE_PRODUTO } from "./escopos_google.js";
 import { consultarEventos, criarRegistro } from "./registro.js";
+import { gravarJanela, janelaEmTexto, lerJanela, validarJanela } from "./janela_envio.js";
+import { juntarRespostas } from "./perfis_juntar.js";
+import { tratarMcpDaConta, type DepsAgregador } from "./mcp_conta.js";
+import { PARECIDO, semelhanca, type DisparoFora } from "./anti_disparo.js";
 
 const cfg = z
   .object({
@@ -226,25 +232,59 @@ function publico(a: Assistente | null, extra: Record<string, unknown> = {}) {
   return { estado: a.estado, numero: a.numero, whatsappPronto: Boolean(evolution), ...extra };
 }
 
+/** Pareando: pergunta à Evolution se o código já foi digitado no celular. Devolve o estado atual. */
+async function conferirPareamento(a: Assistente, userId: string): Promise<Assistente> {
+  if (a.estado !== "pareando" || !evolution) return a;
+  const s = await evolution.status(cofre.decifrar(a.token_instancia)).catch(() => null);
+  if (!s?.logado) return a;
+  await mudarEstado(db, a.id, "conectado");
+  // Pareado por código: o código só funciona no celular daquele número, então ele está comprovado.
+  if (a.numero && (a as Assistente & { pareado_por_codigo?: boolean }).pareado_por_codigo) await registrarNumero(db, userId, a.numero).catch(() => undefined);
+  return { ...a, estado: "conectado" };
+}
+
+/** Um perfil como a tela vê (nunca tokens nem o schema). */
+function perfilPublico(a: Assistente) {
+  return { id: a.id, nome: a.perfil_nome, letra: a.perfil_letra, cor: a.perfil_cor, estado: a.estado, numero: a.numero, principal: a.principal };
+}
+
+// O WhatsApp da sessão (o perfil escolhido, ou o principal) e, desde a F5, todos os números da conta.
 app.get("/api/teo/assistente", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   reply.header("Cache-Control", "no-store");
-  const a = await assistenteDoUsuario(db, user.id);
-  // Pareando: pergunta à Evolution se o código já foi digitado no celular.
-  if (a && a.estado === "pareando" && evolution) {
-    const s = await evolution.status(cofre.decifrar(a.token_instancia)).catch(() => null);
-    if (s?.logado) {
-      await mudarEstado(db, a.id, "conectado");
-      // Pareado por código: o código só funciona no celular daquele número, então ele está comprovado.
-      if (a.numero && (a as Assistente & { pareado_por_codigo?: boolean }).pareado_por_codigo) await registrarNumero(db, user.id, a.numero).catch(() => undefined);
-      return publico({ ...a, estado: "conectado" });
-    }
-  }
-  return publico(a);
+  const perfis = await Promise.all((await assistentesDoUsuario(db, user.id)).map((p) => conferirPareamento(p, user.id)));
+  const escolhido = await perfilDaSessao(req, user.id);
+  const a = escolhido ? (perfis.find((p) => p.id === escolhido.id) ?? escolhido) : null;
+  const limite = await limiteDeNumeros(db, user.id).catch(() => 1);
+  return publico(a, { perfil: a ? a.id : null, perfis: perfis.map(perfilPublico), limite, podeAdicionar: perfis.length < limite });
 });
 
-app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (req, reply) => {
+// Um número novo na conta (o da empresa, por exemplo). Nasce "novo": pareia depois em /conectar com o perfil.
+app.post<{ Body: { nome?: string } }>("/api/teo/perfis", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ erro: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const limite = await limiteDeNumeros(db, user.id);
+  // Vagas da VM contam números (cobranca.vagasRestantes): o número novo também precisa de uma.
+  const restantes = await cobranca.vagasRestantes(user.id);
+  const meus = (await assistentesDoUsuario(db, user.id)).filter((p) => p.estado === "pareando" || p.estado === "conectado").length;
+  if (restantes !== null && restantes < meus + 1) return reply.code(503).send({ erro: "Estamos sem vagas para números novos agora. Tente de novo em alguns dias." });
+  try {
+    const p = await criarPerfil(db, cofre, user.id, { nome: String(req.body?.nome ?? ""), limite });
+    req.log.info({ assistente: p.id }, "perfil criado");
+    return perfilPublico(p);
+  } catch (err) {
+    if (err instanceof ErroDePerfil) {
+      // Sem espaço no plano: a tela mostra a oferta do Duo ou do número extra.
+      if (err.codigo === "LIMITE") return reply.code(402).send({ erro: err.message, codigo: err.codigo, limite });
+      return reply.code(400).send({ erro: err.message, codigo: err.codigo });
+    }
+    throw err;
+  }
+});
+
+app.post<{ Body: { numero?: string; perfil?: string } }>("/api/teo/assistente/conectar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
@@ -253,16 +293,32 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (r
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
   // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
   if (await numeroEmOutraConta(db, user.id, numero)) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
-  // Multi WhatsApp: o mesmo número em outro perfil desta conta seriam dois processos no mesmo WhatsApp.
-  if (await numeroEmOutroPerfil(db, user.id, numero, (await assistenteDoUsuario(db, user.id))?.id ?? null))
+  // Multi WhatsApp (F5): com `perfil`, o número vai para aquele perfil da conta (criado em /api/teo/perfis);
+  // sem ele, o principal, como sempre. assistenteDoPerfil confere o dono: perfil de outra conta é 404.
+  const pedido = typeof req.body?.perfil === "string" && req.body.perfil ? req.body.perfil : null;
+  const existente = pedido ? await assistenteDoPerfil(db, user.id, pedido) : await assistenteDoUsuario(db, user.id);
+  if (pedido && !existente) return reply.code(404).send({ erro: "Perfil não encontrado." });
+  // O mesmo número em outro perfil desta conta seriam dois processos no mesmo WhatsApp.
+  if (await numeroEmOutroPerfil(db, user.id, numero, existente?.id ?? null))
     return reply.code(409).send({ erro: "Este WhatsApp já está em outro perfil da sua conta." });
 
-  const a = await criarAssistente(db, cofre, user.id, user.name);
-  if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
+  const a = pedido && existente ? existente : await criarAssistente(db, cofre, user.id, user.name);
+  if (a.estado === "conectado") return reply.code(409).send({ erro: "Este WhatsApp já está conectado." });
   try {
     const token = cofre.decifrar(a.token_instancia);
+    // Código novo sempre num cliente novo: a instância que já existe sem login (código vencido, tentativa
+    // anterior, aparelho que saiu) é apagada antes. Na Evolution, um laço de QR de cliente antigo derrubava
+    // o pareamento seguinte uns 30 s depois de dar certo (Pedro, 09/12/2026).
+    const antes = await evolution.status(token).catch(() => null);
+    if (antes && !antes.logado) await evolution.apagarInstancia(a.instancia).catch((err) => req.log.warn({ err: String(err).slice(0, 200) }, "instância antiga não saiu"));
     await evolution.criarInstancia(a.instancia, token);
     await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
+    // O connect sobe o cliente em segundo plano; pedir o código antes de ele conectar fazia a Evolution
+    // subir um segundo cliente na mesma instância, e o primeiro derrubava o pareamento (09/12/2026).
+    for (let t = 0; t < 20; t++) {
+      if ((await evolution.status(token).catch(() => null))?.conectado) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
     const codigo = await evolution.parear(token, numero);
     await mudarEstado(db, a.id, "pareando", numero);
     await db.query("UPDATE assistentes SET pareado_por_codigo = true WHERE id = $1", [a.id]);
@@ -370,6 +426,7 @@ app.post<{ Body: { confirmacao?: string } }>("/api/teo/conta/excluir", async (re
  * metade: a pessoa tenta de novo e cada passo aguenta ser repetido.
  */
 async function desligarEApagarPerfil(a: Assistente): Promise<void> {
+  await tirarSecundarioDoGrupo(a);
   // Parado no banco antes de tudo: o vigia, a conciliação e o reinício automático não religam um
   // perfil que está sendo apagado (nem o que ficou pela metade, até a nova tentativa).
   await mudarEstado(db, a.id, "parado");
@@ -513,15 +570,39 @@ function lerCookie(req: { headers: Record<string, unknown> }, nome: string): str
   return null;
 }
 
+/**
+ * Multi WhatsApp (F5): o perfil que a tela escolheu. Vem em `?perfil=`, no cabeçalho `X-Teo-Perfil`
+ * (o site repassa) ou no cookie `teo.perfil` (o seletor grava). Toda leitura passa por
+ * `assistenteDoPerfil`, que confere o dono: id de outra conta é 404, como um que não existe. O
+ * cookie velho (perfil apagado) cai no principal em silêncio; o pedido explícito, não.
+ */
+async function perfilDaSessao(req: { headers: Record<string, unknown>; query?: unknown }, userId: string): Promise<Assistente | null> {
+  const q = (req.query as Record<string, unknown> | undefined)?.perfil;
+  const h = req.headers["x-teo-perfil"];
+  const explicito = typeof q === "string" && q ? q : typeof h === "string" && h ? h : null;
+  const pedido = explicito && explicito !== "todos" ? explicito : null;
+  if (pedido) {
+    const a = await assistenteDoPerfil(db, userId, pedido);
+    if (!a) throw Object.assign(new Error("Perfil não encontrado."), { statusCode: 404 });
+    return a;
+  }
+  const cookie = lerCookie(req, "teo.perfil");
+  if (cookie && cookie !== "todos" && !explicito) {
+    const a = await assistenteDoPerfil(db, userId, cookie);
+    if (a) return a;
+  }
+  return assistenteDoUsuario(db, userId);
+}
+
 function provedorDe(nome: string): ["google" | "microsoft", Provedor] | null {
   if (nome !== "google" && nome !== "microsoft") return null;
   const p = PROVEDORES[nome];
   return p ? [nome, p] : null;
 }
 
-/** Reinicia o processo da pessoa para ele ler as conexões novas do ambiente. */
-async function reiniciarAssistente(userId: string) {
-  const a = await assistenteDoUsuario(db, userId);
+/** Reinicia o processo de um número para ele ler as conexões novas do ambiente (o principal, sem `perfil`). */
+async function reiniciarAssistente(userId: string, perfil?: Assistente | null) {
+  const a = perfil ?? (await assistenteDoUsuario(db, userId));
   if (!a) return;
   supervisor.parar(a.id);
   if (await cobranca.temAcesso(userId)) await supervisor.iniciar(a);
@@ -532,7 +613,7 @@ app.get("/api/teo/conexoes", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   reply.header("Cache-Control", "no-store");
-  const a = await assistenteDoUsuario(db, user.id);
+  const a = await perfilDaSessao(req, user.id);
   const ligadas = a
     ? await db.query<{ provedor: string; conta: string; escopos: string[]; conectado_em: Date; padrao: boolean }>(
         "SELECT provedor, conta, escopos, conectado_em, padrao FROM conexoes WHERE assistente_id = $1 ORDER BY padrao DESC, conectado_em",
@@ -572,12 +653,13 @@ app.get<{ Params: { provedor: string }; Querystring: { volta?: string } }>("/api
   const achado = provedorDe(req.params.provedor);
   if (!achado) return reply.code(404).send();
   const [nome, p] = achado;
-  const a = await assistenteDoUsuario(db, user.id);
+  const a = await perfilDaSessao(req, user.id);
   if (!a || a.estado === "novo") return reply.redirect("/conexoes?erro=whatsapp", 303);
   // O estado amarra a volta a este navegador (CSRF do OAuth): cookie só do host, 10 min. A tela de
   // volta vai no fim do estado, que o cookie confere inteiro.
   const volta = VOLTAS.has(String(req.query.volta)) ? String(req.query.volta) : "conexoes";
-  const estado = `${nome}.${randomBytes(24).toString("base64url")}.${volta}`;
+  // O perfil vai no estado (F5): a volta liga a conta ao número que a pessoa escolheu, conferido de novo lá.
+  const estado = `${nome}.${randomBytes(24).toString("base64url")}.${a.id}.${volta}`;
   reply.header("Set-Cookie", `${COOKIE_ESTADO}=${estado}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${seguro}`);
   const u = new URL(p.autorizar);
   u.search = new URLSearchParams({
@@ -607,7 +689,9 @@ app.get<{ Params: { provedor: string }; Querystring: { code?: string; state?: st
     if (!estado || estado !== req.query.state || !estado.startsWith(`${nome}.`) || !req.query.code) {
       return reply.redirect(`${destino}?${nome}=erro`, 303);
     }
-    const a = await assistenteDoUsuario(db, user.id);
+    // O id do perfil está no estado (o cookie confere o estado inteiro); assistenteDoPerfil confere o dono.
+    const partes = estado.split(".");
+    const a = partes.length >= 4 ? await assistenteDoPerfil(db, user.id, partes[2]) : await assistenteDoUsuario(db, user.id);
     if (!a) return reply.redirect(destino, 303);
     const r = await fetch(p.token, {
       method: "POST",
@@ -641,7 +725,7 @@ app.get<{ Params: { provedor: string }; Querystring: { code?: string; state?: st
          escopos = EXCLUDED.escopos, conectado_em = now()`,
       [a.id, nome, cofre.cifrar(t.refresh_token), (conta ?? "").toLowerCase(), escopos],
     );
-    await reiniciarAssistente(user.id);
+    await reiniciarAssistente(user.id, a);
     return reply.redirect(`${destino}?${nome}=ok`, 303);
   },
 );
@@ -650,7 +734,7 @@ app.post<{ Params: { provedor: string }; Body: { conta?: string } }>("/api/teo/c
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
-  const a = await assistenteDoUsuario(db, user.id);
+  const a = await perfilDaSessao(req, user.id);
   if (!a) return { ok: true };
   const conta = typeof req.body?.conta === "string" ? req.body.conta.toLowerCase() : null;
   const r = await db.query<{ refresh: string }>(
@@ -667,7 +751,7 @@ app.post<{ Params: { provedor: string }; Body: { conta?: string } }>("/api/teo/c
   // Revoga no provedor também, para o acesso não continuar valendo fora do Teo.
   const p = provedorDe(req.params.provedor)?.[1];
   for (const l of r.rows) if (p?.revogar && l.refresh) await p.revogar(cofre.decifrar(l.refresh)).catch(() => null);
-  await reiniciarAssistente(user.id);
+  await reiniciarAssistente(user.id, a);
   return { ok: true };
 });
 
@@ -676,20 +760,20 @@ app.post<{ Params: { provedor: string }; Body: { conta?: string } }>("/api/teo/c
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
-  const a = await assistenteDoUsuario(db, user.id);
+  const a = await perfilDaSessao(req, user.id);
   const conta = String(req.body?.conta ?? "").toLowerCase();
   if (!a) return { ok: true };
   const existe = await db.query("SELECT 1 FROM conexoes WHERE assistente_id = $1 AND provedor = $2 AND conta = $3", [a.id, req.params.provedor, conta]);
   if (!existe.rowCount) return reply.code(404).send({ erro: "Conta não encontrada." });
   await db.query("UPDATE conexoes SET padrao = FALSE WHERE assistente_id = $1 AND provedor = $2", [a.id, req.params.provedor]);
   await db.query("UPDATE conexoes SET padrao = TRUE WHERE assistente_id = $1 AND provedor = $2 AND conta = $3", [a.id, req.params.provedor, conta]);
-  await reiniciarAssistente(user.id);
+  await reiniciarAssistente(user.id, a);
   return { ok: true };
 });
 
 // ─── WhatsApp: QR code e desconectar ─────────────────────────────────────────────
 
-app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, reply) => {
+app.post<{ Body: { numero?: string; perfil?: string } }>("/api/teo/assistente/qr", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
@@ -699,11 +783,16 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, re
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
   // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
   if (await numeroEmOutraConta(db, user.id, numero)) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
-  // Multi WhatsApp: o mesmo número em outro perfil desta conta seriam dois processos no mesmo WhatsApp.
-  if (await numeroEmOutroPerfil(db, user.id, numero, (await assistenteDoUsuario(db, user.id))?.id ?? null))
+  // Multi WhatsApp (F5): com `perfil`, o número vai para aquele perfil da conta (criado em /api/teo/perfis);
+  // sem ele, o principal, como sempre. assistenteDoPerfil confere o dono: perfil de outra conta é 404.
+  const pedido = typeof req.body?.perfil === "string" && req.body.perfil ? req.body.perfil : null;
+  const existente = pedido ? await assistenteDoPerfil(db, user.id, pedido) : await assistenteDoUsuario(db, user.id);
+  if (pedido && !existente) return reply.code(404).send({ erro: "Perfil não encontrado." });
+  // O mesmo número em outro perfil desta conta seriam dois processos no mesmo WhatsApp.
+  if (await numeroEmOutroPerfil(db, user.id, numero, existente?.id ?? null))
     return reply.code(409).send({ erro: "Este WhatsApp já está em outro perfil da sua conta." });
-  const a = await criarAssistente(db, cofre, user.id, user.name);
-  if (a.estado === "conectado") return reply.code(409).send({ erro: "Seu WhatsApp já está conectado." });
+  const a = pedido && existente ? existente : await criarAssistente(db, cofre, user.id, user.name);
+  if (a.estado === "conectado") return reply.code(409).send({ erro: "Este WhatsApp já está conectado." });
   const token = cofre.decifrar(a.token_instancia);
   // Renovação da imagem (a tela pede a cada 20 s): só busca o QR atual. Recriar a instância e
   // reiniciar o assistente aqui derrubava o login de quem estava lendo o código (28/11, Toshio).
@@ -726,12 +815,18 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, re
   }
 });
 
-app.post("/api/teo/assistente/desconectar", async (req, reply) => {
+app.post<{ Body: { perfil?: string } }>("/api/teo/assistente/desconectar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
-  const a = await assistenteDoUsuario(db, user.id);
+  const pedido = typeof req.body?.perfil === "string" && req.body.perfil ? req.body.perfil : null;
+  const a = pedido ? await assistenteDoPerfil(db, user.id, pedido) : await assistenteDoUsuario(db, user.id);
+  if (pedido && !a) return reply.code(404).send({ erro: "Perfil não encontrado." });
   if (!a) return { ok: true };
+  // O principal é a âncora da conta (grupo 🤖 Teo, avisos): com outro número ligado, ele fica.
+  if (a.principal && (await assistentesDoUsuario(db, user.id)).some((p) => !p.principal && (p.estado === "pareando" || p.estado === "conectado")))
+    return reply.code(409).send({ erro: "Este é o WhatsApp principal da conta. Desconecte antes os outros números." });
+  await tirarSecundarioDoGrupo(a);
   supervisor.parar(a.id);
   if (evolution) await evolution.sair(cofre.decifrar(a.token_instancia)).catch(() => null);
   await mudarEstado(db, a.id, "parado");
@@ -787,7 +882,7 @@ app.post<{ Body: { token?: string } }>("/api/teo/conexoes/koreos", async (req, r
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
-  const a = await assistenteDoUsuario(db, user.id);
+  const a = await perfilDaSessao(req, user.id);
   if (!a) return reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
   const token = String(req.body?.token ?? "").trim();
   if (token && !/^kore_mcp_[A-Za-z0-9_-]{20,}$/.test(token)) {
@@ -801,7 +896,7 @@ app.post<{ Body: { token?: string } }>("/api/teo/conexoes/koreos", async (req, r
     delete extras.KOREOS_MCP_TOKEN;
   }
   await db.query("UPDATE assistentes SET env_extra = $2, atualizado_em = now() WHERE id = $1", [a.id, cofre.cifrar(JSON.stringify(extras))]);
-  await reiniciarAssistente(user.id);
+  await reiniciarAssistente(user.id, a);
   return { ok: true, koreos: Boolean(token) };
 });
 
@@ -870,7 +965,12 @@ app.post("/mcp", async (req, reply) => {
   if (id && !(await acessoDoAssistente(id)))
     return reply.code(402).send({ jsonrpc: "2.0", error: { code: -32000, message: `O Teo está sem assinatura ativa. Assine em ${origem}/ajustes para continuar.` }, id: null });
   if (!id) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
-  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+  const dono = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+  // Multi WhatsApp (F6): o token é da conta (emitido pelo principal). Com dois ou mais números
+  // rodando, o agregador (mcp_conta.ts) fica na frente; com um, o repasse direto de sempre.
+  const rodando = dono ? (await assistentesDoUsuario(db, dono.user_id)).filter((p) => (p.estado === "pareando" || p.estado === "conectado") && supervisor.rodando(p.id)) : [];
+  if (rodando.length >= 2) return mcpDaConta(req.body, rodando, acesso!.permissao, reply);
+  const a = rodando[0] ?? dono;
   if (!a || !supervisor.rodando(a.id)) {
     return reply.code(503).send({ jsonrpc: "2.0", error: { code: -32000, message: "O seu assistente não está ligado agora. Confira o WhatsApp em teo.koreos.pro." }, id: null });
   }
@@ -894,6 +994,68 @@ app.post("/mcp", async (req, reply) => {
   return reply.send(await r.text());
 });
 app.get("/mcp", async (_req, reply) => reply.code(405).header("Allow", "POST").send());
+
+/** O MCP de cada número, chamado pelo agregador da conta. */
+async function chamarMcpDoPerfil(a: Assistente, corpo: unknown, permissao: string, timeoutMs: number, fora?: DisparoFora) {
+  const r = await fetch(`http://127.0.0.1:${a.porta}/mcp`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Authorization: `Bearer ${tokenMcpDe(cofre, a.id)}`,
+      "X-Teo-Permissao": permissao,
+      ...(fora ? { "X-Teo-Disparo-Fora": Buffer.from(JSON.stringify(fora)).toString("base64") } : {}),
+    },
+    body: JSON.stringify(corpo ?? null),
+    signal: AbortSignal.timeout(timeoutMs),
+  }).catch(() => null);
+  if (!r?.ok) return null;
+  return (await r.json().catch(() => null)) as { jsonrpc: string; id: unknown; result?: any; error?: any } | null;
+}
+
+/**
+ * Anti-disparo da conta: o que os OUTROS números mandaram nas últimas 24 h, lido direto nos schemas
+ * deles (as mesmas regras de anti_disparo.ts). O número que vai enviar soma isto ao que é dele.
+ */
+async function foraDoDisparo(perfis: Assistente[], alvoId: string, texto: string): Promise<DisparoFora> {
+  const conversas = new Set<string>();
+  let frios = 0;
+  for (const p of perfis) {
+    if (p.id === alvoId) continue;
+    await noEsquema(p, async (d) => {
+      if (texto.trim().length >= 30) {
+        const r = await d.query<{ chat_jid: string; texto: string }>(
+          `SELECT r.chat_jid, r.texto FROM rascunhos r JOIN contatos c ON c.jid = r.chat_jid
+            WHERE NOT c.canal AND ((r.status = 'enviado' AND r.decidido_em > now() - interval '24 hours') OR (r.status = 'aguardando' AND r.criado_em > now() - interval '24 hours'))`,
+        );
+        for (const x of r.rows) if (semelhanca(texto, x.texto) >= PARECIDO) conversas.add(x.chat_jid.split("@")[0]);
+      }
+      const f = await d.query<{ n: number }>(
+        `SELECT count(DISTINCT r.chat_jid)::int AS n FROM rascunhos r JOIN contatos c ON c.jid = r.chat_jid
+          WHERE r.status = 'enviado' AND r.decidido_em > now() - interval '24 hours' AND NOT c.grupo AND NOT c.canal
+            AND NOT EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = r.chat_jid AND NOT m.de_mim)`,
+      );
+      frios += f.rows[0]?.n ?? 0;
+    }).catch((err) => app.log.warn({ err: String(err).slice(0, 200), assistente: p.id }, "anti-disparo da conta: um número não leu"));
+  }
+  return { conversas: [...conversas], frios };
+}
+
+/** O agregador da conta (mcp_conta.ts), com os números rodando, o principal primeiro. */
+async function mcpDaConta(corpo: unknown, perfis: Assistente[], permissao: string, reply: import("fastify").FastifyReply) {
+  const ordenados = [...perfis].sort((x, y) => Number(y.principal) - Number(x.principal) || x.ordem - y.ordem);
+  const porId = new Map(ordenados.map((p) => [p.id, p]));
+  const deps: DepsAgregador = {
+    perfis: ordenados.map((p) => ({ id: p.id, nome: p.perfil_nome, letra: p.perfil_letra, numero: p.numero, principal: p.principal })),
+    chamar: (id, c, t, fora) => chamarMcpDoPerfil(porId.get(id)!, c, permissao, t, fora),
+    foraDoDisparo: (alvo, texto) => foraDoDisparo(ordenados, alvo.id, texto),
+  };
+  const pedidos = Array.isArray(corpo) ? corpo : [corpo];
+  const respostas = (await Promise.all(pedidos.map((p) => tratarMcpDaConta(p as never, deps)))).filter(Boolean);
+  reply.header("Content-Type", "application/json");
+  if (!respostas.length) return reply.code(202).send();
+  return reply.send(Array.isArray(corpo) ? respostas : respostas[0]);
+}
 
 // /arquivo: baixar e subir arquivos das conversas, com o mesmo token do /mcp (os scripts
 // do dono usam). Vai para o /arquivo do processo da pessoa.
@@ -997,8 +1159,22 @@ async function arquivoDoAssistente(
   if (!acesso) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
   // Subir arquivo é para mandar junto de uma mensagem: conexão só de leitura não sobe.
   if (req.method === "POST" && acesso.permissao === "ler") return reply.code(403).send({ error: "esta conexão só pode ler" });
-  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [acesso.assistente])).rows[0];
-  if (!a || !supervisor.rodando(a.id)) return reply.code(503).send({ error: "assistente desligado" });
+  const dono = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [acesso.assistente])).rows[0];
+  if (!dono) return reply.code(503).send({ error: "assistente desligado" });
+  // Multi WhatsApp (F6): com dois ou mais números, o arquivo é de um deles (cabeçalho X-Teo-Perfil
+  // ou ?perfil=, a letra). O id do anexo só vale no número que o guardou: sem perfil, recusa.
+  const perfis = (await assistentesDoUsuario(db, dono.user_id)).filter((p) => p.estado === "pareando" || p.estado === "conectado");
+  let a = dono;
+  if (perfis.length >= 2) {
+    const q = new URL(req.url, "http://x").searchParams.get("perfil");
+    const h = req.headers["x-teo-perfil"];
+    const pedido = String((typeof h === "string" && h) || q || "").trim().toUpperCase();
+    const achado = perfis.find((p) => p.perfil_letra === pedido || p.id === pedido.toLowerCase());
+    if (!achado)
+      return reply.code(400).send({ error: `diga de qual WhatsApp é o arquivo: cabeçalho X-Teo-Perfil com a letra (${perfis.map((p) => `${p.perfil_letra} = ${p.perfil_nome}`).join(", ")})` });
+    a = achado;
+  }
+  if (!supervisor.rodando(a.id)) return reply.code(503).send({ error: "assistente desligado" });
   const cabecalhos: Record<string, string> = { Authorization: `Bearer ${tokenMcpDe(cofre, a.id)}` };
   for (const h of ["content-type", "x-nome-arquivo"]) {
     const v = req.headers[h];
@@ -1045,7 +1221,7 @@ async function assistenteDaSessao(req: { headers: Record<string, unknown>; metho
   const user = await usuarioDa(req);
   if (!user) return void reply.code(401).send({ erro: "Entre de novo." });
   if (req.method === "POST" && !origemConfere(req)) return void reply.code(403).send({ erro: "Origem não permitida." });
-  const a = await assistenteDoUsuario(db, user.id);
+  const a = await perfilDaSessao(req, user.id);
   if (!a || a.estado === "novo") return void reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
   return a;
 }
@@ -1095,7 +1271,8 @@ app.get("/api/teo/uso", async (req, reply) => {
   reply.header("Cache-Control", "no-store");
   const { plano, pacote_ia } = await cobranca.situacao(a.user_id);
   const direitos = await cobranca.direitos(a.user_id);
-  const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limitesDosDireitos(direitos))).catch(() => null);
+  // A franquia é da conta (F6): o uso mostrado soma todos os números.
+  const s = await noEsquema(a, (d) => situacaoDoUso(d, FUSO_DO_ASSISTENTE, limitesDosDireitos(direitos), undefined, (desde) => gastoDosOutros(a.id, desde))).catch(() => null);
   return s ? { plano, pacote_ia, ...s } : { plano, pacote_ia, pct_dia: 0, pct_semana: 0, renova_dia: null, renova_semana: null, esgotado: null };
 });
 
@@ -1140,6 +1317,28 @@ app.post<{ Body: Pastas }>("/api/teo/ajustes/pastas", async (req, reply) => {
   if (pastas.automatico && !pastas.padrao) return reply.code(400).send({ erro: "Para salvar sozinho, escolha o destino padrão." });
   await noEsquema(a, (d) => gravarPastas(d, pastas));
   return { ok: true };
+});
+
+// Horário de silêncio do número (janela_envio.ts): até quando ele responde sozinho. Por perfil,
+// como o resto de Ajustes (assistenteDaSessao lê o perfil escolhido).
+app.get("/api/teo/ajustes/silencio", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  reply.header("Cache-Control", "no-store");
+  const j = await noEsquema(a, (d) => lerJanela(d));
+  return { ...j, texto: janelaEmTexto(j) };
+});
+
+app.put<{ Body: { hora_inicio?: unknown; hora_fim?: unknown; dias?: unknown } }>("/api/teo/ajustes/silencio", async (req, reply) => {
+  const a = await assistenteDaSessao(req, reply);
+  if (!a) return;
+  if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
+  const j = validarJanela(req.body ?? {});
+  if (typeof j === "string") return reply.code(400).send({ erro: `Não gravei: ${j}.` });
+  await noEsquema(a, (d) => gravarJanela(d, j)).catch(() => {
+    throw Object.assign(new Error("O Teo deste número ainda está iniciando. Tente de novo em um minuto."), { statusCode: 409 });
+  });
+  return { ...j, texto: janelaEmTexto(j) };
 });
 
 app.post<{ Body: { url?: string } }>("/api/teo/ajustes/webhook", async (req, reply) => {
@@ -1273,12 +1472,13 @@ app.get("/api/teo/assinatura", async (req, reply) => {
 
 // Quanto a troca de plano (ou o pacote) custa hoje: a diferença proporcional, para a tela mostrar
 // antes de a pessoa confirmar.
-app.get<{ Querystring: { plano?: string; ciclo?: string; pacote?: string } }>("/api/teo/assinatura/previa", async (req, reply) => {
+app.get<{ Querystring: { plano?: string; ciclo?: string; pacote?: string; extras?: string } }>("/api/teo/assinatura/previa", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   reply.header("Cache-Control", "no-store");
   const pacote = req.query.pacote === undefined ? undefined : req.query.pacote === "1";
-  const r = await cobranca.previaDaTroca(user.id, req.query.plano, req.query.ciclo, pacote).catch(() => null);
+  const extras = req.query.extras === undefined ? undefined : Number(req.query.extras);
+  const r = await cobranca.previaDaTroca(user.id, req.query.plano, req.query.ciclo, pacote, extras).catch(() => null);
   return r ?? reply.code(400).send({ erro: "Plano inválido." });
 });
 
@@ -1307,6 +1507,11 @@ app.post<{ Body: Record<string, unknown> }>("/api/teo/assinatura/assinar", async
       return reply.code(403).send({ code: "EMAIL_NAO_CONFIRMADO", message: "Confirme o seu e-mail para pagar com cartão (mandamos um link). Pix e boleto já funcionam." });
     if ((await recusasRecentes(`u:${user.id}`)) >= LIMITE_RECUSAS_HORA || (ip && (await recusasRecentes(`ip:${ip}`)) >= LIMITE_RECUSAS_HORA))
       return reply.code(429).send({ code: "MUITAS_RECUSAS", message: "Muitas tentativas com cartão recusado. Tente de novo em uma hora, ou pague por Pix." });
+  }
+  // Assinar um plano com menos números do que os ligados: a mesma recusa da troca de plano (F2/F5).
+  if (b.plano !== undefined && ehPlano(String(b.plano))) {
+    const recusa = await recusaPorNumeros(user.id, String(b.plano) as Plano);
+    if (recusa) return reply.code(409).send(recusa);
   }
   const r = await cobranca.assinar(
     { id: user.id, nome: user.name, email: user.email },
@@ -1440,6 +1645,36 @@ app.post<{ Body: { ativo?: unknown } }>("/api/teo/assinatura/pacote", async (req
   });
   if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
   req.log.info({ usuario: user.id, pacote: r.pacote_ia }, "pacote do Teo mudou");
+  await reiniciarNoPlanoNovo(user.id);
+  return r;
+});
+
+// Números extras de WhatsApp (Multi WhatsApp F7): comprar cobra o proporcional do período, como o pacote;
+// diminuir com mais números ligados do que o novo limite é recusado (a mesma regra da troca de plano).
+app.post<{ Body: { quantos?: unknown } }>("/api/teo/assinatura/numero-extra", async (req, reply) => {
+  const user = await usuarioDa(req);
+  if (!user) return reply.code(401).send({ code: "SEM_SESSAO", message: "Entre de novo." });
+  if (!origemConfere(req)) return reply.code(403).send({ code: "ORIGEM", message: "Origem não permitida." });
+  const quantos = Number(req.body?.quantos);
+  const atuais = (await db.query<{ n: number }>("SELECT numeros_extras AS n FROM assinaturas WHERE usuario_id = $1", [user.id])).rows[0]?.n ?? 0;
+  if (Number.isInteger(quantos) && quantos < atuais) {
+    const novoLimite = (await limiteDeNumeros(db, user.id)) - (atuais - quantos);
+    const ligados = (await assistentesDoUsuario(db, user.id)).filter((a) => a.estado === "conectado" || a.estado === "pareando");
+    if (ligados.length > novoLimite) {
+      const sobra = ligados.length - novoLimite;
+      return reply.code(409).send({
+        code: "NUMEROS_DEMAIS",
+        message: `Com ${quantos} ${quantos === 1 ? "número extra" : "números extras"}, a conta fica com ${novoLimite} ${novoLimite === 1 ? "número" : "números"}, e tem ${ligados.length} ligados. Desconecte ${sobra === 1 ? "um deles" : `${sobra} deles`} antes.`,
+      });
+    }
+  }
+  const r = await cobranca.mudarNumerosExtras(user.id, quantos, { remoteIp: ipDoCliente(req) }).catch((err) => {
+    req.log.warn({ err: String(err).slice(0, 200) }, "número extra falhou");
+    return erroDeCobranca(err, "Não consegui mudar");
+  });
+  if (!r.ok) return reply.code(r.status).send({ code: r.code, message: r.message });
+  req.log.info({ usuario: user.id, extras: r.numeros_extras }, "números extras do Teo mudaram");
+  // O limite novo vale já: o número que estava fora do plano sobe, e os outros leem os direitos novos.
   await reiniciarNoPlanoNovo(user.id);
   return r;
 });
@@ -1785,7 +2020,7 @@ app.post<{ Params: { token: string }; Body: { type?: string; data?: Record<strin
 app.get("/api/teo/email-entrada", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
-  const a = await assistenteDoUsuario(db, user.id);
+  const a = await perfilDaSessao(req, user.id);
   reply.header("Cache-Control", "no-store");
   if (!a || !cfg.TEO_EMAIL_ENTRADA_TOKEN) return { disponivel: false, endereco: null };
   const r = await db.query<{ n: string }>(
@@ -1810,6 +2045,41 @@ app.get("/api/teo/email-entrada", async (req, reply) => {
 
 // ─── Telas novas (/api/teo/app/*): repassa ao processo da pessoa, com o token do painel ───
 
+/** O site pediu "Todos" os números (query, cabeçalho ou o cookie do seletor). */
+function pediuTodos(req: { headers: Record<string, unknown>; query?: unknown }): boolean {
+  const q = (req.query as Record<string, unknown> | undefined)?.perfil;
+  const h = req.headers["x-teo-perfil"];
+  if (typeof q === "string" && q) return q === "todos";
+  if (typeof h === "string" && h) return h === "todos";
+  return lerCookie(req, "teo.perfil") === "todos";
+}
+
+/**
+ * GET de uma tela em todos os números da conta (perfis_juntar.ts). Um número parado ou lento não
+ * derruba a tela: fica de fora. A ficha de uma pessoa (`pessoa/<jid>`) vem do primeiro número que a conhece.
+ */
+async function telasDeTodos(req: { url: string }, reply: import("fastify").FastifyReply, userId: string) {
+  const perfis = (await assistentesDoUsuario(db, userId)).filter((p) => p.estado !== "novo" && supervisor.rodando(p.id));
+  if (!perfis.length) return reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
+  const caminho = req.url.replace(/^\/api\/teo\/app\//, "").replace(/([?&])perfil=todos&?/, "$1").replace(/[?&]$/, "");
+  const respostas = await Promise.all(
+    perfis.map(async (p) => {
+      const r = await fetch(`http://127.0.0.1:${p.porta}/app/${caminho}`, {
+        headers: { Authorization: `Bearer ${tokenPainelDe(cofre, p.id)}` },
+        signal: AbortSignal.timeout(20_000),
+      }).catch(() => null);
+      const corpo = r?.ok ? await r.json().catch(() => null) : null;
+      return { p, ok: Boolean(r?.ok) && corpo !== null, corpo };
+    }),
+  );
+  const boas = respostas.filter((x) => x.ok);
+  reply.header("Cache-Control", "no-store");
+  if (!boas.length) return reply.code(502).send({ erro: "O assistente não respondeu." });
+  const marca = (p: Assistente) => ({ perfil: p.id, perfil_nome: p.perfil_nome, perfil_letra: p.perfil_letra, perfil_cor: p.perfil_cor });
+  if (/^pessoa\//.test(caminho)) return { ...(boas[0].corpo as object), ...marca(boas[0].p) };
+  return juntarRespostas(boas.map((x) => ({ marca: marca(x.p), corpo: x.corpo })));
+}
+
 app.route<{ Params: { "*": string } }>({
   method: ["GET", "POST"],
   url: "/api/teo/app/*",
@@ -1817,7 +2087,12 @@ app.route<{ Params: { "*": string } }>({
     const user = await usuarioDa(req);
     if (!user) return reply.code(401).send({ erro: "Entre de novo." });
     if (req.method === "POST" && !origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
-    const a = await assistenteDoUsuario(db, user.id);
+    // Seletor em "Todos" (F5): leitura junta os números da conta; ação precisa dizer de qual número é.
+    if (pediuTodos(req)) {
+      if (req.method === "POST") return reply.code(400).send({ erro: "Escolha de qual WhatsApp é esta ação." });
+      return telasDeTodos(req, reply, user.id);
+    }
+    const a = await perfilDaSessao(req, user.id);
     if (!a || a.estado === "novo") return reply.code(409).send({ erro: "Conecte o seu WhatsApp antes." });
     if (!supervisor.rodando(a.id)) return reply.code(503).send({ erro: "O seu assistente não está ligado agora." });
     const caminho = req.url.replace(/^\/api\/teo\/app\//, "");
@@ -1847,6 +2122,50 @@ async function encaminharAoAssistente(id: string, m: { texto: string } | { audio
   });
 }
 
+/** O grupo 🤖 Teo não é conversa: fica fora da leitura do assistente (o principal e, desde a F9, o secundário). */
+async function grupoForaDaLeitura(a: Assistente, grupo: string) {
+  await noEsquema(a, async (d) => {
+    await d.query(
+      `INSERT INTO contatos (jid, nome, grupo, excluido) VALUES ($1, 'Teo KoreOS', TRUE, TRUE)
+       ON CONFLICT (jid) DO UPDATE SET excluido = TRUE, nome = 'Teo KoreOS', atualizado_em = now()`,
+      [grupo],
+    );
+  });
+}
+
+/**
+ * Multi WhatsApp (F9, Lucas: "é a mesma pessoa, deve reconhecer os comandos"): o número secundário
+ * conectado entra no grupo 🤖 Teo do principal, como admin, e o grupo sai da leitura dele. O LID dele
+ * no grupo vai para o principal (TEO_OUTROS_DONOS), que passa a aceitar dali os comandos.
+ */
+async function secundariosNoGrupo() {
+  const r = await db.query<Assistente & { grupo_principal: string; token_principal: string }>(
+    `SELECT s.*, p.grupo_teo AS grupo_principal, p.token_instancia AS token_principal
+       FROM assistentes s JOIN assistentes p ON p.user_id = s.user_id AND p.principal
+      WHERE NOT s.principal AND s.estado = 'conectado' AND s.numero IS NOT NULL AND s.no_grupo_em IS NULL
+        AND p.grupo_teo IS NOT NULL AND p.estado = 'conectado'
+      ORDER BY s.criado_em LIMIT 3`,
+  );
+  for (const s of r.rows) {
+    try {
+      await grupoForaDaLeitura(s, s.grupo_principal);
+      const lid = await frota.colocarNoGrupo(cofre.decifrar(s.token_principal), s.grupo_principal, { numero: s.numero!, token: s.token_instancia });
+      await db.query("UPDATE assistentes SET no_grupo_em = now(), lid = $2 WHERE id = $1", [s.id, lid]);
+      app.log.info({ assistente: s.id, lid: Boolean(lid) }, "número secundário entrou no grupo do Teo");
+    } catch (err) {
+      app.log.warn({ assistente: s.id, err: String(err).slice(0, 200) }, "número secundário não entrou no grupo do Teo");
+    }
+  }
+}
+
+/** Tira o número secundário do grupo do principal (desconectado ou apagado). */
+async function tirarSecundarioDoGrupo(a: Assistente) {
+  if (a.principal || !a.no_grupo_em || !a.numero) return;
+  const p = await assistenteDoUsuario(db, a.user_id);
+  if (p?.grupo_teo) await frota.tirarDoGrupo(cofre.decifrar(p.token_instancia), p.grupo_teo, a.numero).catch(() => undefined);
+  await db.query("UPDATE assistentes SET no_grupo_em = NULL, lid = NULL WHERE id = $1", [a.id]).catch(() => undefined);
+}
+
 // Frota de números do Teo e o grupo do Teo de cada pessoa ("✨ Teo KoreOS · Nome", frota.ts).
 const frota = criarFrota({
   db,
@@ -1854,14 +2173,7 @@ const frota = criarFrota({
   evolutionUrl: cfg.EVOLUTION_API_URL,
   admin: evolution,
   webhookDe: (id) => `http://${cfg.HOST_INTERNO}:${cfg.PORT}/interno/frota/${id}/${tokenMcpDe(cofre, `frota-${id}`)}`,
-  excluirDaLeitura: (a, grupo) =>
-    noEsquema(a, async (d) => {
-      await d.query(
-        `INSERT INTO contatos (jid, nome, grupo, excluido) VALUES ($1, 'Teo KoreOS', TRUE, TRUE)
-         ON CONFLICT (jid) DO UPDATE SET excluido = TRUE, nome = 'Teo KoreOS', atualizado_em = now()`,
-        [grupo],
-      );
-    }),
+  excluirDaLeitura: (a, grupo) => grupoForaDaLeitura(a, grupo),
   reiniciar: async (id) => {
     const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
     if (!a) return;
@@ -1897,8 +2209,50 @@ app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/i
   if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
   const texto = String(req.body?.texto ?? "").slice(0, 8000);
   if (!texto) return reply.code(400).send();
-  const canais = await central.entregar(req.params.id, { texto, png: req.body?.png ? Buffer.from(req.body.png, "base64") : undefined });
+  const canais = await central.entregar(req.params.id, { texto, png: req.body?.png ? Buffer.from(req.body.png, "base64") : undefined }, { doPerfil: true });
   return { canais };
+});
+
+// Multi WhatsApp (F6): o gasto de IA dos OUTROS números da conta desde a data, para a franquia somar.
+app.get<{ Params: { id: string }; Querystring: { desde?: string } }>("/interno/uso-conta/:id", async (req, reply) => {
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
+  if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
+  const desde = new Date(String(req.query.desde ?? ""));
+  if (Number.isNaN(desde.getTime())) return reply.code(400).send();
+  return { usd: await gastoDosOutros(req.params.id, desde) };
+});
+
+/** Gasto de IA (franquia.ts) dos outros números da conta deste assistente, somado. */
+async function gastoDosOutros(assistenteId: string, desde: Date): Promise<number> {
+  const r = await db.query<Assistente>(
+    "SELECT b.* FROM assistentes a JOIN assistentes b ON b.user_id = a.user_id AND b.id <> a.id WHERE a.id = $1 AND b.estado <> 'novo'",
+    [assistenteId],
+  );
+  let usd = 0;
+  for (const b of r.rows) usd += (await noEsquema(b, (d) => gastoDesde(d, desde)).catch(() => ({ usd: 0 }))).usd;
+  return usd;
+}
+
+// Multi WhatsApp (F4): o dono escreve no grupo 🤖 Teo (ou no Telegram), o comando chega ao principal e,
+// se o id tem a letra de outro perfil ("ok E12"), o principal manda aqui. Só para outro número da
+// MESMA conta, achado pela letra: um processo nunca alcança outra conta por este caminho.
+app.post<{ Params: { id: string }; Body: { texto?: string; letra?: string } }>("/interno/encaminhar/:id", async (req, reply) => {
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
+  if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
+  const texto = String(req.body?.texto ?? "").trim().slice(0, 4000);
+  const letra = String(req.body?.letra ?? "").toUpperCase();
+  if (!texto || !/^[A-Z]$/.test(letra)) return reply.code(400).send();
+  const r = await db.query<{ id: string; perfil_nome: string }>(
+    `SELECT b.id, b.perfil_nome FROM assistentes a JOIN assistentes b ON b.user_id = a.user_id AND b.id <> a.id
+      WHERE a.id = $1 AND b.perfil_letra = $2 AND b.estado IN ('pareando', 'conectado')`,
+    [req.params.id, letra],
+  );
+  const alvo = r.rows[0];
+  if (!alvo || !supervisor.rodando(alvo.id)) return reply.code(404).send({ erro: `Não achei o WhatsApp ${letra} ligado nesta conta.` });
+  req.log.info({ de: req.params.id, para: alvo.id }, "comando encaminhado a outro perfil");
+  // Não espera a resposta: o perfil de destino avisa pelos canais da conta, como qualquer aviso.
+  void encaminharAoAssistente(alvo.id, { texto }).catch((err) => app.log.warn({ err: String(err).slice(0, 200), para: alvo.id }, "encaminhar comando falhou"));
+  return { ok: true, perfil: alvo.perfil_nome };
 });
 
 // O número que de fato conectou (index.ts, `conferirNumeroReal`): o digitado na tela pode ser outro
@@ -1914,12 +2268,31 @@ app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero
   if (r.ok && (await cobranca.reconferirGarantia(a.user_id).catch(() => false))) req.log.warn({ assistente: a.id }, "garantia anulada: WhatsApp já usou uma");
   // O mesmo número digitado: só fica comprovado (e passa a valer para a indicação).
   if (r.ok && numero === a.numero) return { ok: true };
+  if (!r.ok && r.motivo === "outro_perfil") {
+    // Multi WhatsApp: o mesmo WhatsApp em dois perfis da conta. Este aviso chega a cada vez que um
+    // processo sobe (e os perfis reiniciam quando a conta muda): sai sempre o conectado por último,
+    // nunca o que já estava em uso, e só se o outro está conectado de fato (pareando ainda não conta).
+    const outro = (
+      await db.query<Assistente>(
+        `SELECT * FROM assistentes WHERE user_id = $1 AND id <> $2 AND estado = 'conectado'
+           AND (CASE WHEN numero LIKE '55%' AND length(numero) IN (12, 13) THEN left(numero, 4) || right(numero, 8) ELSE numero END) = $3`,
+        [a.user_id, a.id, numeroCanonico(numero)],
+      )
+    ).rows[0];
+    if (!outro) return { ok: true };
+    const tempo = (x: Assistente) => new Date(x.conectado_em ?? x.atualizado_em ?? 0).getTime();
+    const sai = tempo(outro) > tempo(a) ? outro : a;
+    supervisor.parar(sai.id);
+    if (evolution) await evolution.sair(cofre.decifrar(sai.token_instancia)).catch(() => null);
+    await mudarEstado(db, sai.id, "parado");
+    await avisarEquipe(`🚫 Teo: a conta ${a.user_id} ligou o WhatsApp ${numero} em dois perfis. O mais novo foi desconectado.`);
+    return { ok: sai.id !== a.id };
+  }
   if (!r.ok) {
     supervisor.parar(a.id);
     if (evolution) await evolution.sair(cofre.decifrar(a.token_instancia)).catch(() => null);
     await mudarEstado(db, a.id, "parado");
-    const onde = r.motivo === "outro_perfil" ? "já está em outro perfil da mesma conta" : "é de outra conta";
-    await avisarEquipe(`🚫 Teo: a conta ${a.user_id} conectou o WhatsApp ${numero}, que ${onde} (digitou ${a.numero}). Desconectado.`);
+    await avisarEquipe(`🚫 Teo: a conta ${a.user_id} conectou o WhatsApp ${numero}, que é de outra conta (digitou ${a.numero}). Desconectado.`);
     return { ok: false };
   }
   await db.query("UPDATE assistentes SET numero = $2, atualizado_em = now() WHERE id = $1", [a.id, numero]);
@@ -2016,6 +2389,8 @@ app.log.info({ assistentes: n }, "assistentes iniciados");
 // Vigia do WhatsApp: a cada 3 min confere a sessão de cada número conectado na Evolution
 // e pede a reconexão do que caiu (uma troca de versão da Evolution derrubou a sessão em
 // 28/11 e ela ficou em "Reconnecting" até alguém notar). Também garante o processo de pé.
+// Rodadas seguidas em que a sessão estava ligada ao WhatsApp mas sem login (o aparelho saiu).
+const semLogin = new Map<string, number>();
 async function vigiarConexoes() {
   if (!evolution) return;
   const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE estado = 'conectado'");
@@ -2026,7 +2401,23 @@ async function vigiarConexoes() {
       if (!s.conectado) {
         app.log.warn({ assistente: a.id, logado: s.logado }, "WhatsApp caído; pedindo reconexão");
         await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
-      }
+      } else if (!s.logado) {
+        // Ligado sem login: o aparelho foi desconectado (pelo celular, ou pela Evolution, como o do
+        // Pedro em 09/12/2026). Antes ficava "conectado" para sempre e a tela recusava parear de novo.
+        // Duas rodadas seguidas (~3 min), para não pegar o instante em que a sessão está religando.
+        const n = (semLogin.get(a.id) ?? 0) + 1;
+        semLogin.set(a.id, n);
+        if (n >= 2) {
+          semLogin.delete(a.id);
+          app.log.warn({ assistente: a.id }, "WhatsApp sem login; volta a pedir o pareamento");
+          await mudarEstado(db, a.id, "novo");
+          supervisor.parar(a.id);
+          const conexoes = `${cfg.URL_PUBLICA.replace(/\/+$/, "")}/conexoes`;
+          await central
+            .entregar(a.id, { texto: `⚠️ O seu WhatsApp se desconectou do Teo. Para eu voltar a acompanhar as conversas, conecte de novo aqui: ${conexoes}` })
+            .catch(() => []);
+        }
+      } else semLogin.delete(a.id);
     } catch (err) {
       app.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "vigia do WhatsApp falhou");
     }
@@ -2039,6 +2430,8 @@ async function vigiarConexoes() {
   }
 }
 setInterval(() => void vigiarConexoes(), 3 * 60_000).unref();
+// Multi WhatsApp: número novo, apagado ou trocado na conta reinicia os outros perfis (F3).
+setInterval(() => void supervisor.conferirContas().catch((err) => app.log.warn({ err: String(err) }, "conferir contas falhou")), 60_000).unref();
 
 // Frota: a cada minuto confere os números, monta o grupo do Teo de quem ainda não tem e conclui
 // o que ficou pela metade (criação falhou: 30 min para tentar de novo; etapa depois: 5 min).
@@ -2049,7 +2442,8 @@ async function cuidarDaFrota() {
   try {
     await frota.verificar();
     const r = await db.query<Assistente>(
-      `SELECT * FROM assistentes WHERE estado = 'conectado' AND (grupo_teo IS NULL OR grupo_pronto_em IS NULL)
+      // Só o principal tem grupo 🤖 Teo (Multi WhatsApp F4): os outros números da conta usam o dele.
+      `SELECT * FROM assistentes WHERE estado = 'conectado' AND principal AND (grupo_teo IS NULL OR grupo_pronto_em IS NULL)
          AND (grupo_tentado_em IS NULL
               OR grupo_tentado_em < now() - CASE WHEN grupo_teo IS NULL THEN interval '30 minutes' ELSE interval '5 minutes' END)
        ORDER BY grupo_teo IS NULL, criado_em LIMIT 2`,
@@ -2065,6 +2459,7 @@ async function cuidarDaFrota() {
         app.log.warn({ assistente: a.id, err: erro }, "frota: montar o grupo falhou");
       }
     }
+    await secundariosNoGrupo();
   } catch (err) {
     app.log.warn({ err: String(err).slice(0, 200) }, "frota: rodada falhou");
   } finally {

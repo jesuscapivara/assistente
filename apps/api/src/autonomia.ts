@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { lerEstado, type Db } from "./db.js";
 import { executarEnvio } from "./controle.js";
-import { relogio } from "./formato.js";
+import { dentroDaJanela, lerJanela } from "./janela_envio.js";
 import { limiteDeEnvioPorHora } from "./teto_envio.js";
 import type { Ia } from "./ia.js";
 import { escreverRascunho, previa } from "./rascunho.js";
@@ -50,10 +50,12 @@ const RiscoSchema = z.object({
     ),
 });
 
-/** Horas em que mensagem automática pode sair: ninguém recebe "resposta do dono" às 3h. */
-function horaDecente(d: Date, fuso: string): boolean {
-  const h = Number(relogio(d, fuso).hora.slice(0, 2));
-  return h >= 8 && h < 21;
+/**
+ * Horas em que mensagem automática pode sair: ninguém recebe "resposta do dono" às 3h, e o
+ * número pode ter horário de silêncio próprio (janela_envio.ts), que só estreita as 8h às 21h.
+ */
+async function horaDecente(db: Db, d: Date, fuso: string): Promise<boolean> {
+  return dentroDaJanela(d, fuso, await lerJanela(db));
 }
 
 export async function pausada(db: Db): Promise<boolean> {
@@ -111,7 +113,7 @@ export async function responderSozinho(deps: DepsAutonomia, jid: string): Promis
 
   // Nível, pausa e exclusão foram lidos antes de duas chamadas ao modelo: o envio e o
   // agendamento conferem tudo de novo no banco, na hora (reservarEnvio, agendarEnvio).
-  const podeSozinho = nivel >= 2 && risco === "baixo" && !preencher && !pausado && horaDecente(agora, deps.fuso);
+  const podeSozinho = nivel >= 2 && risco === "baixo" && !preencher && !pausado && (await horaDecente(deps.db, agora, deps.fuso));
   if (podeSozinho && nivel === 3) {
     const r = await repo.lerRascunho(deps.db, id);
     const auto = { padrao: deps.padrao, nivelMinimo: 3 as const, agendado: false, agora, fuso: deps.fuso };
@@ -149,9 +151,9 @@ export async function enviarAgendados(deps: DepsAutonomia): Promise<number> {
     };
     // O nível pode ter baixado durante a janela: confere de novo.
     const baixou = (await repo.nivelDeAutonomia(deps.db, r.chat_jid, deps.padrao)) < 2;
-    if (baixou || !horaDecente(agora, deps.fuso)) {
+    if (baixou || !(await horaDecente(deps.db, agora, deps.fuso))) {
       const r2 = await deps.db.query("UPDATE rascunhos SET enviar_em = NULL WHERE id = $1 AND status = 'aguardando' AND enviar_em IS NOT NULL", [r.id]);
-      if (r2.rowCount) await naoEnviei(baixou ? "o nível de autonomia baixou" : "passou das 21h; à noite nada sai sozinho");
+      if (r2.rowCount) await naoEnviei(baixou ? "o nível de autonomia baixou" : "está fora do horário em que respondo sozinho");
       continue;
     }
     const auto = { padrao: deps.padrao, nivelMinimo: 2 as const, agendado: true, agora, fuso: deps.fuso };

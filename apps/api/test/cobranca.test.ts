@@ -251,9 +251,8 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(porId.u3).toMatchObject({ situacao: "sem_assinatura", acesso: false });
   });
 
-  it("planos: Completo anual sai por 10 mensais e libera um ano; Duo ainda não; troca vai ao Asaas", async () => {
+  it("planos: Completo anual sai por 10 mensais e libera um ano; troca vai ao Asaas", async () => {
     const c = cobranca();
-    expect(await c.assinar(ana, { ...pix, plano: "duo", ciclo: "mensal" })).toMatchObject({ ok: false, code: "PLANO_EM_BREVE" });
     expect(await c.assinar(ana, { ...pix, plano: "completo", ciclo: "anual" })).toMatchObject({ ok: true });
     const criada = pedidos.find((p) => p.url.endsWith("/subscriptions") && p.metodo === "POST")!.corpo;
     expect(criada).toMatchObject({ value: 1970, cycle: "YEARLY", description: "KoreOS Teo Completo, assinatura anual" });
@@ -287,6 +286,40 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     expect(await c.ligarPacote("u1", true)).toMatchObject({ ok: false, code: "JA_INCLUIDO" });
   });
 
+  it("número extra de WhatsApp: soma R$ 29 por número, cobra o proporcional e entra na receita (F7)", async () => {
+    const c = cobranca();
+    expect(await c.mudarNumerosExtras("u1", 1)).toMatchObject({ ok: false, code: "SEM_ASSINATURA" });
+    expect(await c.mudarNumerosExtras("u1", 9)).toMatchObject({ ok: false, code: "QUANTIDADE" });
+    await c.assinar(ana, { ...pix, plano: "solo", ciclo: "mensal" });
+    await pagar(c, "evt_extra");
+    pedidos = [];
+    expect(await c.mudarNumerosExtras("u1", 1)).toMatchObject({ ok: true, numeros_extras: 1 });
+    const atualizou = pedidos.filter((x) => x.metodo === "POST" && /\/subscriptions\/sub_1$/.test(x.url) && x.corpo?.value).at(-1);
+    expect(atualizou?.corpo).toMatchObject({ value: 68, description: expect.stringContaining("1 número extra") });
+    expect(await c.situacao("u1")).toMatchObject({ numeros_extras: 1, preco_centavos: 6800, numero_extra: { mensal_centavos: 2900, anual_centavos: 29000 } });
+    expect((await c.painel()).resumo).toMatchObject({ receita_mensal_centavos: 6800 });
+    // Com o pacote, os dois somam; trocar de plano mantém os extras.
+    expect(await c.ligarPacote("u1", true)).toMatchObject({ ok: true, pacote_ia: true });
+    expect(pedidos.filter((x) => x.corpo?.value).at(-1)!.corpo).toMatchObject({ value: 97 });
+    expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: true });
+    expect(pedidos.filter((x) => x.corpo?.value).at(-1)!.corpo).toMatchObject({ value: 226 });
+    expect(await c.situacao("u1")).toMatchObject({ plano: "completo", numeros_extras: 1, preco_centavos: 22600 });
+    // Diminuir não devolve: só o valor da renovação cai.
+    expect(await c.mudarNumerosExtras("u1", 0)).toMatchObject({ ok: true, numeros_extras: 0, cobrado_centavos: 0 });
+    expect(await c.situacao("u1")).toMatchObject({ numeros_extras: 0, preco_centavos: 19700 });
+  });
+
+  it("número extra no isento entra na hora, sem cobrança", async () => {
+    const c = cobranca();
+    // A linha da assinatura nasce na primeira leitura.
+    await c.situacao("u1");
+    await db.query("UPDATE assinaturas SET isento = TRUE WHERE usuario_id = 'u1'");
+    pedidos = [];
+    expect(await c.mudarNumerosExtras("u1", 2)).toMatchObject({ ok: true, numeros_extras: 2, cobrado_centavos: 0 });
+    expect(pedidos).toHaveLength(0);
+    expect((await db.query("SELECT numeros_extras FROM assinaturas WHERE usuario_id = 'u1'")).rows[0].numeros_extras).toBe(2);
+  });
+
   it("troca de plano: isento troca sem cobrança; quem não assina vai ao checkout", async () => {
     const c = cobranca();
     expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: false, code: "SEM_ASSINATURA" });
@@ -294,7 +327,8 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     pedidos = [];
     expect(await c.trocarPlano("u1", "completo", "mensal")).toMatchObject({ ok: true, plano: "completo" });
     expect(pedidos).toHaveLength(0);
-    expect(await c.trocarPlano("u1", "duo", "mensal")).toMatchObject({ ok: false, code: "PLANO_EM_BREVE" });
+    // O Duo está à venda (F9, 09/12/2026).
+    expect(await c.trocarPlano("u1", "duo", "mensal")).toMatchObject({ ok: true, plano: "duo" });
   });
 
   it("com a cobrança desligada (beta) ou isento, sempre tem acesso", async () => {

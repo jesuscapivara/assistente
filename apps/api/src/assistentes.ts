@@ -48,6 +48,9 @@ export interface Assistente {
   perfil_cor: string;
   principal: boolean;
   ordem: number;
+  /** Número secundário que já entrou no grupo 🤖 Teo do principal (F9) e o LID dele lá. */
+  no_grupo_em?: Date | null;
+  lid?: string | null;
 }
 
 /** Cores dos perfis no site (tokens perfil-1 a perfil-5), na ordem em que são criados. */
@@ -509,6 +512,24 @@ export function webhookDe(a: Pick<Assistente, "porta">, host: string, token: str
   return `http://${host}:${a.porta}/webhook/${token}`;
 }
 
+/** Outro número ligado da mesma conta, como o processo precisa saber dele. */
+export type Irmao = Pick<Assistente, "id" | "numero" | "perfil_letra"> & { lid?: string | null };
+
+/** Os outros perfis ligados (pareando ou conectados) da conta deste assistente. */
+export async function perfisIrmaos(db: Pick<Db, "query">, a: Pick<Assistente, "id" | "user_id">): Promise<Irmao[]> {
+  const r = await db.query<Irmao>(
+    `SELECT id, numero, perfil_letra, lid FROM assistentes
+     WHERE user_id = $1 AND id <> $2 AND estado IN ('pareando', 'conectado') ORDER BY ordem, criado_em`,
+    [a.user_id, a.id],
+  );
+  return r.rows;
+}
+
+/** O que o processo sabe da conta: mudou (número novo, apagado, trocado), ele reinicia. */
+export function assinaturaDaConta(irmaos: Irmao[]): string {
+  return irmaos.map((i) => `${i.id}:${i.numero ?? ""}:${i.perfil_letra ?? ""}:${i.lid ?? ""}`).join("|");
+}
+
 export function ambienteDoAssistente(
   a: Assistente,
   o: Pick<OpcoesSupervisor, "cofre" | "urlDoBanco" | "evolutionUrl" | "hostInterno" | "apps">,
@@ -517,6 +538,7 @@ export function ambienteDoAssistente(
   plano: "solo" | "duo" | "completo" = "solo",
   pacote = false,
   direitos?: Direitos,
+  irmaos: Irmao[] = [],
 ): Record<string, string> {
   const google = conexoes.find((c) => c.provedor === "google");
   const microsoft = conexoes.find((c) => c.provedor === "microsoft");
@@ -561,8 +583,18 @@ export function ambienteDoAssistente(
     // Avisos vão para a central do produto (Telegram do Teo, notificação do site, WhatsApp do
     // KoreOS), no mesmo container; sem canal ligado, o assistente usa o chat consigo mesmo.
     TEO_AVISOS_URL: `http://127.0.0.1:${base.PORT || 3100}/interno/avisos/${a.id}`,
+    // Perfil deste número na conta (Multi WhatsApp F3, perfil.ts): com 2 ou mais números ligados,
+    // os ids que o dono vê levam a letra, e a conversa entre os números dele não vira contato.
+    TEO_PERFIL_ID: a.id,
+    TEO_PERFIL_NOME: a.perfil_nome ?? "Pessoal",
+    TEO_PERFIL_LETRA: a.perfil_letra ?? "P",
+    TEO_PERFIL_COR: a.perfil_cor ?? "perfil-1",
+    TEO_PERFIS: String(1 + irmaos.length),
+    // O número e, quando já está no grupo 🤖 Teo, o LID dele ali (o remetente no grupo vem por ele).
+    TEO_OUTROS_DONOS: irmaos.flatMap((i) => [i.numero, i.lid]).filter(Boolean).join(","),
     // O grupo "🤖 Teo": o que a pessoa escreve nele é comando, como no chat consigo mesmo.
-    ...(a.grupo_teo ? { TEO_GRUPO_JID: a.grupo_teo } : {}),
+    // Só o principal tem o grupo (F4): o comando de outro perfil chega por ele e é encaminhado.
+    ...(a.grupo_teo && a.principal !== false ? { TEO_GRUPO_JID: a.grupo_teo } : {}),
     // Links de arquivo que abrem no celular: o produto repassa /t/<id>/* a este processo.
     ...(base.URL_PUBLICA ? { TEO_LINK_BASE: `${base.URL_PUBLICA.replace(/\/+$/, "")}/t/${a.id}` } : {}),
     ...(o.apps?.google && google
@@ -599,7 +631,7 @@ async function planoDoUsuario(db: Pick<Db, "query">, usuarioId: string): Promise
 }
 
 export function criarSupervisor(o: OpcoesSupervisor) {
-  const processos = new Map<string, { filho: ChildProcess; parar: boolean; tentativas: number }>();
+  const processos = new Map<string, { filho: ChildProcess; parar: boolean; tentativas: number; conta: string }>();
   const entrada = fileURLToPath(new URL("./index.js", import.meta.url));
 
   const iniciando = new Set<string>();
@@ -611,16 +643,18 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     iniciando.add(a.id);
     let conexoes: Conexao[];
     let plano: { plano: "solo" | "duo" | "completo"; pacote: boolean; direitos?: Direitos } = { plano: "solo", pacote: false };
+    let irmaos: Irmao[] = [];
     try {
       conexoes = await conexoesDe(o.db, a.id);
       plano = await planoDoUsuario(o.db, a.user_id);
+      irmaos = await perfisIrmaos(o.db, a);
     } finally {
       iniciando.delete(a.id);
     }
     if (processos.has(a.id)) return;
     const [cmd, ...args] = o.comando ?? [process.execPath, entrada];
-    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes, plano.plano, plano.pacote, plano.direitos), stdio: ["ignore", "pipe", "pipe"] });
-    const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0 };
+    const filho = spawn(cmd!, args, { env: ambienteDoAssistente(a, o, process.env, conexoes, plano.plano, plano.pacote, plano.direitos, irmaos), stdio: ["ignore", "pipe", "pipe"] });
+    const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0, conta: assinaturaDaConta(irmaos) };
     processos.set(a.id, reg);
     // O log do assistente sai no log do produto, marcado com o id (nunca o número).
     for (const [fluxo, stderr] of [
@@ -669,6 +703,24 @@ export function criarSupervisor(o: OpcoesSupervisor) {
       const r = await o.db.query<Assistente>("SELECT * FROM assistentes WHERE estado IN ('pareando', 'conectado')");
       let n = 0;
       for (const a of r.rows) if (!pode || (await pode(a))) (await iniciar(a), n++);
+      return n;
+    },
+    /**
+     * A conta ganhou, perdeu ou trocou um número: o processo dos outros perfis reinicia para ler o
+     * ambiente novo (TEO_PERFIS, TEO_OUTROS_DONOS). Chamado no laço de conexões do produto.
+     */
+    async conferirContas(): Promise<number> {
+      let n = 0;
+      for (const [id, reg] of [...processos]) {
+        if (reg.parar) continue;
+        const a = (await o.db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+        if (!a) continue;
+        if (assinaturaDaConta(await perfisIrmaos(o.db, a)) === reg.conta) continue;
+        o.log.info({ assistente: id }, "a conta mudou de números: reinicio o processo");
+        parar(id);
+        if (a.estado === "pareando" || a.estado === "conectado") await iniciar(a);
+        n++;
+      }
       return n;
     },
     pararTodos() {

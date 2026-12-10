@@ -2,6 +2,7 @@ import { limiteDeEnvioPorHora } from "./teto_envio.js";
 import { TIPOS_DE_ARQUIVO, semMiniatura } from "./arquivos.js";
 import type { Db } from "./db.js";
 import type { MensagemRecebida } from "./whatsapp/evento.js";
+import { condicaoDaJanela } from "./janela_envio.js";
 
 export interface Contato {
   jid: string;
@@ -757,6 +758,8 @@ async function reservarEnvioDelegado(
        AND NOT EXISTS (SELECT 1 FROM mensagens m WHERE m.chat_jid = r.chat_jid AND m.de_mim AND m.enviada_em > r.criado_em)
        AND extract(hour FROM ($3::timestamptz AT TIME ZONE $4::text)) >= d.hora_inicio
        AND extract(hour FROM ($3::timestamptz AT TIME ZONE $4::text)) < d.hora_fim
+       -- Horário de silêncio do perfil (janela_envio.ts): a missão não passa por cima dele.
+       AND ${condicaoDaJanela("$3", "$4")}
        AND (SELECT count(*) FROM rascunhos e WHERE e.delegacao_id = d.id AND e.status = 'enviado' AND e.decidido_em > now() - interval '1 hour') < d.max_hora
        AND (SELECT count(*) FROM rascunhos e WHERE e.delegacao_id = d.id AND e.status = 'enviado' AND e.decidido_em > now() - interval '1 day') < d.max_dia
        -- Teto por hora do número (teto_envio.ts), como todo envio.
@@ -796,6 +799,8 @@ export async function reservarEnvio(
          -- e não só em memória antes (a fila de envio pode atravessar as 21h).
          AND extract(hour FROM ($5::timestamptz AT TIME ZONE COALESCE($7::text, 'America/Sao_Paulo'))) >= 8
          AND extract(hour FROM ($5::timestamptz AT TIME ZONE COALESCE($7::text, 'America/Sao_Paulo'))) < 21
+         -- E o horário de silêncio que o dono deu a este número (janela_envio.ts), que só estreita.
+         AND ${condicaoDaJanela("$5", "COALESCE($7::text, 'America/Sao_Paulo')")}
        ))
        -- Teto por hora (teto_envio.ts), para todo envio: protege o número de bloqueio.
        AND (SELECT count(*) FROM rascunhos e WHERE e.status = 'enviado' AND e.decidido_em > now() - interval '1 hour') < $6::int

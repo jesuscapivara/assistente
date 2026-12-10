@@ -6,6 +6,12 @@ import { lerHistorico, lerMensagem, lerReacao, tipoDoEvento, type MensagemRecebi
 export interface DepsIngestao {
   db: Db;
   jidsDoDono: Set<string>;
+  /**
+   * Os outros números do mesmo dono (Multi WhatsApp, `TEO_OUTROS_DONOS`): a conversa entre o número
+   * pessoal e o da empresa não vira contato nem conversa em nenhum dos dois. Não é canal de comando:
+   * o que sai do número da empresa para o pessoal pode ser de quem atende por ele.
+   */
+  outrosDonos?: Set<string>;
   /** Comando no canal de controle (o chat consigo mesmo). */
   aoComando(texto: string, msg: MensagemRecebida): Promise<void>;
   /** O dono reagiu a uma mensagem no chat dele (consigo mesmo ou o grupo 🤖 Teo). */
@@ -44,14 +50,22 @@ export type Resultado = "ignorado" | "comando" | "excluido" | "promo" | "repetid
  * - chat fora do assistente: descarta sem gravar nada;
  * - o resto: grava, e a extração pega depois.
  */
-/** Lembrete ("⏰ ... _feito N · ignora N_") ou lista de tarefas do resumo ("#136 ..."). */
+/**
+ * Lembrete ("⏰ ... _feito N · ignora N_") ou lista de tarefas do resumo ("#136 ..."). Com dois números
+ * na conta, o id vem com a letra do perfil ("ok E12", perfil.ts).
+ */
 export function pareceAvisoDoTeo(texto: string): boolean {
   return (
-    /\n_feito \d+ · ignora \d+_\s*$/u.test(texto) ||
+    /\n_feito [A-Z]?\d+ · ignora [A-Z]?\d+_\s*$/u.test(texto) ||
     /_confirma N · feito N · ignora N_/u.test(texto) ||
-    /\n`ok \d+` envia · `ajusta \d+ <o quê>` · `descarta \d+`\s*$/u.test(texto) ||
-    /\n_veta \d+ · ok \d+ \(manda já\) · ajusta \d+ <o quê>_\s*$/u.test(texto)
+    /\n`ok [A-Z]?\d+` envia · `ajusta [A-Z]?\d+ <o quê>` · `descarta [A-Z]?\d+`\s*$/u.test(texto) ||
+    /\n_veta [A-Z]?\d+ · ok [A-Z]?\d+ \(manda já\) · ajusta [A-Z]?\d+ <o quê>_\s*$/u.test(texto)
   );
+}
+
+/** Quem escreveu é um dos outros números do dono (TEO_OUTROS_DONOS: número e LID no grupo)? */
+export function doOutroNumero(remetentes: string[] | undefined, outros: Set<string> | undefined): boolean {
+  return Boolean(outros?.size && remetentes?.some((j) => outros.has(j)));
 }
 
 export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Resultado> {
@@ -66,7 +80,9 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
   const reacao = lerReacao(payload);
   if (reacao) {
     // Reação tirada (emoji vazio) também passa: cancela o envio de um rascunho aprovado com 👍.
-    if (reacao.deMim && deps.jidsDoDono.has(reacao.chatJid) && deps.aoReacaoDoDono) {
+    // No grupo 🤖 Teo, a reação do outro número do dono vale como a dele (F9: "é a mesma pessoa").
+    const doDono = reacao.deMim || (reacao.chatJid.endsWith("@g.us") && doOutroNumero(reacao.remetentes, deps.outrosDonos));
+    if (doDono && deps.jidsDoDono.has(reacao.chatJid) && deps.aoReacaoDoDono) {
       await deps.aoReacaoDoDono(reacao.alvoId, reacao.emoji);
       return "reacao";
     }
@@ -83,8 +99,10 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
     // outra pessoa posta no grupo não vira origem de comando. A legenda da imagem do resumo também vale.
     if (!msg.deMim && msg.grupo && (msg.tipo === "texto" || msg.tipo === "imagem") && pareceAvisoDoTeo(msg.texto))
       await repo.guardarAvisoVisto(deps.db, msg.id, msg.texto).catch(() => undefined);
-    // O que o próprio assistente escreveu ali volta pelo webhook como "de mim".
-    if (!msg.deMim || (await repo.foiEnviadaPeloAssistente(deps.db, msg.id))) return "ignorado";
+    // O que o próprio assistente escreveu ali volta pelo webhook como "de mim". No grupo 🤖 Teo, o
+    // outro número do dono manda comando como ele (F9, Lucas: "é a mesma pessoa").
+    const doDono = msg.deMim || (msg.grupo && doOutroNumero(msg.remetentes, deps.outrosDonos));
+    if (!doDono || (await repo.foiEnviadaPeloAssistente(deps.db, msg.id))) return "ignorado";
     if (msg.tipo === "audio" && deps.aoComandoAudio) {
       await deps.aoComandoAudio(msg);
       return "comando";
@@ -100,6 +118,7 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
     ? await repo.registrarApelido(deps.db, msg.chatJid, msg.jidAlternativo)
     : await repo.resolverJid(deps.db, msg.chatJid);
   const m = { ...msg, chatJid };
+  if (deps.outrosDonos?.size && [chatJid, msg.chatJid, msg.jidAlternativo].some((j) => j && deps.outrosDonos!.has(j))) return "ignorado";
 
   const contato = await repo.garantirContato(deps.db, chatJid, {
     grupo: m.grupo,
@@ -181,7 +200,7 @@ async function guardarArquivoDoDono(msg: MensagemRecebida, deps: DepsIngestao): 
  * Histórico do pareamento. Vem em vários eventos, às vezes com milhares de mensagens:
  * grava em lote, sem transcrever áudio antigo e sem extrair compromisso velho.
  */
-export async function ingerirHistorico(payload: unknown, deps: Pick<DepsIngestao, "db" | "jidsDoDono">): Promise<number> {
+export async function ingerirHistorico(payload: unknown, deps: Pick<DepsIngestao, "db" | "jidsDoDono" | "outrosDonos">): Promise<number> {
   const { mensagens, nomes, pares } = lerHistorico(payload);
   // Primeiro os pares LID ↔ número: a conversa que chegou pelo LID já é gravada no
   // número, e o nome que veio para um serve para o outro.
@@ -198,6 +217,7 @@ export async function ingerirHistorico(payload: unknown, deps: Pick<DepsIngestao
   for (const msg of mensagens) {
     if (deps.jidsDoDono.has(msg.chatJid)) continue;
     const chatJid = await repo.resolverJid(deps.db, msg.chatJid);
+    if (deps.outrosDonos?.has(chatJid) || deps.outrosDonos?.has(msg.chatJid)) continue;
     let excluido = excluidos.get(chatJid);
     if (excluido === undefined) {
       const c = await repo.garantirContato(deps.db, chatJid, {

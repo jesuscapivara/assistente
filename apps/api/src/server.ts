@@ -3,11 +3,25 @@ import type { EmailRecebido } from "./caixa_email.js";
 import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
 import { lerPermissao, tratarMcp, type DepsMcp } from "./mcp.js";
+import type { DisparoFora } from "./anti_disparo.js";
 import { conferirLink } from "./arquivos_nuvem.js";
 import { lerArquivoGuardado } from "./midia.js";
 import { voltaSegura } from "./painel.js";
 import * as dados from "./app_dados.js";
 import type { Db } from "./db.js";
+
+/** `X-Teo-Disparo-Fora` (base64 de JSON), que só o produto manda: o que os outros números da conta mandaram. */
+function lerDisparoFora(bruto: unknown): DisparoFora | undefined {
+  if (typeof bruto !== "string" || !bruto) return undefined;
+  try {
+    const j = JSON.parse(Buffer.from(bruto, "base64").toString("utf8")) as { conversas?: unknown; frios?: unknown };
+    const conversas = Array.isArray(j.conversas) ? j.conversas.filter((x): x is string => typeof x === "string").slice(0, 200) : [];
+    const frios = Number.isInteger(j.frios) && (j.frios as number) >= 0 ? (j.frios as number) : 0;
+    return { conversas, frios };
+  } catch {
+    return undefined;
+  }
+}
 
 function tokenConfere(recebido: string, esperado: string): boolean {
   const a = Buffer.from(recebido);
@@ -260,11 +274,14 @@ export function criarServidor(opts: {
       // O produto diz o que a conexão do agente pode (ler, rascunhar, enviar); o token já
       // provou que quem chama é o produto ou o dono.
       const permissao = lerPermissao(req.headers["x-teo-permissao"]);
+      // Multi WhatsApp: o produto conta o que os outros números mandaram (anti_disparo.ts, DisparoFora).
+      const fora = lerDisparoFora(req.headers["x-teo-disparo-fora"]);
+      const deps = fora ? { ...mcp, disparoFora: fora } : mcp;
       if (Array.isArray(corpo)) {
-        const respostas = (await Promise.all(corpo.map((p) => tratarMcp(p, mcp, permissao)))).filter(Boolean);
+        const respostas = (await Promise.all(corpo.map((p) => tratarMcp(p, deps, permissao)))).filter(Boolean);
         return respostas.length ? reply.send(respostas) : reply.code(202).send();
       }
-      const r = await tratarMcp(corpo, mcp, permissao);
+      const r = await tratarMcp(corpo, deps, permissao);
       return r ? reply.send(r) : reply.code(202).send();
     });
     // Sem sessão nem SSE: o GET (fluxo de eventos do servidor) não existe aqui.

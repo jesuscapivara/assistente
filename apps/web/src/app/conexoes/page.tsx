@@ -8,12 +8,12 @@ import { LadrilhoIcone, LogoMarca } from "@/componentes/marca/Logos";
 import { Casca, PageHeader } from "@/componentes/casca";
 import { lerAssinatura } from "@/lib/acesso";
 import { lerApi, lerSessao } from "@/lib/sessao";
-import type { Agentes, Conexoes } from "@/lib/tipos";
+import type { Agentes, Conexoes, SituacaoWhatsApp } from "@/lib/tipos";
 import { ConexaoAgentes } from "./ConexaoAgentes";
 import { ConexaoAvisos } from "./ConexaoAvisos";
 import { ConexaoKoreos } from "./ConexaoKoreos";
 import { ConexaoProvedor } from "./ConexaoProvedor";
-import { ConexaoWhatsApp } from "./ConexaoWhatsApp";
+import { NumerosDoWhatsapp } from "./NumerosDoWhatsapp";
 import { ReceitasAgente } from "./ReceitasAgente";
 
 export const dynamic = "force-dynamic";
@@ -45,8 +45,10 @@ interface EntradaEmail {
 export default async function PaginaConexoes({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const sessao = await lerSessao();
   if (!sessao) redirect("/entrar?volta=%2Fconexoes");
-  const [conexoes, agentes, avisos, email, q] = await Promise.all([
+  const [conexoes, assistente, agentes, avisos, email, q] = await Promise.all([
     lerApi<Conexoes>("/api/teo/conexoes"),
+    // Todos os WhatsApps da conta (Multi WhatsApp): um cartão por número.
+    lerApi<SituacaoWhatsApp>("/api/teo/assistente"),
     lerApi<Agentes>("/api/teo/agentes"),
     lerApi<Avisos>("/api/teo/avisos"),
     lerApi<EntradaEmail>("/api/teo/email-entrada"),
@@ -57,6 +59,13 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
   const completo = (await lerAssinatura())?.plano === "completo";
   const pronto = conexoes.whatsapp.estado === "conectado" || conexoes.whatsapp.estado === "pareando";
 
+  // Multi WhatsApp: agenda, arquivos e e-mail são de cada número (o do seletor no topo); avisos e
+  // agente valem para a conta toda.
+  const ligados = (assistente?.perfis ?? []).filter((p) => p.estado === "conectado" || p.estado === "pareando");
+  const multi = ligados.length >= 2;
+  const doNumero = multi ? (assistente?.perfis?.find((p) => p.id === assistente.perfil) ?? null) : null;
+  const deQual = doNumero ? ` Vale para o WhatsApp ${doNumero.nome}: troque o número no topo para ligar o do outro.` : "";
+  const daConta = multi ? " Vale para todos os seus WhatsApps." : "";
   const caixas = email?.caixas?.length ?? 0;
   const contasMs = conexoes.microsoft.contas?.filter((c) => c.escopos.some((e) => /(^|\/)Mail\./.test(e))).length ?? 0;
   const resumo = [
@@ -112,19 +121,19 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
 
         <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3 lg:grid-cols-2 [&>*]:min-w-0">
           <Secao id="whatsapp" visual={<LogoMarca marca="whatsapp" tamanho="sm" />} titulo="WhatsApp" para="É de onde o Teo lê as suas conversas. Sem ele, o resto não funciona.">
-            <ConexaoWhatsApp inicial={conexoes.whatsapp} />
+            <NumerosDoWhatsapp inicial={conexoes.whatsapp} assistente={assistente} />
           </Secao>
 
-          <Secao id="agente" visual={<LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" />} titulo={completo ? "Agente de IA (opcional)" : "Seu agente de IA"} para={completo ? "No Completo você conversa com o Teo no grupo dele. Ligue um agente se quiser usar o Teo também no Claude ou no ChatGPT." : "É onde você conversa com o Teo: pergunta o que precisa de você, pede resumos e rascunhos."}>
+          <Secao id="agente" visual={<LadrilhoIcone icone={Sparkles} tom="acento" tamanho="sm" />} titulo={completo ? "Agente de IA (opcional)" : "Seu agente de IA"} para={(completo ? "No Completo você conversa com o Teo no grupo dele. Ligue um agente se quiser usar o Teo também no Claude ou no ChatGPT." : "É onde você conversa com o Teo: pergunta o que precisa de você, pede resumos e rascunhos.") + daConta}>
             <ConexaoAgentes inicial={agentes ?? { endereco: "", conexoes: [] }} habilitado={pronto} completo={completo} />
             <ReceitasAgente />
           </Secao>
 
-          <Secao id="avisos" visual={<LadrilhoIcone icone={Bell} tom="alerta" tamanho="sm" />} titulo="Avisos no celular" para="Por onde o Teo te chama na hora certa. O WhatsApp não notifica mensagem sua para você mesmo.">
+          <Secao id="avisos" visual={<LadrilhoIcone icone={Bell} tom="alerta" tamanho="sm" />} titulo="Avisos no celular" para={`Por onde o Teo te chama na hora certa. O WhatsApp não notifica mensagem sua para você mesmo.${daConta}`}>
             <ConexaoAvisos habilitado={pronto} />
           </Secao>
 
-          <Secao id="apps" visual={<LadrilhoIcone icone={CalendarDays} tom="info" tamanho="sm" />} titulo="Agenda, contatos e arquivos" para="Para o Teo saber das suas reuniões, achar horários livres e guardar arquivos.">
+          <Secao id="apps" visual={<LadrilhoIcone icone={CalendarDays} tom="info" tamanho="sm" />} titulo="Agenda, contatos e arquivos" para={`Para o Teo saber das suas reuniões, achar horários livres e guardar arquivos.${deQual}`}>
             <ConexaoProvedor
               provedor="google"
               nome="Google"
@@ -149,7 +158,7 @@ export default async function PaginaConexoes({ searchParams }: { searchParams: P
             id="email"
             visual={<LadrilhoIcone icone={Mail} tom="ok" tamanho="sm" />}
             titulo="E-mail"
-            para="O Outlook ligado acima o Teo lê sozinho. Gmail, e-mail da empresa e de outros provedores chegam por encaminhamento."
+            para={`O Outlook ligado acima o Teo lê sozinho. Gmail, e-mail da empresa e de outros provedores chegam por encaminhamento.${deQual}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
               <span className="flex min-w-0 items-center gap-3">

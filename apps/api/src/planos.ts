@@ -1,14 +1,14 @@
 /**
  * Planos do KoreOS Teo (Lucas, 29/11/2026; roadmap em docs/planos/ROADMAP-PLANOS-E-CANAL.md).
- * Mensal ou anual; o anual custa 10 mensais (2 meses grátis). O Duo depende do segundo WhatsApp
- * por conta, que ainda não existe: aparece como "em breve" e não pode ser contratado.
+ * Mensal ou anual; o anual custa 10 mensais (2 meses grátis). O Duo (dois WhatsApps na conta) está
+ * à venda desde 09/12/2026, depois do teste com dois chips (docs/planos/PLANO-MULTI-WHATSAPP.md, F9).
  */
 export type Plano = "solo" | "duo" | "completo";
 export type Ciclo = "mensal" | "anual";
 
 export const PLANOS: Record<Plano, { nome: string; mensalCentavos: number; disponivel: boolean }> = {
   solo: { nome: "Solo", mensalCentavos: 3900, disponivel: true },
-  duo: { nome: "Duo", mensalCentavos: 6900, disponivel: false },
+  duo: { nome: "Duo", mensalCentavos: 6900, disponivel: true },
   completo: { nome: "Completo", mensalCentavos: 19700, disponivel: true },
 };
 
@@ -60,13 +60,28 @@ export function temPacote(plano: Plano, pacote: boolean): boolean {
   return pacote && plano !== "completo";
 }
 
-/** O valor da assinatura no Asaas: o plano mais o pacote, se houver. */
-export function valorDaAssinatura(plano: Plano, ciclo: Ciclo, pacote: boolean): number {
-  return precoCentavos(plano, ciclo) + (temPacote(plano, pacote) ? precoDoPacote(ciclo) : 0);
+/**
+ * Número extra de WhatsApp (Multi WhatsApp F7, 09/12/2026; roadmap: +R$ 29 em qualquer plano): soma um
+ * número ao limite do plano (`numerosDaConta`). No anual, também a 10 mensais.
+ */
+export const NUMERO_EXTRA = { nome: "Número extra de WhatsApp", mensalCentavos: 2900 };
+
+export function precoDoNumeroExtra(ciclo: Ciclo): number {
+  return ciclo === "anual" ? NUMERO_EXTRA.mensalCentavos * MESES_PAGOS_NO_ANUAL : NUMERO_EXTRA.mensalCentavos;
 }
 
-export function receitaMensalComPacote(plano: Plano, ciclo: Ciclo, pacote: boolean): number {
-  const total = valorDaAssinatura(plano, ciclo, pacote);
+/** "Solo + Teo responde no WhatsApp + 1 número extra", para a descrição no Asaas. */
+export function nomeDaAssinatura(plano: Plano, pacote: boolean, extras = 0): string {
+  return `${PLANOS[plano].nome}${temPacote(plano, pacote) ? ` + ${PACOTE_IA.nome}` : ""}${extras > 0 ? ` + ${extras} ${extras === 1 ? "número extra" : "números extras"}` : ""}`;
+}
+
+/** O valor da assinatura no Asaas: o plano mais o pacote, se houver, e os números extras. */
+export function valorDaAssinatura(plano: Plano, ciclo: Ciclo, pacote: boolean, extras = 0): number {
+  return precoCentavos(plano, ciclo) + (temPacote(plano, pacote) ? precoDoPacote(ciclo) : 0) + Math.max(0, extras) * precoDoNumeroExtra(ciclo);
+}
+
+export function receitaMensalComPacote(plano: Plano, ciclo: Ciclo, pacote: boolean, extras = 0): number {
+  const total = valorDaAssinatura(plano, ciclo, pacote, extras);
   return ciclo === "anual" ? Math.round(total / 12) : total;
 }
 
@@ -81,7 +96,7 @@ export type Recurso = "teo_responde" | "cerebro_completo" | "dois_whatsapp" | "c
 export const RECURSOS: Record<Recurso, { nome: string; descricao: string }> = {
   teo_responde: { nome: "Teo responde no WhatsApp", descricao: "O Teo responde as perguntas no grupo, até o limite de uso; sem ele, vão para o agente da pessoa." },
   cerebro_completo: { nome: "Cérebro completo", descricao: "Retrato, rascunhos e respostas no modelo principal; sem ele, no modelo leve." },
-  dois_whatsapp: { nome: "Segundo WhatsApp", descricao: "Um segundo número na mesma conta (plano Duo, em breve)." },
+  dois_whatsapp: { nome: "Segundo WhatsApp", descricao: "Um segundo número na mesma conta (plano Duo)." },
   conversa_delegada: {
     nome: "Conversa delegada",
     descricao: "O dono entrega uma conversa ao Teo com uma missão, e o Teo responde ali sozinho dentro do combinado (lê foto com o modelo mais capaz).",

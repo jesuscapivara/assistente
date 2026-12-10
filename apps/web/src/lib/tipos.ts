@@ -2,6 +2,18 @@
 
 export type EstadoWhatsApp = "nenhum" | "novo" | "pareando" | "conectado" | "parado";
 
+/** Um número de WhatsApp da conta (Multi WhatsApp): o principal é o "Pessoal", de letra P. */
+export interface Perfil {
+  id: string;
+  nome: string;
+  letra: string;
+  /** Token de cor: perfil-1 a perfil-5 (packages/ui/src/styles/kore.css). */
+  cor: string;
+  estado: EstadoWhatsApp;
+  numero: string | null;
+  principal: boolean;
+}
+
 export interface SituacaoWhatsApp {
   estado: EstadoWhatsApp;
   numero?: string | null;
@@ -9,6 +21,11 @@ export interface SituacaoWhatsApp {
   painel?: string | null;
   codigo?: string;
   qr?: string;
+  /** Desde o Multi WhatsApp (GET /api/teo/assistente): o perfil da sessão e todos os números da conta. */
+  perfil?: string | null;
+  perfis?: Perfil[];
+  limite?: number;
+  podeAdicionar?: boolean;
 }
 
 export interface ConexaoProvedor {

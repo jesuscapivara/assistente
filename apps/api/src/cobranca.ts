@@ -3,7 +3,7 @@ import { cadastroPermitido } from "./auth.js";
 import type { Db } from "./db.js";
 import { digitosNacionais, validarCelularBr } from "./telefone_br.js";
 import { diasUteisEntre } from "./formato.js";
-import { catalogo, direitosDe, ehCiclo, ehPlano, PACOTE_IA, PLANOS, precoCentavos, precoDoPacote, receitaMensalComPacote, temPacote, valorDaAssinatura, type AjusteDeDireitos, type Ciclo, type Direitos, type Plano } from "./planos.js";
+import { catalogo, direitosDe, ehCiclo, ehPlano, nomeDaAssinatura, NUMERO_EXTRA, PACOTE_IA, PLANOS, precoCentavos, precoDoNumeroExtra, precoDoPacote, receitaMensalComPacote, temPacote, valorDaAssinatura, type AjusteDeDireitos, type Ciclo, type Direitos, type Plano } from "./planos.js";
 import { aplicarDesconto, cobrancasComDesconto, criarPrecos, MINIMO_POR_FORMA, normalizarCodigo, textoDaDuracao, type Cupom, type Precos } from "./precos.js";
 
 /**
@@ -78,6 +78,8 @@ export interface Situacao {
   /** Pacote "Teo responde no WhatsApp" ligado (Solo e Duo; no Completo já vem incluído). */
   pacote_ia: boolean;
   pacote: { nome: string; mensal_centavos: number; anual_centavos: number };
+  numeros_extras: number;
+  numero_extra: { nome: string; mensal_centavos: number; anual_centavos: number; maximo: number };
   /** Os planos à venda, com o preço mensal e o anual (10 mensais) e a promoção do admin. */
   planos: ReturnType<Precos["catalogoComPromocao"]>;
   /** O que a assinatura cobra hoje (com promoção e cupom); null antes do checkout. */
@@ -135,6 +137,9 @@ export type ResultadoDoCheckout = ({ ok: true } & DadosDaCobranca) | { ok: false
 
 /** Erro do Asaas com o status: 4xx é recusa antes de criar; o resto pode ter criado. */
 /** Outra troca (ou um checkout) da mesma pessoa está em andamento. */
+/** Teto de números extras por conta (a migração 047 também confere: 0 a 5). */
+export const MAX_NUMEROS_EXTRAS = 4;
+
 export class TrocaEmAndamento extends Error {
   constructor(mensagem = "Já tem uma mudança da sua assinatura em andamento. Espere um minuto e tente de novo.") {
     super(mensagem);
@@ -193,6 +198,8 @@ interface PlanoDeAntes {
   plano: Plano;
   ciclo: Ciclo;
   pacote: boolean;
+  /** Números extras de antes (Multi WhatsApp F7); ausente nas trocas gravadas antes dele. */
+  extras?: number;
   pago_ate: string | null;
 }
 
@@ -201,6 +208,8 @@ interface TrocaPendente {
   plano: Plano;
   ciclo: Ciclo;
   pacote: boolean;
+  /** Números extras depois da troca (F7); ausente: os de antes. */
+  extras?: number;
   novo_pago_ate: string | null;
   /** Vazio enquanto o Asaas não respondeu (o webhook reconhece pelo valor). */
   pagamento_id: string;
@@ -385,10 +394,12 @@ export function criarCobranca(o: OpcoesCobranca) {
           cupom: CupomDaAssinatura | null;
           valor_centavos: number | null;
           pago_no_periodo_centavos: number | null;
+          numeros_extras: number;
         }>(
           `SELECT isento, status, teste_ate, pago_ate, fatura_url, cliente_id, assinatura_id, primeiro_pagamento_em,
                   documento, forma, titular, checkout_incerto_em, plano, ciclo, pacote_ia, plano_pedido, ciclo_pedido, troca_pendente, ultima_troca,
-                  garantia_desde, garantia_assinatura, garantia_usada_em, encerrada_por_atraso, plano_pedido_desde, cupom, valor_centavos, pago_no_periodo_centavos
+                  garantia_desde, garantia_assinatura, garantia_usada_em, encerrada_por_atraso, plano_pedido_desde, cupom, valor_centavos, pago_no_periodo_centavos,
+                  numeros_extras
              FROM assinaturas WHERE usuario_id = $1`,
           [
             usuarioId,
@@ -500,12 +511,13 @@ export function criarCobranca(o: OpcoesCobranca) {
     ciclo: Ciclo,
     pacote: boolean,
     agora = new Date(),
+    extras = l.numeros_extras,
   ): { cobrar: number; novoPagoAte: Date | null; valorNovo: number } {
     // O crédito é o que a pessoa PAGOU pelo período em curso (com o desconto do cupom, que não vira
     // crédito). O novo é o preço do dia, sem cupom (a troca encerra o cupom); ligar ou tirar o pacote no
     // mesmo plano e ciclo mantém o preço do plano que ela tem (a promoção de quando assinou).
-    const atual = l.pago_no_periodo_centavos ?? l.valor_centavos ?? precos.valor(l.plano, l.ciclo, l.pacote_ia);
-    const novo = valorNovoDaTroca(l, plano, ciclo, pacote);
+    const atual = l.pago_no_periodo_centavos ?? l.valor_centavos ?? precos.valor(l.plano, l.ciclo, l.pacote_ia, undefined, l.numeros_extras);
+    const novo = valorNovoDaTroca(l, plano, ciclo, pacote, extras);
     // O mínimo do Asaas para a forma da assinatura (R$ 5 no cartão; R$ 10 no Pix e no boleto).
     const minimo = MINIMO_POR_FORMA[(l.forma ?? "CREDIT_CARD") as keyof typeof MINIMO_POR_FORMA] ?? 500;
     // Descer (o plano novo custa menos que o de hoje, pelo preço de lista) nunca cobra, mesmo com cupom.
@@ -531,17 +543,17 @@ export function criarCobranca(o: OpcoesCobranca) {
   /** O preço do plano de hoje sem o cupom (o valor cheio guardado no cupom, ou o que a assinatura cobra). */
   function precoDeListaAtual(l: Awaited<ReturnType<typeof linha>>): number {
     const comCupom = l.cupom && !l.cupom.encerrado && l.cupom.assinatura_id === l.assinatura_id ? l.cupom.cheio : null;
-    return comCupom ?? l.valor_centavos ?? precos.valor(l.plano, l.ciclo, l.pacote_ia);
+    return comCupom ?? l.valor_centavos ?? precos.valor(l.plano, l.ciclo, l.pacote_ia, undefined, l.numeros_extras);
   }
 
   /** O valor que a assinatura passa a cobrar depois da troca. */
-  function valorNovoDaTroca(l: Awaited<ReturnType<typeof linha>>, plano: Plano, ciclo: Ciclo, pacote: boolean): number {
+  function valorNovoDaTroca(l: Awaited<ReturnType<typeof linha>>, plano: Plano, ciclo: Ciclo, pacote: boolean, extras = l.numeros_extras): number {
     if (plano === l.plano && ciclo === l.ciclo && l.assinatura_id) {
-      // Só o pacote muda: o plano fica no preço que ela tem (a promoção de quando assinou não some).
-      const base = precoDeListaAtual(l) - (temPacote(l.plano, l.pacote_ia) ? precoDoPacote(l.ciclo) : 0);
-      return base + (temPacote(plano, pacote) ? precoDoPacote(ciclo) : 0);
+      // Só o pacote ou os números extras mudam: o plano fica no preço que ela tem (a promoção de quando assinou não some).
+      const base = precoDeListaAtual(l) - (temPacote(l.plano, l.pacote_ia) ? precoDoPacote(l.ciclo) : 0) - l.numeros_extras * precoDoNumeroExtra(l.ciclo);
+      return base + (temPacote(plano, pacote) ? precoDoPacote(ciclo) : 0) + extras * precoDoNumeroExtra(ciclo);
     }
-    return precos.valor(plano, ciclo, pacote);
+    return precos.valor(plano, ciclo, pacote, undefined, extras);
   }
 
   /**
@@ -618,31 +630,33 @@ export function criarCobranca(o: OpcoesCobranca) {
   async function aplicarTroca(
     usuarioId: string,
     assinaturaId: string | null,
-    t: { plano: Plano; ciclo: Ciclo; pacote: boolean; novoPagoAte: Date | null; valor?: number },
+    t: { plano: Plano; ciclo: Ciclo; pacote: boolean; extras?: number; novoPagoAte: Date | null; valor?: number },
     registro?: UltimaTroca,
   ) {
     const pacote = temPacote(t.plano, t.pacote);
-    const valorNovo = t.valor ?? precos.valor(t.plano, t.ciclo, pacote);
+    // Sem `extras`, os de agora (troca de plano ou do pacote não mexe nos números extras).
+    const extras = t.extras ?? (await db.query<{ n: number }>("SELECT numeros_extras AS n FROM assinaturas WHERE usuario_id = $1", [usuarioId])).rows[0]?.n ?? 0;
+    const valorNovo = t.valor ?? precos.valor(t.plano, t.ciclo, pacote, undefined, extras);
     if (assinaturaId) {
       await asaas("POST", `/subscriptions/${assinaturaId}`, {
         value: valorNovo / 100,
         // A referência leva o plano novo (o pagamento seguinte libera este plano, não o do checkout).
         externalReference: REFERENCIA(usuarioId, t.plano, t.ciclo),
         cycle: t.ciclo === "anual" ? "YEARLY" : "MONTHLY",
-        description: `KoreOS Teo ${PLANOS[t.plano].nome}${pacote ? ` + ${PACOTE_IA.nome}` : ""}, assinatura ${t.ciclo}`,
+        description: `KoreOS Teo ${nomeDaAssinatura(t.plano, pacote, extras)}, assinatura ${t.ciclo}`,
         updatePendingPayments: true,
       });
       if (t.novoPagoAte) await reagendar(assinaturaId, t.novoPagoAte, t.ciclo);
     }
     await db.query(
-      `UPDATE assinaturas SET plano = $2, ciclo = $3, pacote_ia = $4, pago_ate = COALESCE($5, pago_ate),
+      `UPDATE assinaturas SET plano = $2, ciclo = $3, pacote_ia = $4, pago_ate = COALESCE($5, pago_ate), numeros_extras = $9,
          plano_pedido = NULL, ciclo_pedido = NULL, troca_pendente = NULL, ultima_troca = COALESCE($6::jsonb, ultima_troca),
          -- A troca encerra o cupom: o Asaas passa a cobrar o preço do plano novo.
          cupom = CASE WHEN $8 THEN NULL ELSE cupom END, valor_centavos = CASE WHEN $8 THEN $7 ELSE valor_centavos END,
          -- Depois da troca, o período em curso vale o preço novo (pagou a diferença ou desceu sem devolução).
          pago_no_periodo_centavos = CASE WHEN $8 THEN $7 ELSE pago_no_periodo_centavos END, atualizado_em = now()
        WHERE usuario_id = $1`,
-      [usuarioId, t.plano, t.ciclo, pacote, t.novoPagoAte, registro ? JSON.stringify(registro) : null, valorNovo, Boolean(assinaturaId)],
+      [usuarioId, t.plano, t.ciclo, pacote, t.novoPagoAte, registro ? JSON.stringify(registro) : null, valorNovo, Boolean(assinaturaId), extras],
     );
     if (registro) await marcarAplicado(registro.pagamento_id, usuarioId, assinaturaId);
   }
@@ -741,16 +755,16 @@ export function criarCobranca(o: OpcoesCobranca) {
    */
   async function trocar(
     usuarioId: string,
-    montar: (l: Awaited<ReturnType<typeof linha>>) => { plano: Plano; ciclo: Ciclo; pacote: boolean },
+    montar: (l: Awaited<ReturnType<typeof linha>>) => { plano: Plano; ciclo: Ciclo; pacote: boolean; extras?: number },
     descricao: string,
     opcoes: { remoteIp?: string; cobrar?: boolean },
-  ): Promise<{ cobrado_centavos: number; fatura_url: string | null; pendente: boolean; de: { plano: Plano; ciclo: Ciclo; pacote: boolean } }> {
+  ): Promise<{ cobrado_centavos: number; fatura_url: string | null; pendente: boolean; de: { plano: Plano; ciclo: Ciclo; pacote: boolean; extras: number } }> {
     if (!(await travar(usuarioId))) throw new TrocaEmAndamento();
     try {
       const l = await linha(usuarioId);
       if (!l.assinatura_id) throw new TrocaEmAndamento("A assinatura mudou enquanto você trocava. Recarregue a página.");
       const alvo = montar(l);
-      const de = { plano: l.plano, ciclo: l.ciclo, pacote: l.pacote_ia };
+      const de = { plano: l.plano, ciclo: l.ciclo, pacote: l.pacote_ia, extras: l.numeros_extras };
       if (l.troca_pendente) {
         const t = l.troca_pendente;
         if (!t.pagamento_id) {
@@ -765,7 +779,7 @@ export function criarCobranca(o: OpcoesCobranca) {
         }
         await db.query("UPDATE assinaturas SET troca_pendente = NULL WHERE usuario_id = $1", [usuarioId]);
       }
-      const d = opcoes.cobrar === false ? { cobrar: 0, novoPagoAte: null, valorNovo: valorNovoDaTroca(l, alvo.plano, alvo.ciclo, alvo.pacote) } : diferencaDaTroca(l, alvo.plano, alvo.ciclo, alvo.pacote);
+      const d = opcoes.cobrar === false ? { cobrar: 0, novoPagoAte: null, valorNovo: valorNovoDaTroca(l, alvo.plano, alvo.ciclo, alvo.pacote, alvo.extras ?? l.numeros_extras) } : diferencaDaTroca(l, alvo.plano, alvo.ciclo, alvo.pacote, undefined, alvo.extras ?? l.numeros_extras);
       // O webhook da renovação não usa a trava: se o período mudou enquanto a troca calculava, o valor e
       // o período calculados não valem mais.
       const periodoMudou = async () => {
@@ -992,7 +1006,7 @@ export function criarCobranca(o: OpcoesCobranca) {
       );
       return false;
     }
-    await aplicarTroca(usuario, l.assinatura_id, { plano: t.plano, ciclo: t.ciclo, pacote: t.pacote, novoPagoAte: t.novo_pago_ate ? new Date(t.novo_pago_ate) : null, valor: t.valor }, { pagamento_id: pagamentoId, de: t.de });
+    await aplicarTroca(usuario, l.assinatura_id, { plano: t.plano, ciclo: t.ciclo, pacote: t.pacote, extras: t.extras, novoPagoAte: t.novo_pago_ate ? new Date(t.novo_pago_ate) : null, valor: t.valor }, { pagamento_id: pagamentoId, de: t.de });
     return true;
   }
 
@@ -1012,7 +1026,7 @@ export function criarCobranca(o: OpcoesCobranca) {
 
     // O valor: o preço do plano com a promoção do dia (precos.ts) e, por cima, o cupom. O plano é o
     // escolhido, sempre (vai na referência da assinatura).
-    const cheio = precos.valor(plano, ciclo, l.pacote_ia);
+    const cheio = precos.valor(plano, ciclo, l.pacote_ia, undefined, l.numeros_extras);
     let cupom: Cupom | null = null;
     if (pedido.cupom && normalizarCodigo(pedido.cupom)) {
       const v = await precos.cupomPara(pedido.cupom, plano, ciclo, chavesDoCupom(u.id, doc));
@@ -1108,7 +1122,7 @@ export function criarCobranca(o: OpcoesCobranca) {
           new Date(Math.max(agora.getTime(), l.teste_ate ? new Date(l.teste_ate).getTime() : 0, l.pago_ate ? new Date(l.pago_ate).getTime() : 0)),
         ),
         cycle: ciclo === "anual" ? "YEARLY" : "MONTHLY",
-        description: `KoreOS Teo ${PLANOS[plano].nome}${temPacote(plano, l.pacote_ia) ? ` + ${PACOTE_IA.nome}` : ""}, assinatura ${ciclo}${cupom ? ` · cupom ${cupom.codigo}` : ""}`,
+        description: `KoreOS Teo ${nomeDaAssinatura(plano, l.pacote_ia, l.numeros_extras)}, assinatura ${ciclo}${cupom ? ` · cupom ${cupom.codigo}` : ""}`,
         externalReference: REFERENCIA(u.id, plano, ciclo),
       };
       try {
@@ -1170,7 +1184,7 @@ export function criarCobranca(o: OpcoesCobranca) {
         teste_ate: l.teste_ate,
         pago_ate: l.pago_ate,
         fatura_url: l.status === "ativa" || l.status === "cancelada" ? null : l.fatura_url,
-        preco_centavos: precos.valor(l.plano, l.ciclo, l.pacote_ia),
+        preco_centavos: precos.valor(l.plano, l.ciclo, l.pacote_ia, undefined, l.numeros_extras),
         valor_atual_centavos: l.assinatura_id ? l.valor_centavos : null,
         cupom: l.cupom && !l.cupom.encerrado && l.cupom.assinatura_id === l.assinatura_id ? { codigo: l.cupom.codigo, texto: textoDaDuracao({ duracao: l.cupom.cobrancas === null ? "sempre" : "cobrancas", cobrancas: l.cupom.cobrancas }, l.ciclo) } : null,
         recursos: (await direitosDaConta(usuarioId, l)).recursos,
@@ -1179,6 +1193,9 @@ export function criarCobranca(o: OpcoesCobranca) {
         ciclo: l.ciclo,
         pacote_ia: temPacote(l.plano, l.pacote_ia),
         pacote: { nome: PACOTE_IA.nome, mensal_centavos: precoDoPacote("mensal"), anual_centavos: precoDoPacote("anual") },
+        // Números extras de WhatsApp (F7): quantos a conta tem e o preço de cada um.
+        numeros_extras: l.numeros_extras,
+        numero_extra: { nome: NUMERO_EXTRA.nome, mensal_centavos: precoDoNumeroExtra("mensal"), anual_centavos: precoDoNumeroExtra("anual"), maximo: MAX_NUMEROS_EXTRAS },
         planos: precos.catalogoComPromocao(),
         garantia_ate: garantiaAte(l),
         // O pacote guardado (pode estar ligado num plano que não o usa): o checkout cobra se o plano escolhido o aceitar.
@@ -1241,7 +1258,7 @@ export function criarCobranca(o: OpcoesCobranca) {
       const fo = FORMAS.has(forma as FormaAsaas) ? (forma as FormaAsaas) : "PIX";
       const v = await precos.cupomPara(codigo, pl, ci, chavesDoCupom(usuarioId, l.documento));
       if (!v.ok) return v;
-      const cheio = precos.valor(pl, ci, l.pacote_ia);
+      const cheio = precos.valor(pl, ci, l.pacote_ia, undefined, l.numeros_extras);
       return { ok: true as const, codigo: v.cupom.codigo, cheio_centavos: cheio, valor_centavos: aplicarDesconto(cheio, v.cupom, fo), texto: textoDaDuracao(v.cupom, ci) };
     },
 
@@ -1290,11 +1307,13 @@ export function criarCobranca(o: OpcoesCobranca) {
     },
 
     /** Quanto a troca custa agora (para a tela mostrar antes de confirmar). */
-    async previaDaTroca(usuarioId: string, plano: unknown, ciclo: unknown, pacote?: boolean): Promise<{ diferenca_centavos: number; vale_ate?: string } | null> {
+    async previaDaTroca(usuarioId: string, plano: unknown, ciclo: unknown, pacote?: boolean, extras?: number): Promise<{ diferenca_centavos: number; vale_ate?: string } | null> {
       if (!ehPlano(plano) || !ehCiclo(ciclo)) return null;
+      if (extras !== undefined && (!Number.isInteger(extras) || extras < 0 || extras > MAX_NUMEROS_EXTRAS)) return null;
       const l = await linha(usuarioId);
       if (l.isento) return { diferenca_centavos: 0 };
-      const d = diferencaDaTroca(l, plano, ciclo, plano === "completo" ? false : (pacote ?? l.pacote_ia));
+      // `extras`: quanto custa mudar os números extras (F7); sem ele, os de agora.
+      const d = diferencaDaTroca(l, plano, ciclo, plano === "completo" ? false : (pacote ?? l.pacote_ia), undefined, extras ?? l.numeros_extras);
       return { diferenca_centavos: d.cobrar, ...(d.novoPagoAte ? { vale_ate: d.novoPagoAte.toISOString() } : {}) };
     },
 
@@ -1334,13 +1353,13 @@ export function criarCobranca(o: OpcoesCobranca) {
       // mês pago, e o cliente levava a cobrança anual no vencimento mensal.
       if (opcoes.cobrar === false && ciclo !== l.ciclo && l.pago_ate && new Date(l.pago_ate) > new Date()) {
         const pacote = plano === "completo" ? false : l.pacote_ia;
-        const valorNovo = precos.valor(plano, ciclo, pacote);
+        const valorNovo = precos.valor(plano, ciclo, pacote, undefined, l.numeros_extras);
         await asaas("POST", `/subscriptions/${l.assinatura_id}`, {
           value: valorNovo / 100,
           // A referência leva o plano e o ciclo novos (a cobrança pendente também muda: visto no sandbox).
           externalReference: REFERENCIA(usuarioId, plano, ciclo),
           cycle: ciclo === "anual" ? "YEARLY" : "MONTHLY",
-          description: `KoreOS Teo ${PLANOS[plano].nome}${temPacote(plano, pacote) ? ` + ${PACOTE_IA.nome}` : ""}, assinatura ${ciclo}`,
+          description: `KoreOS Teo ${nomeDaAssinatura(plano, pacote, l.numeros_extras)}, assinatura ${ciclo}`,
           updatePendingPayments: true,
         });
         await reagendar(l.assinatura_id, new Date(l.pago_ate), ciclo);
@@ -1396,6 +1415,50 @@ export function criarCobranca(o: OpcoesCobranca) {
         const r = await trocar(usuarioId, montar, `${PACOTE_IA.nome}, proporcional ao período`, opcoes);
         const { de, ...resto } = r;
         return { ok: true, pacote_ia: r.pendente ? de.pacote : ativo, ...resto };
+      } catch (err) {
+        if (err instanceof TrocaEmAndamento) return { ok: false, status: 409, code: "TROCA_EM_ANDAMENTO", message: err.message };
+        throw err;
+      }
+    },
+
+    /**
+     * Números extras de WhatsApp (Multi WhatsApp F7): quantos a conta compra além do limite do plano.
+     * Como o pacote: isento muda na hora; assinatura ativa passa por `trocar`, que cobra o proporcional
+     * ao que falta do período ao aumentar e não devolve ao diminuir. Quem diminui com números ligados
+     * demais é recusado antes, no produto (precisa saber dos perfis).
+     */
+    async mudarNumerosExtras(
+      usuarioId: string,
+      quantos: number,
+      opcoes: { remoteIp?: string } = {},
+    ): Promise<
+      { ok: true; numeros_extras: number; cobrado_centavos: number; fatura_url: string | null; pendente: boolean } | { ok: false; status: number; code: string; message: string }
+    > {
+      if (!Number.isInteger(quantos) || quantos < 0 || quantos > MAX_NUMEROS_EXTRAS)
+        return { ok: false, status: 400, code: "QUANTIDADE", message: `Escolha de 0 a ${MAX_NUMEROS_EXTRAS} números extras.` };
+      const l = await linha(usuarioId);
+      if (l.numeros_extras === quantos) return { ok: true, numeros_extras: quantos, cobrado_centavos: 0, fatura_url: null, pendente: false };
+      const aumenta = quantos > l.numeros_extras;
+      // Sem assinatura (quem vai voltar a assinar): diminuir é só no Teo, antes do checkout.
+      if (!aumenta && !l.assinatura_id) {
+        await db.query("UPDATE assinaturas SET numeros_extras = $2, atualizado_em = now() WHERE usuario_id = $1", [usuarioId, quantos]);
+        return { ok: true, numeros_extras: quantos, cobrado_centavos: 0, fatura_url: null, pendente: false };
+      }
+      if (aumenta && l.plano_pedido_desde)
+        return { ok: false, status: 409, code: "MUDANCA_MARCADA", message: "Já há uma mudança de plano marcada. Depois dela, você adiciona o número." };
+      const montar = (x: typeof l) => ({ plano: x.plano, ciclo: x.ciclo, pacote: x.pacote_ia, extras: quantos });
+      if (l.isento) {
+        await aplicarTroca(usuarioId, null, { ...montar(l), novoPagoAte: null });
+        return { ok: true, numeros_extras: quantos, cobrado_centavos: 0, fatura_url: null, pendente: false };
+      }
+      if (!(l.status === "ativa" && temAcesso(l)) || !l.assinatura_id)
+        return { ok: false, status: 409, code: "SEM_ASSINATURA", message: "Assine primeiro: o número extra é um adicional da assinatura." };
+      if (aumenta && (!l.pago_ate || new Date(l.pago_ate) <= new Date()))
+        return { ok: false, status: 409, code: "RENOVACAO_PENDENTE", message: "A renovação ainda não caiu. Assim que ela for paga, você adiciona o número." };
+      try {
+        const r = await trocar(usuarioId, montar, `${NUMERO_EXTRA.nome}, proporcional ao período`, opcoes);
+        const { de, ...resto } = r;
+        return { ok: true, numeros_extras: r.pendente ? de.extras : quantos, ...resto };
       } catch (err) {
         if (err instanceof TrocaEmAndamento) return { ok: false, status: 409, code: "TROCA_EM_ANDAMENTO", message: err.message };
         throw err;
@@ -1495,13 +1558,15 @@ export function criarCobranca(o: OpcoesCobranca) {
           `UPDATE assinaturas SET status = 'cancelada', assinatura_id = NULL, fatura_url = NULL, troca_pendente = NULL,
              plano_pedido = NULL, ciclo_pedido = NULL, plano_pedido_desde = NULL,
              pacote_ia = CASE WHEN $2 AND NOT $4 THEN false WHEN $5::boolean IS NOT NULL THEN $5 ELSE pacote_ia END,
+             -- Números extras seguem o pacote: a garantia devolve tudo; a troca devolvida volta aos de antes.
+             numeros_extras = CASE WHEN $2 AND NOT $4 THEN 0 WHEN $8::int IS NOT NULL THEN $8 ELSE numeros_extras END,
              plano = CASE WHEN $2 AND NOT $4 THEN 'solo' ELSE COALESCE($6, plano) END,
              ciclo = CASE WHEN $2 AND NOT $4 THEN ciclo ELSE COALESCE($7, ciclo) END,
              ultima_troca = CASE WHEN $2 THEN NULL ELSE ultima_troca END,
              garantia_usada_em = CASE WHEN $2 THEN now() ELSE garantia_usada_em END,
              pago_ate = CASE WHEN $2 AND $4 THEN $3 WHEN $2 THEN now() - interval '4 days' ELSE pago_ate END, atualizado_em = now()
            WHERE usuario_id = $1`,
-          [usuarioId, garantia, fimLegitimo, mantem, trocaDevolvida?.pacote ?? null, trocaDevolvida?.plano ?? null, trocaDevolvida?.ciclo ?? null],
+          [usuarioId, garantia, fimLegitimo, mantem, trocaDevolvida?.pacote ?? null, trocaDevolvida?.plano ?? null, trocaDevolvida?.ciclo ?? null, trocaDevolvida?.extras ?? null],
         );
         // A garantia usada fica no CPF e no WhatsApp: excluir a conta e recriar não dá outra.
         if (garantia)
@@ -1596,7 +1661,7 @@ export function criarCobranca(o: OpcoesCobranca) {
               const antes = u.de.pago_ate ? new Date(u.de.pago_ate) : null;
               const volta = u.de.ciclo !== l.ciclo ? (antes && antes > new Date() ? antes : new Date(Date.now() + 60_000)) : null;
               try {
-                await aplicarTroca(usuario, l.assinatura_id, { plano: u.de.plano, ciclo: u.de.ciclo, pacote: u.de.pacote, novoPagoAte: volta });
+                await aplicarTroca(usuario, l.assinatura_id, { plano: u.de.plano, ciclo: u.de.ciclo, pacote: u.de.pacote, extras: u.de.extras, novoPagoAte: volta });
               } catch (err) {
                 await alertar(`⚠️ Teo: não consegui desfazer a troca da conta ${usuario} (${String(err).slice(0, 120)}). Conferir à mão.`);
                 return null;
@@ -1842,11 +1907,12 @@ export function criarCobranca(o: OpcoesCobranca) {
         plano: Plano | null;
         ciclo: Ciclo | null;
         pacote_ia: boolean | null;
+        numeros_extras: number | null;
         garantia_desde: Date | null;
         garantia_usada_em: Date | null;
       }>(
         `SELECT u.id, u.name AS nome, u.email, u."createdAt" AS criado_em,
-                a.plano, a.ciclo, a.pacote_ia, a.isento, a.garantia_desde, a.garantia_usada_em, a.status, a.teste_ate, a.pago_ate, a.primeiro_pagamento_em, a.assinatura_id, a.cliente_id,
+                a.plano, a.ciclo, a.pacote_ia, a.numeros_extras, a.isento, a.garantia_desde, a.garantia_usada_em, a.status, a.teste_ate, a.pago_ate, a.primeiro_pagamento_em, a.assinatura_id, a.cliente_id,
                 s.estado AS whatsapp,
                 (SELECT COALESCE(json_agg(json_build_object('id', x.id, 'perfil', x.perfil_nome, 'letra', x.perfil_letra, 'principal', x.principal, 'estado', x.estado)
                                           ORDER BY x.principal DESC, x.ordem, x.criado_em), '[]'::json)
@@ -1882,6 +1948,7 @@ export function criarCobranca(o: OpcoesCobranca) {
           plano: l.plano ?? ("solo" as Plano),
           ciclo: l.ciclo ?? ("mensal" as Ciclo),
           pacote_ia: temPacote(l.plano ?? "solo", Boolean(l.pacote_ia)),
+          numeros_extras: l.numeros_extras ?? 0,
         };
       });
       const conta = (f: (c: (typeof contas)[number]) => boolean) => contas.filter(f).length;
@@ -1902,7 +1969,7 @@ export function criarCobranca(o: OpcoesCobranca) {
           whatsapp_conectado: conta((c) => c.whatsapp === "conectado"),
           receita_mensal_centavos: contas
             .filter((c) => c.situacao === "ativa" && c.acesso)
-            .reduce((t, c) => t + receitaMensalComPacote(c.plano, c.ciclo, c.pacote_ia), 0),
+            .reduce((t, c) => t + receitaMensalComPacote(c.plano, c.ciclo, c.pacote_ia, c.numeros_extras), 0),
           com_pacote: conta((c) => c.situacao === "ativa" && c.acesso && c.pacote_ia),
           por_plano: Object.fromEntries(
             (Object.keys(PLANOS) as Plano[]).map((p) => [p, conta((c) => c.situacao === "ativa" && c.acesso && c.plano === p)]),

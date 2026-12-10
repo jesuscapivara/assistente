@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { LogoMarca } from "@/componentes/marca/Logos";
-import type { SituacaoWhatsApp } from "@/lib/tipos";
+import type { Perfil, SituacaoWhatsApp } from "@/lib/tipos";
+import { SeloDoPerfil } from "@/componentes/perfis/SeloDoPerfil";
 
 /** 12345678 → 1234-5678, como o WhatsApp mostra. */
 function formatarCodigo(c: string) {
@@ -18,7 +19,14 @@ async function postar(caminho: string, corpo: unknown = {}) {
   return { ok: Boolean(r?.ok && j), j };
 }
 
-export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
+/**
+ * O cartão de um número. `perfil` (Multi WhatsApp F8): com mais de um número na conta, cada cartão
+ * é de um deles; o pedido leva o id, e a API confere que é desta conta. Sem ele, o principal.
+ */
+export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: SituacaoWhatsApp; perfil?: Perfil; multi?: boolean }) {
+  const doPerfil = perfil ? { perfil: perfil.id } : {};
+  const nome = multi && perfil ? ` ${perfil.nome}` : "";
+  const selo = multi && perfil ? <SeloDoPerfil letra={perfil.letra} nome={perfil.nome} cor={perfil.cor} /> : null;
   const [s, setS] = useState<SituacaoWhatsApp>(inicial);
   const [modo, setModo] = useState<"codigo" | "qr">("codigo");
   const [numero, setNumero] = useState(inicial.numero ? inicial.numero.replace(/^55/, "") : "");
@@ -44,7 +52,7 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
   useEffect(() => {
     if (s.estado !== "pareando") return;
     const status = setInterval(async () => {
-      const r = await fetch("/api/teo/assistente", { cache: "no-store" }).catch(() => null);
+      const r = await fetch(`/api/teo/assistente${doPerfil.perfil ? `?perfil=${doPerfil.perfil}` : ""}`, { cache: "no-store" }).catch(() => null);
       if (r?.ok) {
         const n = (await r.json()) as SituacaoWhatsApp;
         if (n.estado !== "pareando") setS(n);
@@ -53,7 +61,7 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
     const renovar =
       modo === "qr" && temQr
         ? setInterval(async () => {
-            const { ok, j } = await postar("/api/teo/assistente/qr", { numero: numeroRef.current });
+            const { ok, j } = await postar("/api/teo/assistente/qr", { numero: numeroRef.current, ...doPerfil });
             if (ok && j?.qr) setQr(j.qr);
           }, 20000)
         : null;
@@ -67,7 +75,7 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
     e.preventDefault();
     setErro("");
     setEnviando(true);
-    const { ok, j } = await postar(modo === "qr" ? "/api/teo/assistente/qr" : "/api/teo/assistente/conectar", { numero });
+    const { ok, j } = await postar(modo === "qr" ? "/api/teo/assistente/qr" : "/api/teo/assistente/conectar", { numero, ...doPerfil });
     setEnviando(false);
     if (!ok || !j) return setErro(j?.erro ?? "Não deu certo agora. Tente de novo em instantes.");
     setCodigo(j.codigo ?? "");
@@ -77,10 +85,11 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
 
   async function desconectar() {
     setEnviando(true);
-    const { ok, j } = await postar("/api/teo/assistente/desconectar");
+    const { ok, j } = await postar("/api/teo/assistente/desconectar", doPerfil);
     setEnviando(false);
     setConfirmarSaida(false);
     if (ok && j) setS(j);
+    else if (j?.erro) setErro(j.erro);
   }
 
   if (s.estado === "conectado") {
@@ -90,15 +99,19 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
           <div className="flex min-w-0 items-start gap-3">
             <LogoMarca marca="whatsapp" tamanho="lg" />
             <div className="min-w-0">
-            <CardTitle>WhatsApp conectado</CardTitle>
+            <CardTitle>WhatsApp{nome} conectado</CardTitle>
             <CardSubtitle>
               Número terminado em {s.numero?.slice(-4)}. O Teo lê as suas conversas e guarda a memória de cada pessoa.
             </CardSubtitle>
             </div>
           </div>
-          <Badge variant="success">Ligado</Badge>
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <Badge variant="success">Ligado</Badge>
+            {selo}
+          </div>
         </CardHeader>
         <CardBody>
+          {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
           {confirmarSaida ? (
             <div className="flex flex-col gap-3">
               <p className="text-sm text-[var(--color-text-primary)]">
@@ -168,14 +181,17 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
         <div className="flex min-w-0 items-start gap-3">
           <LogoMarca marca="whatsapp" tamanho="lg" />
           <div className="min-w-0">
-          <CardTitle>{s.estado === "parado" ? "WhatsApp desconectado" : "Conectar o seu WhatsApp"}</CardTitle>
+          <CardTitle>{s.estado === "parado" ? `WhatsApp${nome} desconectado` : nome ? `Conectar o WhatsApp${nome}` : "Conectar o seu WhatsApp"}</CardTitle>
           <CardSubtitle>
             O Teo entra como mais um aparelho conectado, como o WhatsApp Web. A conexão não é oficial do WhatsApp: o Teo lê, envia pouco
             e só com o seu sim, e nunca faz disparo em massa, para não pôr o seu número em risco.
           </CardSubtitle>
           </div>
         </div>
-        {s.estado === "parado" ? <Badge>Desligado</Badge> : null}
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          {s.estado === "parado" ? <Badge>Desligado</Badge> : null}
+          {selo}
+        </div>
       </CardHeader>
       <CardBody>
         {!s.whatsappPronto ? (
@@ -195,7 +211,7 @@ export function ConexaoWhatsApp({ inicial }: { inicial: SituacaoWhatsApp }) {
               ))}
             </div>
             <Input
-              label="Seu número de WhatsApp"
+              label={nome ? `Número do WhatsApp${nome}` : "Seu número de WhatsApp"}
               type="tel"
               inputMode="tel"
               autoComplete="tel"

@@ -13,7 +13,8 @@ import { Badge, Button, Input } from "ui";
 import { EmptyState } from "@/componentes/casca";
 import { LadrilhoIcone } from "@/componentes/marca/Logos";
 import { Aviso } from "@/componentes/TelaDeAcesso";
-import { agir, haQuanto, horario, pedacosWhatsapp, type DadosAgora } from "@/lib/app";
+import { agir, haQuanto, horario, pedacosWhatsapp, type DadosAgora, type MarcaDoPerfil } from "@/lib/app";
+import { SeloDoPerfil } from "@/componentes/perfis/SeloDoPerfil";
 
 /** Abre a conversa no WhatsApp do próprio aparelho (número do jid). */
 const noWhatsapp = (jid: string) => `https://wa.me/${jid.split("@")[0]}`;
@@ -110,11 +111,11 @@ export function Agora({ d }: { d: DadosAgora }) {
           </button>
         ) : null}
 
-        {ver("aprovar") ? d.rascunhos.map((r) => <Rascunho key={`r${r.id}`} r={r} ocupado={ocupado} fazer={fazer} />) : null}
+        {ver("aprovar") ? d.rascunhos.map((r) => <Rascunho key={`r${r.perfil ?? ""}${r.id}`} r={r} ocupado={ocupado} fazer={fazer} />) : null}
 
         {ver("responderam")
           ? d.respostas.map((v) => (
-              <Card key={`v${v.id}`} tipo="responderam" nome={v.nome} meta={haQuanto(v.respondido_em)}>
+              <Card key={`v${v.perfil ?? ""}${v.id}`} tipo="responderam" nome={v.nome} meta={haQuanto(v.respondido_em)} marca={v}>
                 {v.texto ? (
                   <p className="line-clamp-3 text-sm text-[var(--color-text-primary)]">
                     <Formatado texto={v.texto} />
@@ -139,16 +140,16 @@ export function Agora({ d }: { d: DadosAgora }) {
 
         {ver("esperando")
           ? d.esperando.map((e) => (
-              <Card key={`e${e.jid}`} tipo="esperando" nome={e.nome} meta={haQuanto(e.quando)}>
+              <Card key={`e${e.perfil ?? ""}${e.jid}`} tipo="esperando" nome={e.nome} meta={haQuanto(e.quando)} marca={e}>
                 <p className="line-clamp-3 text-sm text-[var(--color-text-secondary)]">{e.situacao || <Formatado texto={`"${e.ultima.slice(0, 160)}"`} />}</p>
                 <Acoes>
-                  <Button loading={ocupado === `r${e.jid}`} onClick={() => fazer(`r${e.jid}`, { acao: "responder", jid: e.jid }, "Rascunho pronto: ele aparece aqui para aprovar.")}>
+                  <Button loading={ocupado === `r${e.jid}`} onClick={() => fazer(`r${e.jid}`, { acao: "responder", jid: e.jid, perfil: e.perfil }, "Rascunho pronto: ele aparece aqui para aprovar.")}>
                     Preparar resposta
                   </Button>
-                  <Button variant="secondary" onClick={() => fazer(`ok${e.jid}`, { acao: "pendencia", tipo: "espera", jid: e.jid, titulo: e.nome, verbo: "resolvi" }, "Tirei da lista.")}>
+                  <Button variant="secondary" onClick={() => fazer(`ok${e.jid}`, { acao: "pendencia", tipo: "espera", jid: e.jid, perfil: e.perfil, titulo: e.nome, verbo: "resolvi" }, "Tirei da lista.")}>
                     Já resolvi
                   </Button>
-                  <Button variant="ghost" onClick={() => fazer(`ad${e.jid}`, { acao: "pendencia", tipo: "espera", jid: e.jid, titulo: e.nome, verbo: "adia", quando: "amanhã" }, "Volta amanhã.")}>
+                  <Button variant="ghost" onClick={() => fazer(`ad${e.jid}`, { acao: "pendencia", tipo: "espera", jid: e.jid, perfil: e.perfil, titulo: e.nome, verbo: "adia", quando: "amanhã" }, "Volta amanhã.")}>
                     Amanhã
                   </Button>
                 </Acoes>
@@ -158,18 +159,18 @@ export function Agora({ d }: { d: DadosAgora }) {
 
         {ver("orcamentos")
           ? orcamentos.map((o) => (
-              <Card key={`o${o.jid}`} tipo="orcamentos" nome={o.nome} meta={`há ${o.dias} dias`}>
+              <Card key={`o${o.perfil ?? ""}${o.jid}`} tipo="orcamentos" nome={o.nome} meta={`há ${o.dias} dias`} marca={o}>
                 <p className="line-clamp-2 text-sm text-[var(--color-text-secondary)]">
                   Você mandou: “<Formatado texto={o.trecho} />” e ficou sem resposta.
                 </p>
                 <Acoes>
                   <Button
                     loading={ocupado === `o${o.jid}`}
-                    onClick={() => fazer(`o${o.jid}`, { acao: "responder", jid: o.jid, instrucao: LEMBRETE_ORCAMENTO }, "Lembrete pronto: ele aparece aqui para aprovar.")}
+                    onClick={() => fazer(`o${o.jid}`, { acao: "responder", jid: o.jid, perfil: o.perfil, instrucao: LEMBRETE_ORCAMENTO }, "Lembrete pronto: ele aparece aqui para aprovar.")}
                   >
                     Lembrar com gentileza
                   </Button>
-                  <Button variant="secondary" onClick={() => fazer(`ok${o.jid}`, { acao: "pendencia", tipo: "espera", jid: o.jid, titulo: o.nome, verbo: "resolvi" }, "Tirei da lista.")}>
+                  <Button variant="secondary" onClick={() => fazer(`ok${o.jid}`, { acao: "pendencia", tipo: "espera", jid: o.jid, perfil: o.perfil, titulo: o.nome, verbo: "resolvi" }, "Tirei da lista.")}>
                     Já resolvi
                   </Button>
                 </Acoes>
@@ -179,13 +180,13 @@ export function Agora({ d }: { d: DadosAgora }) {
 
         {ver("hoje")
           ? d.compromissos.map((k) => (
-              <Card key={`k${k.id}`} tipo="hoje" nome={k.descricao} meta={horario(k.quando)} pessoa={k.nome}>
+              <Card key={`k${k.perfil ?? ""}${k.id}`} tipo="hoje" nome={k.descricao} meta={horario(k.quando)} pessoa={k.nome} marca={k}>
                 {k.nome ? <p className="text-caption text-[var(--color-text-secondary)]">Com {k.nome}</p> : null}
                 <Acoes>
-                  <Button variant="secondary" loading={ocupado === `f${k.id}`} onClick={() => fazer(`f${k.id}`, { acao: "feito", id: k.id }, "Marcado como feito.")}>
+                  <Button variant="secondary" loading={ocupado === `f${k.id}`} onClick={() => fazer(`f${k.id}`, { acao: "feito", id: k.id, perfil: k.perfil }, "Marcado como feito.")}>
                     Feito
                   </Button>
-                  <Button variant="ghost" onClick={() => fazer(`i${k.id}`, { acao: "ignora", id: k.id }, "Descartado.")}>
+                  <Button variant="ghost" onClick={() => fazer(`i${k.id}`, { acao: "ignora", id: k.id, perfil: k.perfil }, "Descartado.")}>
                     Não era compromisso
                   </Button>
                 </Acoes>
@@ -202,10 +203,11 @@ export function Agora({ d }: { d: DadosAgora }) {
                   // Mais de duas semanas: provavelmente esquecido dos dois lados; vale cobrar ou tirar.
                   const antigo = a.desde ? Date.now() - new Date(a.desde).getTime() > 14 * 86400_000 : false;
                   return (
-                    <li key={a.jid} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
+                    <li key={`${a.perfil ?? ""}${a.jid}`} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
                       <Inicial nome={a.nome} />
                       <span className="min-w-0 flex-1">
-                        <strong className="text-[var(--color-text-primary)]">{a.nome}</strong>
+                        <strong className="text-[var(--color-text-primary)]">{a.nome}</strong>{" "}
+                        <SeloDoPerfil letra={a.perfil_letra} nome={a.perfil_nome} cor={a.perfil_cor} soLetra className="align-middle" />
                         <span className="block truncate text-[var(--color-text-secondary)]">{a.o_que}</span>
                       </span>
                       <span className={`shrink-0 text-caption ${antigo ? "font-medium text-[var(--state-warn-text)]" : "text-[var(--color-text-secondary)]"}`}>
@@ -238,7 +240,22 @@ function Inicial({ nome }: { nome: string }) {
 }
 
 /** O card de um item: inicial (ou ícone do tipo), nome, etiqueta do tipo e tempo. */
-function Card({ tipo, nome, meta, pessoa, children }: { tipo: Exclude<Filtro, "tudo">; nome: string; meta: string; pessoa?: string | null; children: React.ReactNode }) {
+function Card({
+  tipo,
+  nome,
+  meta,
+  pessoa,
+  marca,
+  children,
+}: {
+  tipo: Exclude<Filtro, "tudo">;
+  nome: string;
+  meta: string;
+  pessoa?: string | null;
+  /** Modo "Todos": de qual WhatsApp é o item. */
+  marca?: MarcaDoPerfil;
+  children: React.ReactNode;
+}) {
   const t = TIPOS[tipo];
   return (
     <article className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
@@ -246,8 +263,11 @@ function Card({ tipo, nome, meta, pessoa, children }: { tipo: Exclude<Filtro, "t
         {tipo === "hoje" && !pessoa ? <LadrilhoIcone icone={t.Icone} tom={t.tom} tamanho="sm" /> : <Inicial nome={pessoa ?? nome} />}
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-[var(--color-text-primary)]">{nome}</p>
-          <span className="inline-flex items-center gap-1 text-caption text-[var(--color-text-secondary)]">
-            <t.Icone size={12} aria-hidden /> {t.curto}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="inline-flex items-center gap-1 text-caption text-[var(--color-text-secondary)]">
+              <t.Icone size={12} aria-hidden /> {t.curto}
+            </span>
+            <SeloDoPerfil letra={marca?.perfil_letra} nome={marca?.perfil_nome} cor={marca?.perfil_cor} />
           </span>
         </div>
         <span className="shrink-0 text-caption text-[var(--color-text-tertiary)]">{meta}</span>
@@ -262,7 +282,7 @@ function Rascunho({ r, ocupado, fazer }: { r: DadosAgora["rascunhos"][number]; o
   const [inteiro, setInteiro] = useState(false);
   const [instrucao, setInstrucao] = useState("");
   return (
-    <Card tipo="aprovar" nome={`Para ${r.nome}`} meta={haQuanto(r.criado_em)} pessoa={r.nome}>
+    <Card tipo="aprovar" nome={`Para ${r.nome}`} meta={haQuanto(r.criado_em)} pessoa={r.nome} marca={r}>
       {r.ultima_dele ? (
         <p className="line-clamp-2 text-caption text-[var(--color-text-secondary)]">
           Última mensagem: “<Formatado texto={r.ultima_dele.slice(0, 200)} />”
@@ -286,7 +306,7 @@ function Rascunho({ r, ocupado, fazer }: { r: DadosAgora["rascunhos"][number]; o
           className="flex items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (instrucao.trim()) void fazer(`a${r.id}`, { acao: "ajustar", id: r.id, instrucao }, "Ajustado: confira o texto novo.");
+            if (instrucao.trim()) void fazer(`a${r.id}`, { acao: "ajustar", id: r.id, perfil: r.perfil, instrucao }, "Ajustado: confira o texto novo.");
             setAjustando(false);
           }}
         >
@@ -297,13 +317,13 @@ function Rascunho({ r, ocupado, fazer }: { r: DadosAgora["rascunhos"][number]; o
         </form>
       ) : (
         <Acoes>
-          <Button loading={ocupado === `e${r.id}`} onClick={() => fazer(`e${r.id}`, { acao: "enviar", id: r.id }, "Enviado.")}>
+          <Button loading={ocupado === `e${r.id}`} onClick={() => fazer(`e${r.id}`, { acao: "enviar", id: r.id, perfil: r.perfil }, "Enviado.")}>
             Enviar
           </Button>
           <Button variant="secondary" onClick={() => setAjustando(true)}>
             Ajustar
           </Button>
-          <Button variant="ghost" onClick={() => fazer(`d${r.id}`, { acao: "descartar", id: r.id }, "Descartado: não sai.")}>
+          <Button variant="ghost" onClick={() => fazer(`d${r.id}`, { acao: "descartar", id: r.id, perfil: r.perfil }, "Descartado: não sai.")}>
             {r.enviar_em ? "Vetar" : "Descartar"}
           </Button>
         </Acoes>

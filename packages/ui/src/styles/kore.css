@@ -137,6 +137,14 @@
   --state-bad: var(--kp-bad);     --state-bad-text: var(--kp-bad-text);   --state-bad-soft: var(--kp-bad-soft);
   --state-info: var(--kp-info);   --state-info-text: var(--kp-info-text); --state-info-soft: var(--kp-info-soft);
 
+  /* Perfis do Multi WhatsApp (Teo, F8): a cor de cada número da conta, no seletor e nos selos.
+     O 1 é o principal (Pessoal) e fica na cor da marca; os outros, cores que não brigam com o estado. */
+  --perfil-1: var(--kp-brand-600);
+  --perfil-2: #2563eb;
+  --perfil-3: #7c3aed;
+  --perfil-4: #c2410c;
+  --perfil-5: #be123c;
+
   /* Profundidade */
   --shadow-layer: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 10px 30px -18px rgb(28 32 14 / 0.35);
   --shadow-dialog: 0 24px 60px -24px rgb(28 32 14 / 0.45);   /* o que flutua sobre o véu */
@@ -227,6 +235,12 @@
   --state-warn: var(--kp-warn-d); --state-warn-text: var(--kp-warn-d); --state-warn-soft: var(--kp-warn-soft-d);
   --state-bad: var(--kp-bad-d);   --state-bad-text: var(--kp-bad-d);   --state-bad-soft: var(--kp-bad-soft-d);
   --state-info: var(--kp-info-d); --state-info-text: var(--kp-info-d); --state-info-soft: var(--kp-info-soft-d);
+
+  --perfil-1: var(--kp-brand-400);
+  --perfil-2: #60a5fa;
+  --perfil-3: #a78bfa;
+  --perfil-4: #fb923c;
+  --perfil-5: #fb7185;
 
   --shadow-layer: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 30px -16px rgb(0 0 0 / 0.6);
   --shadow-dialog: 0 0 0 1px var(--kp-d-700), 0 24px 60px -24px rgb(0 0 0 / 0.8);

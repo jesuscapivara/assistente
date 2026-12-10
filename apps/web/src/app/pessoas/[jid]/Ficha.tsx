@@ -45,7 +45,8 @@ export function Ficha({ f }: { f: FichaPessoa }) {
     setMsg(null);
     const r = await fetch(`/api/teo/app/pessoa/${encodeURIComponent(f.jid)}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      // A ficha é de um número (Multi WhatsApp): a gravação vai a ele.
+      headers: { "Content-Type": "application/json", ...(f.perfil ? { "X-Teo-Perfil": f.perfil } : {}) },
       body: JSON.stringify({
         relacao: ficha.relacao || null,
         resumo: ficha.resumo,
@@ -55,7 +56,7 @@ export function Ficha({ f }: { f: FichaPessoa }) {
         cadencia_dias: ficha.cadencia_dias ? Number(ficha.cadencia_dias) : null,
       }),
     }).catch(() => null);
-    const a = r?.ok && autonomia !== (f.autonomia === null ? "" : String(f.autonomia)) ? await agir({ acao: "autonomia", jid: f.jid, nivel: autonomia }) : null;
+    const a = r?.ok && autonomia !== (f.autonomia === null ? "" : String(f.autonomia)) ? await agir({ acao: "autonomia", jid: f.jid, nivel: autonomia, perfil: f.perfil }) : null;
     setSalvando(false);
     setMsg(
       !r?.ok
@@ -70,7 +71,7 @@ export function Ficha({ f }: { f: FichaPessoa }) {
   async function corrigirComTeo(e: React.FormEvent) {
     e.preventDefault();
     if (!correcao.trim()) return;
-    const r = await agir({ acao: "corrigir", jid: f.jid, texto: correcao });
+    const r = await agir({ acao: "corrigir", jid: f.jid, texto: correcao, perfil: f.perfil });
     setCorrecao("");
     setMsg(r.ok ? { tipo: "ok", texto: r.mensagem || "Corrigido." } : { tipo: "erro", texto: r.mensagem });
     router.refresh();
@@ -79,7 +80,7 @@ export function Ficha({ f }: { f: FichaPessoa }) {
   // Só o jid de número vira link: o @lid não é telefone e o wa.me abriria uma conversa errada.
   const numero = f.jid.endsWith("@s.whatsapp.net") ? f.jid.split("@")[0] : null;
   const compromisso = async (campos: Record<string, string | number>) => {
-    const r = await agir(campos);
+    const r = await agir({ ...campos, perfil: f.perfil });
     if (!r.ok) setMsg({ tipo: "erro", texto: r.mensagem });
     router.refresh();
   };
