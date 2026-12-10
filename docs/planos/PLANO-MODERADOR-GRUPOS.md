@@ -5,18 +5,18 @@ softwares, e apagar à mão, a toda hora, não escala. O medo dele: o robô puni
 
 ## 0. Checklist de execução
 
-Contagem: 7 feitos, 0 parciais, 8 não feitos (fases 2 e 3 esperam o resultado da fase 1).
+Contagem: 8 feitos, 0 parciais, 7 não feitos (fases 2 e 3 esperam o resultado da fase 1).
 
 **Fase 1: modo observação (só avisa, não age)**
 
-- [x] **M01** Grupo moderado por conversa: `contatos.moderado` (migration `023_moderacao.sql`, desfaz em `migrations-desfazer/`). Prova: `apps/api/src/migrations/023_moderacao.sql`, `migrations-desfazer/023_moderacao.sql`.
+- [x] **M01** Grupo moderado por conversa: `contatos.moderado` (migration `025_moderacao.sql`, desfaz em `migrations-desfazer/`). Prova: `apps/api/src/migrations/025_moderacao.sql`, `migrations-desfazer/025_moderacao.sql`.
 - [x] **M02** Regras sem modelo (`apps/api/src/moderacao.ts`, `motivosDeSuspeita`): convite de grupo ou canal, wa.me, link fora da lista permitida, telefone, e duas ou mais frases de propaganda. Custo zero de IA. Prova: `moderacao.ts` `motivosDeSuspeita`; teste "motivosDeSuspeita" (4 casos).
 - [x] **M03** Quem nunca é suspeito: o dono, admin do grupo (`infoDoGrupo`, cache de 10 min), quem tem conversa individual com o dono e quem já mandou 3 ou mais mensagens no grupo sem ocorrência. Prova: `moderacao.ts` `motivoDeIsencao`; teste "admin, quem conversa com o dono e veterano nunca são suspeitos".
 - [x] **M04** Ocorrência registrada (`moderacao_ocorrencias`, uma por mensagem) e aviso ao dono pelo `avisar`, com grupo, autor, trecho, motivo e "não fiz nada". Prova: `moderarMensagem` (ON CONFLICT na mensagem), ligado em `ingestao.ts` (`aoModerar`) e `index.ts`; teste "uma vez só".
 - [x] **M05** O dono ensina: `spam N` ou `não era N` no canal dele; o MCP mostra as ocorrências e a taxa de acerto (`moderacao`). Prova: comandos em `controle.ts` (`avaliarSpam`, `moderacao`), ferramenta `moderacao` em `mcp.ts`; teste "a avaliação do dono entra na conta".
 - [x] **M06** Ligar e desligar: comando `modera <grupo>` / `solta moderação <grupo>` e ferramenta `moderar_grupo` no MCP. Prova: `moderarPeloNome` em `controle.ts`, ferramenta `moderar_grupo` em `mcp.ts`; teste "comandos".
 - [x] **M07** Testes das regras e das isenções (`apps/api/test/moderacao.test.ts`). Prova: `apps/api/test/moderacao.test.ts`: 10 testes, e a suíte da api com Postgres (518 + os do MCP verdes).
-- [ ] **M08** Deploy na VM do Teo e `modera` ligado no grupo "KoreOS | Comunidade 🍋" (L: depende do sim do Lucas para subir).
+- [x] **M08** Deploy na VM do Teo e `modera` ligado no grupo "KoreOS | Comunidade 🍋". Prova: imagem `teo-api:f124` no ar em 10/12/2026, migration 025 aplicada em todos os assistentes, `moderado = true` no assistente do número pessoal (…8475); backup antes em `deploy/backups-manual/assistente-antes-moderador-20261210-1908.dump`.
 - [ ] **M09** Uma a duas semanas de observação; medir acertos e erros com `spam N` / `não era N` (L).
 
 **Fase 2: apagar sozinho, só o caso óbvio** (só depois de M09 mostrar zero ou quase zero "não era")
