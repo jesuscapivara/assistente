@@ -22,7 +22,8 @@ export function perfilDoAmbiente(env: { TEO_PERFIL_LETRA?: string; TEO_PERFIL_NO
 }
 
 /** Palavras de comando que levam id logo depois (controle.ts, `lerComando`). */
-const VERBOS = "ok|envia|enviar|manda|descarta|descartar|cancela|veta|ajusta|ajustar|desagenda|desagendar|confirma|feito|ignora|esquece|errado";
+// spam e não era: as avaliações do moderador (moderacao.ts), que também levam a letra do número.
+const VERBOS = "ok|envia|enviar|manda|descarta|descartar|cancela|veta|ajusta|ajustar|desagenda|desagendar|confirma|feito|ignora|esquece|errado|spam|n[aã]o era(?: spam)?";
 // Borda por letra, não \b: no itálico "_veta 7 · …_" o "_" conta como letra para o \b.
 const NO_TEXTO = new RegExp(`(#|(?<![\\p{L}\\d])(?:${VERBOS})\\s+#?)(\\d+)\\b`, "giu");
 

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { lerComando } from "../src/controle.js";
 import { abrirDb, migrar, type Db } from "../src/db.js";
 import { avaliarOcorrencia, esquecerAdmins, moderarGrupo, moderarMensagem, motivosDeSuspeita, relatorioDaModeracao } from "../src/moderacao.js";
+import { comLetra, perfilDoAmbiente, semLetra } from "../src/perfil.js";
 import * as repo from "../src/repo.js";
 
 describe("motivosDeSuspeita", () => {
@@ -41,6 +42,13 @@ describe("comandos", () => {
     expect(lerComando("não era 12")).toEqual({ tipo: "avaliarSpam", id: 12, avaliacao: "nao_era" });
     expect(lerComando("nao era spam #3")).toEqual({ tipo: "avaliarSpam", id: 3, avaliacao: "nao_era" });
     expect(lerComando("moderação")).toEqual({ tipo: "moderacao" });
+  });
+
+  it("com dois números, o aviso e a avaliação levam a letra", () => {
+    const p = perfilDoAmbiente({ TEO_PERFIL_LETRA: "P", TEO_PERFIL_NOME: "Pessoal", TEO_PERFIS: 2 });
+    expect(comLetra("Possível spam (#3)\n`spam 3` · `não era 3`", p)).toBe("Possível spam (#P3)\n`spam P3` · `não era P3`");
+    expect(semLetra("spam P3", p)).toEqual({ texto: "spam 3" });
+    expect(semLetra("não era P3", p)).toEqual({ texto: "não era 3" });
   });
 
   it("o acompanhamento continua com o solta de sempre", () => {
@@ -108,7 +116,7 @@ describe.skipIf(!URL_TESTE)("moderarMensagem", () => {
     expect(avisos).toHaveLength(1);
     expect(avisos[0]).toContain("Possível spam");
     expect(avisos[0]).toContain("não apaguei nada");
-    expect(avisos[0]).toContain("spam 1 · não era 1");
+    expect(avisos[0]).toContain("`spam 1` · `não era 1`");
   });
 
   it("admin, quem conversa com o dono e veterano nunca são suspeitos", async () => {

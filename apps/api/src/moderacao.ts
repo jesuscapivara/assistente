@@ -158,7 +158,7 @@ export async function moderarMensagem(deps: DepsModeracao, grupo: repo.Contato, 
       `${autor}: "${trecho}"\n` +
       `Motivo: ${motivos.join(", ")}.\n` +
       `Modo observação: não apaguei nada.\n` +
-      `_spam ${id} · não era ${id}_`,
+      `\`spam ${id}\` · \`não era ${id}\``,
   );
   return id;
 }
