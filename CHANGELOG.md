@@ -7,7 +7,7 @@ O histórico até a 1.23.1 está no `git log`. Daqui para frente, cada versão t
 O número de rascunho e de compromisso que o dono digita (`ok P5`, `feito E3`) voltou a ser pequeno.
 Antes era o id do banco e passava de 200.
 
-- Rascunho e compromisso ganham `codigo` (migration 025): o menor número que nenhum item vivo usa.
+- Rascunho e compromisso ganham `codigo` (migration 026): o menor número que nenhum item vivo usa.
   Vivo é o que ainda espera o dono (rascunho aguardando, compromisso sugerido ou confirmado) ou foi
   criado ou decidido há menos de 24 h. Passadas as 24 h, o número volta para a fila.
 - O número sai de um gatilho no banco, com trava por tabela: vale para todos os INSERTs, e dois
@@ -17,6 +17,17 @@ Antes era o id do banco e passava de 200.
   dentro, tudo continua pelo `id`.
 - Na virada, os itens vivos ganham 1, 2, 3… pela ordem; o aviso antigo com `ok 213` deixa de valer
   (o Teo responde que não há rascunho com esse número e lista os abertos).
+## [Não publicado]
+
+### Added
+- **Moderador dos grupos, modo observação** (pedido do Lucas, 10/12/2026; `docs/planos/PLANO-MODERADOR-GRUPOS.md`).
+  `modera <grupo>` (ou `moderar_grupo` no MCP) liga: mensagem com cara de propaganda (convite de outro grupo ou
+  canal, wa.me, link fora do koreos.pro, telefone, duas frases de venda) vira ocorrência e aviso ao dono, sem
+  apagar nem remover ninguém. Admin do grupo, quem já conversa com o dono e quem já mandou 3 mensagens no grupo
+  nunca são suspeitos. O dono ensina com `spam N` / `não era N`; `moderação` (e `moderacao` no MCP) mostra as
+  últimas e a conta de acertos, que decide quando o robô pode apagar sozinho. Tudo por regra, sem modelo.
+  Banco: migration `023_moderacao.sql` (coluna `contatos.moderado`, tabela `moderacao_ocorrencias`); desfaz com
+  `migrations-desfazer/023_moderacao.sql`.
 
 ## 1.24.0 · 01/12/2026 · Conversa delegada (modo autônomo)
 

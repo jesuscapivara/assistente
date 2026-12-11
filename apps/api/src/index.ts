@@ -37,6 +37,7 @@ import { ingerir } from "./ingestao.js";
 import { lerMensagem, type MensagemRecebida } from "./whatsapp/evento.js";
 import { comandoDoPainel, paginaDoPainel } from "./painel.js";
 import { briefings, cobrancas, fimDoDia, importarAniversarios, lembretesNaHora, posReuniao, revisaoSemanal, vespera } from "./proativo.js";
+import { moderarMensagem } from "./moderacao.js";
 import { aoChegarMensagem, emailsEnviadosSemResposta, emailsVigiados, importantesEsperando, importantesPorEmail, vigiasVencidos } from "./vigia.js";
 import { cabeAnexo, lerPastas, limparAnexos } from "./arquivos_nuvem.js";
 import { salvarArquivoDaConversa } from "./mcp.js";
@@ -261,7 +262,7 @@ async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "
   );
   if (!r) return;
   if ("enviar" in r) {
-    // O rodapé leva o número curto (migration 025).
+    // O rodapé leva o número curto (migration 026).
     const rasc = await repo.rascunhoPorCodigo(db, r.enviar);
     if (rasc?.status !== "aguardando") return;
     const c = await repo.lerContato(db, rasc.chat_jid);
@@ -276,7 +277,7 @@ async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "
   }
   if ("comando" in r && !r.comando.startsWith("feito ")) return comando(r.comando, true);
   if ("comando" in r) {
-    // O lembrete leva o número curto (migration 025); por dentro, vale o id.
+    // O lembrete leva o número curto (migration 026); por dentro, vale o id.
     const codigo = Number(r.comando.split(" ")[1]);
     const k = await repo.compromissoPorCodigo(db, codigo);
     if (k && (await repo.concluirPorReacao(db, k.id))) await avisar(`✅ #${codigo} feito.`);
@@ -720,6 +721,9 @@ const app = criarServidor({
         if (aviso) await avisar(aviso);
       },
       aoChegar: (contato, m) => aoChegarMensagem(base, contato, m),
+      aoModerar: async (grupo, m) => {
+        await moderarMensagem({ db, infoDoGrupo: (g) => evolution.infoDoGrupo(g), avisar, log }, grupo, m);
+      },
       // "Salvar sozinho" (definir_pastas_arquivos): vai direto do WhatsApp para a nuvem da pessoa.
       aoArquivo: async (id) => {
         if (!(await lerPastas(db)).automatico) return;

@@ -33,6 +33,8 @@ export interface DepsIngestao {
    * vigia de resposta, pessoa importante, golpe e mudanças na ficha (`vigia.ts`).
    */
   aoChegar?(contato: repo.Contato & { nome_push_antes?: string | null }, m: { id: string; texto: string }): Promise<void>;
+  /** Mensagem de outra pessoa num grupo moderado (`moderacao.ts`): só observa e avisa o dono. */
+  aoModerar?(grupo: repo.Contato, m: MensagemRecebida): Promise<void>;
   /** Arquivo novo numa conversa individual ou grupo acompanhado: o "salvar sozinho" no Drive ou no OneDrive. */
   aoArquivo?(id: string): Promise<void>;
   /** Histórico gravado: hora de conhecer as pessoas. */
@@ -138,6 +140,10 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
   if (m.deMim) await repo.donoRespondeu(deps.db, chatJid);
   // Escreveu de novo: o adiamento ("adia B sábado") perde o sentido, volta para a lista.
   else await deps.db.query("UPDATE contatos SET adiado_ate = NULL WHERE jid = $1 AND adiado_ate IS NOT NULL", [chatJid]);
+
+  if (m.grupo && !m.deMim && contato.moderado && deps.aoModerar) {
+    void deps.aoModerar(contato, { ...m, texto }).catch((err) => deps.log?.({ err: String(err).slice(0, 200), id: m.id }, "moderação falhou"));
+  }
 
   // Áudio e foto só em conversa individual ou grupo acompanhado: nos outros grupos seria
   // custo sem retorno (a leitura desses grupos só olha o que cita o dono). O áudio do dono

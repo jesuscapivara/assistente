@@ -51,7 +51,7 @@ export async function corrigirLeitura(deps: DepsCorrecao, alvo: Alvo, correcao: 
   let jid: string;
   if ("compromisso" in alvo) {
     const r = await db.query<repo.Compromisso & { mensagem_id: string | null }>(
-      // "errado N": o N é o número curto que o dono viu (migration 025), não o id.
+      // "errado N": o N é o número curto que o dono viu (migration 026), não o id.
       `SELECT k.id, k.codigo, k.chat_jid, k.descricao, k.quando, k.responsavel, k.status, k.mensagem_id, ${repo.NOME_SQL} AS contato_nome
        FROM compromissos k JOIN contatos c ON c.jid = k.chat_jid WHERE k.codigo = $1 AND NOT c.excluido ORDER BY k.id DESC LIMIT 1`,
       [alvo.compromisso],

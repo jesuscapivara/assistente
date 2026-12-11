@@ -175,6 +175,8 @@ describe("protocolo do MCP", () => {
       "gerir_participantes",
       "gravar_estudo",
       "marcar_promocao",
+      "moderacao",
+      "moderar_grupo",
       "parar_vigia",
       "preparar_mensagem",
       "registrar_compromisso",

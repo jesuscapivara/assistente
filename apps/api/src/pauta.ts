@@ -24,7 +24,7 @@ export interface Item {
   titulo: string;
   jid?: string;
   compromissoId?: number;
-  /** O número curto do compromisso, o que o dono vê (migration 025). */
+  /** O número curto do compromisso, o que o dono vê (migration 026). */
   compromissoCodigo?: number;
   emailId?: string;
 }

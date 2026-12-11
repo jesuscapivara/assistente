@@ -25,6 +25,8 @@ export interface Contato {
   promo: boolean;
   /** Grupo lido sempre (obra, projeto), não só quando cita o dono; as fotos são descritas. */
   acompanhado: boolean;
+  /** Grupo moderado (moderacao.ts): mensagem suspeita vira ocorrência e aviso ao dono. */
+  moderado?: boolean;
   /**
    * Canal do WhatsApp (newsletter) em que o dono publica: só a busca e o envio o conhecem.
    * Não guarda mensagem, não tem ficha nem pendência, e só sai pelo ok do dono.
@@ -37,7 +39,7 @@ export interface Contato {
 }
 
 const COLUNAS_CONTATO =
-  "jid, nome, nome_push, grupo, excluido, memoria, relacao, resumo, tom, assuntos_abertos, aguardando, autonomia, situacao, espera_resposta, sistema, sugestoes, promo, acompanhado, canal, importancia, cadencia_dias";
+  "jid, nome, nome_push, grupo, excluido, memoria, relacao, resumo, tom, assuntos_abertos, aguardando, autonomia, situacao, espera_resposta, sistema, sugestoes, promo, acompanhado, moderado, canal, importancia, cadencia_dias";
 
 export interface Mensagem {
   id: string;
@@ -51,7 +53,7 @@ export interface Mensagem {
 
 export interface Compromisso {
   id: number;
-  /** O número curto que o dono vê e digita ("feito 3"); reaproveitado (migration 025). */
+  /** O número curto que o dono vê e digita ("feito 3"); reaproveitado (migration 026). */
   codigo: number;
   chat_jid: string;
   descricao: string;
@@ -63,7 +65,7 @@ export interface Compromisso {
 
 export interface Rascunho {
   id: number;
-  /** O número curto que o dono vê e digita ("ok 3"); reaproveitado (migration 025). */
+  /** O número curto que o dono vê e digita ("ok 3"); reaproveitado (migration 026). */
   codigo: number;
   chat_jid: string;
   texto: string;
@@ -474,7 +476,7 @@ export async function criarCompromisso(
 }
 
 /**
- * O compromisso que o dono chama pelo número curto. Com a quarentena de 24 h (migration 025), o
+ * O compromisso que o dono chama pelo número curto. Com a quarentena de 24 h (migration 026), o
  * mais novo com esse código é o que ele viu por último.
  */
 export async function compromissoPorCodigo(db: Db, codigo: number): Promise<{ id: number; codigo: number; status: string } | null> {

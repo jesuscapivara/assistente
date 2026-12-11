@@ -1,5 +1,5 @@
 /**
- * Códigos curtos de rascunho e compromisso (migration 025, pedido do Lucas de 10/12/2026): o número
+ * Códigos curtos de rascunho e compromisso (migration 026, pedido do Lucas de 10/12/2026): o número
  * que o dono digita volta a ser pequeno. Com Postgres de verdade (DATABASE_URL_TESTE).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

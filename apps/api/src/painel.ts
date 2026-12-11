@@ -316,7 +316,7 @@ ${dia.resolvidos.length ? `${h2("Resolvido", "24 h")}<ul class="lista">${dia.res
 
 interface RascunhoTela {
   id: number;
-  /** O número curto (migration 025): é ele que o botão manda, como o "ok N" digitado. */
+  /** O número curto (migration 026): é ele que o botão manda, como o "ok N" digitado. */
   codigo: number;
   chat_jid: string;
   texto: string;

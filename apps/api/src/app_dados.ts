@@ -27,7 +27,7 @@ export interface CartaoRascunho {
 /** O que precisa do dono agora, em ordem de urgência. Só dados: nada aqui chama modelo. */
 export async function agora(db: Db, fuso: string, hoje = new Date()) {
   const rascunhos = await db.query<CartaoRascunho>(
-    // O `id` que vai para a tela é o número curto (migration 025): os botões viram "ok N", como no chat.
+    // O `id` que vai para a tela é o número curto (migration 026): os botões viram "ok N", como no chat.
     `SELECT r.codigo AS id, r.chat_jid AS jid, ${repo.NOME_SQL} AS nome, r.texto, a.nome AS anexo, r.criado_em, r.enviar_em,
             r.automatico, r.risco, r.motivo_risco,
             (SELECT m.texto FROM mensagens m WHERE m.chat_jid = r.chat_jid AND NOT m.de_mim ORDER BY m.enviada_em DESC LIMIT 1) AS ultima_dele

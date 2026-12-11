@@ -71,7 +71,7 @@ branch nela.
   grupo antes dos outros canais. O grupo é chat do dono no processo da pessoa (`TEO_GRUPO_JID` em `jidsDoDono`): o que ela escreve é
   comando, o resto é ignorado. Não afrouxe o aquecimento, a capacidade por número, os tetos por hora nem a fila com intervalo, e o
   número da frota nunca escreve fora dos grupos 🤖 Teo: um bloqueio derrubaria o canal de muitos clientes.
-- **Códigos curtos** (pedido do Lucas, 10/12/2026; migration 025): o número que o dono vê e digita em rascunho e
+- **Códigos curtos** (pedido do Lucas, 10/12/2026; migration 026): o número que o dono vê e digita em rascunho e
   compromisso é `codigo`, não `id`. Sai do gatilho `teo_codigo_curto` (menor número sem item vivo; vivo = ainda espera o
   dono, ou criado/decidido há menos de 24 h). Comando, reação, painel, app e MCP acham o item por `rascunhoPorCodigo` /
   `compromissoPorCodigo`; o banco e as travas seguem pelo `id`. Texto novo para o dono mostra `codigo`; não encurte a
