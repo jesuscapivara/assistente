@@ -113,13 +113,30 @@ export function criarServidor(opts: {
     return reply.header("Cache-Control", "no-store").type(a.tipo).send(a.dados);
   });
 
+  const eventosEmAndamento = new Set<Promise<void>>();
   app.post<{ Params: { token: string } }>("/webhook/:token", async (req, reply) => {
     if (!tokenConfere(req.params.token, opts.webhookToken)) return reply.code(401).send({ error: "unauthorized" });
     const payload = req.body;
-    setImmediate(() => {
-      opts.aoEvento(payload).catch((err) => req.log.error({ err: String(err) }, "evento falhou"));
-    });
+    // A Evolution já recebeu o 200 e não manda de novo: no desligamento (troca de plano, deploy)
+    // o onClose abaixo espera estes eventos, senão o db.end() derruba a mensagem no meio.
+    const p = new Promise<void>((resolve) =>
+      setImmediate(() => {
+        opts
+          .aoEvento(payload)
+          .catch((err) => req.log.error({ err: String(err) }, "evento falhou"))
+          .finally(resolve);
+      }),
+    );
+    eventosEmAndamento.add(p);
+    void p.finally(() => eventosEmAndamento.delete(p));
     return { ok: true };
+  });
+  app.addHook("onClose", async () => {
+    // Teto de 2 min: um evento travado não pode segurar o processo velho para sempre. Era 15 s, e o
+    // reinício logo depois do grupo 🤖 Teo ficar pronto cai na primeira leva de mensagens, que lê
+    // áudio e foto e passa disso: o db.end() cortava os eventos no meio (conta nova, 11/12/2026).
+    // O processo novo já sobe ao lado e recebe o que chega; este só termina o que tinha.
+    await Promise.race([Promise.allSettled([...eventosEmAndamento]), new Promise((r) => setTimeout(r, 120_000).unref())]);
   });
 
   const painel = opts.painel;
