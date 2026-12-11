@@ -145,8 +145,11 @@ export function criarServidor(opts: {
     return { ok: true };
   });
   app.addHook("onClose", async () => {
-    // Teto de 15 s: um evento travado não pode segurar o reinício para sempre.
-    await Promise.race([Promise.allSettled([...eventosEmAndamento]), new Promise((r) => setTimeout(r, 15_000).unref())]);
+    // Teto de 2 min: um evento travado não pode segurar o processo velho para sempre. Era 15 s, e o
+    // reinício logo depois do grupo 🤖 Teo ficar pronto cai na primeira leva de mensagens, que lê
+    // áudio e foto e passa disso: o db.end() cortava os eventos no meio (conta nova, 11/12/2026).
+    // O processo novo já sobe ao lado e recebe o que chega; este só termina o que tinha.
+    await Promise.race([Promise.allSettled([...eventosEmAndamento]), new Promise((r) => setTimeout(r, 120_000).unref())]);
   });
 
   const painel = opts.painel;

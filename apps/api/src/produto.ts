@@ -810,7 +810,11 @@ app.post<{ Body: { numero?: string; perfil?: string } }>("/api/teo/assistente/qr
     if (await cobranca.temAcesso(user.id)) await supervisor.iniciar({ ...a, numero, estado: "pareando" });
     return { ...publico({ ...a, numero, estado: "pareando" }), qr };
   } catch (err) {
-    req.log.error({ err: String(err).slice(0, 300), assistente: a.id }, "QR falhou");
+    // "no QR code available" é a Evolution ainda gerando o código: a tela pede para tentar de novo e
+    // passa. Só o resto é erro de verdade (e vira alerta no registro).
+    const msg = String(err).slice(0, 300);
+    if (/no QR code available/i.test(msg)) req.log.warn({ err: msg, assistente: a.id }, "QR ainda não saiu");
+    else req.log.error({ err: msg, assistente: a.id }, "QR falhou");
     return reply.code(502).send({ erro: "O WhatsApp não respondeu agora. Tente de novo em instantes." });
   }
 });
