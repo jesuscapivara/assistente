@@ -163,9 +163,9 @@ export function criarFrota(o: OpcoesFrota) {
     return p;
   }
 
-  async function mandar(n: NumeroDaFrota, assistenteId: string | null, destino: string, texto: string): Promise<void> {
+  async function mandar(n: NumeroDaFrota, assistenteId: string | null, destino: string, texto: string, mencoes?: string[]): Promise<void> {
     const evo = criarEvolution(o.evolutionUrl, o.cofre.decifrar(n.token), o.fetcher);
-    await naFila(n.id, () => evo.enviarTexto(destino, texto.slice(0, 4000)));
+    await naFila(n.id, () => evo.enviarTexto(destino, texto.slice(0, 4000), mencoes?.length ? { jids: mencoes } : undefined));
     await db.query("INSERT INTO frota_envios (frota_id, assistente_id) VALUES ($1, $2)", [n.id, assistenteId]);
   }
 
@@ -198,6 +198,22 @@ export function criarFrota(o: OpcoesFrota) {
       await esperar(3000);
     }
     o.log.warn({ grupo: grupo.slice(-8) }, `frota: o ${MARCA.nome} não ficou admin no grupo`);
+  }
+
+  /**
+   * O jid da pessoa como o grupo a endereça, para a menção: o LID quando o grupo informa, senão o
+   * número. Lido uma vez por grupo pelo número da frota (que é membro) e guardado em memória.
+   */
+  const donos = new Map<string, string>();
+  async function donoNoGrupo(n: NumeroDaFrota, grupo: string, numero: string): Promise<string> {
+    const chave = `${grupo}|${numero}`;
+    const guardado = donos.get(chave);
+    if (guardado) return guardado;
+    const membro = await membroDoGrupo(o.cofre.decifrar(n.token), grupo, numero);
+    const jid = membro?.lid || `${numero}@s.whatsapp.net`;
+    // Só guarda o que veio do grupo: sem ler, tenta de novo no próximo aviso.
+    if (membro) donos.set(chave, jid);
+    return jid;
   }
 
   /** Como o número aparece no grupo: o LID e se já é admin. Null se não der para ler. */
@@ -368,9 +384,15 @@ export function criarFrota(o: OpcoesFrota) {
       return grupo;
     },
 
-    /** Manda no grupo da pessoa pelo número dela na frota. False: sem grupo, número fora ou teto. */
-    async enviar(assistenteId: string, texto: string): Promise<boolean> {
-      const r = await db.query<{ grupo_teo: string | null; frota_id: string | null }>("SELECT grupo_teo, frota_id FROM assistentes WHERE id = $1", [assistenteId]);
+    /**
+     * Manda no grupo da pessoa pelo número dela na frota. False: sem grupo, número fora ou teto.
+     * `mencionar`: marca a pessoa (aviso que pede ação), que toca mesmo com o grupo silenciado.
+     */
+    async enviar(assistenteId: string, texto: string, mencionar = false): Promise<boolean> {
+      const r = await db.query<{ grupo_teo: string | null; frota_id: string | null; numero: string | null }>(
+        "SELECT grupo_teo, frota_id, numero FROM assistentes WHERE id = $1",
+        [assistenteId],
+      );
       const a = r.rows[0];
       if (!a?.grupo_teo || !a.frota_id) return false;
       const n = await linha(a.frota_id);
@@ -384,7 +406,8 @@ export function criarFrota(o: OpcoesFrota) {
         o.log.warn({ assistente: assistenteId, numero: n.id }, "frota: teto por hora, aviso vai por outro canal");
         return false;
       }
-      await mandar(n, assistenteId, a.grupo_teo, texto);
+      const dono = mencionar && a.numero ? await donoNoGrupo(n, a.grupo_teo, a.numero) : null;
+      await mandar(n, assistenteId, a.grupo_teo, dono ? `@${dono.split("@")[0]} ${texto}` : texto, dono ? [dono] : undefined);
       return true;
     },
 

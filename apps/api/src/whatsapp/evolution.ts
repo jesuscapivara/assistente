@@ -7,8 +7,14 @@ import { guardarArquivo } from "../midia.js";
  * o token da instância, `POST /send/text` e `POST /message/downloadmedia`.
  */
 
+/** Menção no texto: os jids citados (o texto leva "@<dígitos do jid>") ou o grupo inteiro. */
+export interface Mencoes {
+  jids?: string[];
+  todos?: boolean;
+}
+
 export interface Evolution {
-  enviarTexto(destino: string, texto: string): Promise<string | null>;
+  enviarTexto(destino: string, texto: string, mencoes?: Mencoes): Promise<string | null>;
   /** Imagem por URL (o engine baixa e envia), com legenda. */
   enviarImagem(destino: string, url: string, legenda: string): Promise<string | null>;
   /** Arquivo (documento, foto, vídeo, áudio) com legenda, servido ao engine pela rede interna. */
@@ -70,6 +76,8 @@ export type RegraDoGrupo =
 export interface ParticipanteDoGrupo {
   /** Número (@s.whatsapp.net) quando o WhatsApp informa; senão o LID. */
   jid: string;
+  /** O LID (@lid), quando o grupo informa: é por ele que o grupo endereça a menção. */
+  lid?: string | null;
   admin: boolean;
   /** Quem criou (super admin). */
   dono: boolean;
@@ -132,8 +140,13 @@ export function criarEvolution(baseUrl: string, tokenInstancia: string, fetcher:
   }
 
   return {
-    async enviarTexto(destino, texto) {
-      const raw = await chamar("/send/text", { number: destino, text: texto });
+    async enviarTexto(destino, texto, mencoes) {
+      // A Evolution GO 0.7.x põe mentionedJid no ContextInfo; mentionAll lê os participantes do grupo.
+      const extra = {
+        ...(mencoes?.jids?.length ? { mentionedJid: mencoes.jids } : {}),
+        ...(mencoes?.todos ? { mentionAll: true } : {}),
+      };
+      const raw = await chamar("/send/text", { number: destino, text: texto, ...extra });
       return idDaResposta(raw);
     },
     async enviarImagem(destino, url, legenda) {
@@ -326,8 +339,10 @@ export function lerInfoDoGrupo(raw: unknown): InfoDoGrupo {
     aprovarEntrada: Boolean(d.IsJoinApprovalRequired),
     participantes: (Array.isArray(d.Participants) ? d.Participants : []).map((p: Record<string, any>) => {
       const fone = String(p.PhoneNumber ?? "");
+      const lid = [p.LID, p.JID].map((v) => String(v ?? "")).find((v) => v.endsWith("@lid")) ?? null;
       return {
         jid: fone.endsWith("@s.whatsapp.net") ? fone : String(p.JID ?? ""),
+        lid,
         admin: Boolean(p.IsAdmin || p.IsSuperAdmin),
         dono: Boolean(p.IsSuperAdmin),
       };

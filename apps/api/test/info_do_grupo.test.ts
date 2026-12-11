@@ -32,8 +32,8 @@ describe("lerInfoDoGrupo", () => {
       soAdminsAdicionam: true,
       aprovarEntrada: true,
       participantes: [
-        { jid: "5551911111111@s.whatsapp.net", admin: true, dono: true },
-        { jid: "987654321@lid", admin: true, dono: false },
+        { jid: "5551911111111@s.whatsapp.net", lid: "123456789@lid", admin: true, dono: true },
+        { jid: "987654321@lid", lid: "987654321@lid", admin: true, dono: false },
       ],
     });
   });

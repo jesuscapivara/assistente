@@ -15,6 +15,7 @@ import { agoraPorExtenso, dataCurta, linhas, relogio } from "./formato.js";
 import type { Google } from "./google.js";
 import type { Ia } from "./ia.js";
 import { escreverRascunho, previa, proporResposta } from "./rascunho.js";
+import { mencoesNoGrupo } from "./mencoes.js";
 import { relatorioDeCusto } from "./consumo.js";
 import { corrigirLeitura } from "./corrigir.js";
 import { cuidarDoItem, gravarPauta, instanteNoFuso, itemDaPauta, lerPauta, type DepsPauta } from "./pauta.js";
@@ -815,8 +816,16 @@ export async function executarEnvio(
     if (reservado.anexo_id && !anexo) throw new Error("o anexo não existe mais; prepare de novo");
     const a = anexo;
     // Um envio por vez, com intervalo variável (teto_envio.ts): nada de rajada.
+    // Em grupo, "@Nome" vira menção de verdade (mencoes.ts). Sem conseguir ler o grupo, vai o texto como está.
+    const marcado = a
+      ? null
+      : await mencoesNoGrupo(deps.db, deps.evolution, reservado.chat_jid, reservado.texto).catch(() => null);
     mensagemId = await naFilaDeEnvio(() =>
-      a ? deps.evolution.enviarArquivo(reservado.chat_jid, a, reservado.texto) : deps.evolution.enviarTexto(reservado.chat_jid, reservado.texto),
+      a
+        ? deps.evolution.enviarArquivo(reservado.chat_jid, a, reservado.texto)
+        : marcado && (marcado.mencoes.jids?.length || marcado.mencoes.todos)
+          ? deps.evolution.enviarTexto(reservado.chat_jid, marcado.texto, marcado.mencoes)
+          : deps.evolution.enviarTexto(reservado.chat_jid, reservado.texto),
     );
   } catch (err) {
     await deps.db.query("UPDATE rascunhos SET status = 'aguardando', decidido_em = NULL, enviar_em = NULL WHERE id = $1", [r.id]);
