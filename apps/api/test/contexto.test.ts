@@ -111,7 +111,7 @@ describe("resumo", () => {
     // O caso do README: o dono mandou, o contato disse "vou ler".
     const dia = diaVazio();
     dia.comData = [
-      { id: 1, chat_jid: "t", descricao: "ler o README que o Lucas mandou", quando: em(20), responsavel: "contato", status: "sugerido", contato_nome: "Toshio" },
+      { id: 1, codigo: 1, chat_jid: "t", descricao: "ler o README que o Lucas mandou", quando: em(20), responsavel: "contato", status: "sugerido", contato_nome: "Toshio" },
     ];
     expect(resumoEmTexto(dia, "Lucas", SP).texto).toMatch(/#1 22\/10 20:00 — Toshio ficou de: ler o README/);
     expect((await planoDoCartao(null, dia, "Lucas", SP)).precisa).toEqual([]);
@@ -132,7 +132,7 @@ describe("cartão", () => {
 
   it("o modelo não inventa item: ref que não existe sai", async () => {
     const dia = diaVazio();
-    dia.comData = [{ id: 12, chat_jid: "x", descricao: "Mandar o memorial", quando: em(18), responsavel: "eu", status: "confirmado", contato_nome: "Paulo" }];
+    dia.comData = [{ id: 12, codigo: 12, chat_jid: "x", descricao: "Mandar o memorial", quando: em(18), responsavel: "eu", status: "confirmado", contato_nome: "Paulo" }];
     const ia = {
       estruturar: async () => ({
         manchete: "Um dia leve, Lucas.",
@@ -272,7 +272,7 @@ describe("agir pela letra do resumo", () => {
       { jid: "a@s.whatsapp.net", nome: "Ana", ultima: "?", quando: new Date(dia.agora.getTime() - 3600_000), situacao: "" },
       { jid: "b@s.whatsapp.net", nome: "Bruno", ultima: "?", quando: new Date(dia.agora.getTime() - 5 * 86400_000), situacao: "" },
     ];
-    dia.comData = [{ id: 7, chat_jid: "c@s.whatsapp.net", descricao: "x", quando: em(18), responsavel: "eu", status: "sugerido", contato_nome: "C" }];
+    dia.comData = [{ id: 7, codigo: 7, chat_jid: "c@s.whatsapp.net", descricao: "x", quando: em(18), responsavel: "eu", status: "sugerido", contato_nome: "C" }];
     const p = pautaDoCartao(dia, [
       { ref: "T1", titulo: "Tarefa do KoreOS" },
       { ref: "W1", titulo: "Ana espera" },

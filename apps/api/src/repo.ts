@@ -50,6 +50,8 @@ export interface Mensagem {
 
 export interface Compromisso {
   id: number;
+  /** O número curto que o dono vê e digita ("feito 3"); reaproveitado (migration 026). */
+  codigo: number;
   chat_jid: string;
   descricao: string;
   quando: Date | null;
@@ -60,6 +62,8 @@ export interface Compromisso {
 
 export interface Rascunho {
   id: number;
+  /** O número curto que o dono vê e digita ("ok 3"); reaproveitado (migration 026). */
+  codigo: number;
   chat_jid: string;
   texto: string;
   pedido: string;
@@ -449,7 +453,7 @@ export async function excluirChat(db: Db, jid: string, excluido: boolean): Promi
 export async function criarCompromisso(
   db: Db,
   c: { chatJid: string; descricao: string; quando: Date | null; responsavel: string; mensagemId?: string | null },
-): Promise<number | null> {
+): Promise<{ id: number; codigo: number } | null> {
   // O mesmo combinado aparece em mais de uma rodada de extração, e o modelo não repete
   // as palavras ("ligar para o András" e "ligar para o Arq. András Juhász", 22/10/2026).
   // Mesma conversa, mesmo responsável e horário a menos de 1 hora é o mesmo compromisso.
@@ -461,16 +465,28 @@ export async function criarCompromisso(
     [c.chatJid, c.descricao, c.quando, c.responsavel],
   );
   if (dup.rowCount) return null;
-  const r = await db.query<{ id: number }>(
-    `INSERT INTO compromissos (chat_jid, descricao, quando, responsavel, mensagem_id) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+  const r = await db.query<{ id: number; codigo: number }>(
+    `INSERT INTO compromissos (chat_jid, descricao, quando, responsavel, mensagem_id) VALUES ($1,$2,$3,$4,$5) RETURNING id, codigo`,
     [c.chatJid, c.descricao, c.quando, c.responsavel, c.mensagemId ?? null],
   );
-  return r.rows[0].id;
+  return r.rows[0];
+}
+
+/**
+ * O compromisso que o dono chama pelo número curto. Com a quarentena de 24 h (migration 026), o
+ * mais novo com esse código é o que ele viu por último.
+ */
+export async function compromissoPorCodigo(db: Db, codigo: number): Promise<{ id: number; codigo: number; status: string } | null> {
+  const r = await db.query<{ id: number; codigo: number; status: string }>(
+    "SELECT id, codigo, status FROM compromissos WHERE codigo = $1 ORDER BY id DESC LIMIT 1",
+    [codigo],
+  );
+  return r.rows[0] ?? null;
 }
 
 export async function compromissosAbertos(db: Db, ate?: Date): Promise<Compromisso[]> {
   const r = await db.query<Compromisso>(
-    `SELECT k.id, k.chat_jid, k.descricao, k.quando, k.responsavel, k.status,
+    `SELECT k.id, k.codigo, k.chat_jid, k.descricao, k.quando, k.responsavel, k.status,
             COALESCE(c.nome, c.nome_push) AS contato_nome
      FROM compromissos k JOIN contatos c ON c.jid = k.chat_jid
      WHERE k.status IN ('sugerido','confirmado') AND NOT c.excluido AND ($1::timestamptz IS NULL OR k.quando IS NULL OR k.quando <= $1)
@@ -650,12 +666,19 @@ export async function exemplosDoDono(db: Db, chatJid: string | null, limite = 40
   return r.rows.map((x) => x.texto).slice(0, limite);
 }
 
-export async function criarRascunho(db: Db, chatJid: string, texto: string, pedido: string, anexoId: number | null = null): Promise<number> {
-  const r = await db.query<{ id: number }>(
-    "INSERT INTO rascunhos (chat_jid, texto, pedido, anexo_id) VALUES ($1,$2,$3,$4) RETURNING id",
+/** Devolve o `id` (para tudo por dentro) e o `codigo` (o número que o dono vê e digita). */
+export async function criarRascunho(
+  db: Db,
+  chatJid: string,
+  texto: string,
+  pedido: string,
+  anexoId: number | null = null,
+): Promise<{ id: number; codigo: number }> {
+  const r = await db.query<{ id: number; codigo: number }>(
+    "INSERT INTO rascunhos (chat_jid, texto, pedido, anexo_id) VALUES ($1,$2,$3,$4) RETURNING id, codigo",
     [chatJid, texto, pedido, anexoId],
   );
-  return r.rows[0].id;
+  return r.rows[0];
 }
 
 export interface Anexo {
@@ -685,14 +708,27 @@ export async function descreverAnexo(db: Db, id: number): Promise<{ nome: string
 }
 
 export async function lerRascunho(db: Db, id: number): Promise<Rascunho | null> {
-  const r = await db.query<Rascunho>("SELECT id, chat_jid, texto, pedido, status, anexo_id FROM rascunhos WHERE id = $1", [id]);
+  const r = await db.query<Rascunho>("SELECT id, codigo, chat_jid, texto, pedido, status, anexo_id FROM rascunhos WHERE id = $1", [id]);
+  return r.rows[0] ?? null;
+}
+
+/**
+ * O rascunho que o dono chama pelo número curto ("ok 3"). Com a quarentena de 24 h (migration
+ * 025), o mais novo com esse código é o do aviso que ele tem na frente; um aviso mais velho que
+ * isso já foi decidido, e o código pode ser de outro.
+ */
+export async function rascunhoPorCodigo(db: Db, codigo: number): Promise<Rascunho | null> {
+  const r = await db.query<Rascunho>(
+    "SELECT id, codigo, chat_jid, texto, pedido, status, anexo_id FROM rascunhos WHERE codigo = $1 ORDER BY id DESC LIMIT 1",
+    [codigo],
+  );
   return r.rows[0] ?? null;
 }
 
 /** Os rascunhos aguardando, do mais novo ao mais velho. */
 export async function rascunhosAguardando(db: Db, limite = 10): Promise<Rascunho[]> {
   const r = await db.query<Rascunho>(
-    "SELECT id, chat_jid, texto, pedido, status, anexo_id FROM rascunhos WHERE status = 'aguardando' ORDER BY id DESC LIMIT $1",
+    "SELECT id, codigo, chat_jid, texto, pedido, status, anexo_id FROM rascunhos WHERE status = 'aguardando' ORDER BY id DESC LIMIT $1",
     [limite],
   );
   return r.rows;
@@ -921,7 +957,7 @@ export interface FichaExportada {
   mensagens: number;
   primeira_em: Date | null;
   ultima_em: Date | null;
-  compromissos: { id: number; descricao: string; quando: Date | null; responsavel: string; status: string; criado_em: Date }[];
+  compromissos: { id: number; codigo: number; descricao: string; quando: Date | null; responsavel: string; status: string; criado_em: Date }[];
   datas: { descricao: string; dia: number; mes: number }[];
 }
 
@@ -944,7 +980,7 @@ export async function exportarFichas(db: Db, dias = 120): Promise<FichaExportada
      ORDER BY u.ultima_em DESC NULLS LAST`,
   );
   const ks = await db.query<FichaExportada["compromissos"][number] & { chat_jid: string }>(
-    `SELECT id, chat_jid, descricao, quando, responsavel, status, criado_em FROM compromissos
+    `SELECT id, codigo, chat_jid, descricao, quando, responsavel, status, criado_em FROM compromissos
      WHERE status IN ('sugerido', 'confirmado') OR criado_em > now() - make_interval(days => $1)
      ORDER BY COALESCE(quando, criado_em)`,
     [dias],
@@ -1062,7 +1098,7 @@ export async function acertos(db: Db, jid?: string): Promise<{ jid: string; nome
 
 export async function rascunhosParaEnviar(db: Db, agora: Date): Promise<Rascunho[]> {
   const r = await db.query<Rascunho>(
-    `SELECT id, chat_jid, texto, pedido, status FROM rascunhos
+    `SELECT id, codigo, chat_jid, texto, pedido, status FROM rascunhos
      WHERE status = 'aguardando' AND enviar_em IS NOT NULL AND enviar_em <= $1 ORDER BY enviar_em`,
     [agora],
   );

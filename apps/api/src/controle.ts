@@ -509,54 +509,55 @@ export async function tratarComando(deps: DepsControle, texto: string): Promise<
       if (!r) return;
       const agora = new Date();
       const quando = lerHorario(c.quando, agora, deps.fuso);
-      if (!quando) return deps.avisar(`🕐 Não entendi o horário "${c.quando}". Ex.: \`ok ${r.id} amanhã 7h\`, \`ok ${r.id} 19h30\`, \`ok ${r.id} 07/12 8h\``);
+      if (!quando) return deps.avisar(`🕐 Não entendi o horário "${c.quando}". Ex.: \`ok ${r.codigo} amanhã 7h\`, \`ok ${r.codigo} 19h30\`, \`ok ${r.codigo} 07/12 8h\``);
       const invalido = horarioInvalido(quando, agora);
-      if (invalido) return deps.avisar(`🕐 Não agendei o #${r.id}: ${invalido}.`);
-      if (/\[preencher:/i.test(r.texto)) return deps.avisar(`✏️ O rascunho #${r.id} ainda tem [preencher: …]. Ajuste antes: \`ajusta ${r.id} <o quê>\``);
-      if (!(await agendarEnvioDoDono(deps.db, r.id, quando))) return deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
+      if (invalido) return deps.avisar(`🕐 Não agendei o #${r.codigo}: ${invalido}.`);
+      if (/\[preencher:/i.test(r.texto)) return deps.avisar(`✏️ O rascunho #${r.codigo} ainda tem [preencher: …]. Ajuste antes: \`ajusta ${r.codigo} <o quê>\``);
+      if (!(await agendarEnvioDoDono(deps.db, r.id, quando))) return deps.avisar(`ℹ️ O #${r.codigo} já tinha sido decidido.`);
       const contato = await repo.lerContato(deps.db, r.chat_jid);
       return deps.avisar(
-        `🕐 *#${r.id} agendado* para ${quandoPorExtenso(quando, deps.fuso)}${contato ? `, para *${repo.nomeDe(contato)}*` : ""}.\n_desagenda ${r.id} · ok ${r.id} (manda já) · descarta ${r.id}_`,
+        `🕐 *#${r.codigo} agendado* para ${quandoPorExtenso(quando, deps.fuso)}${contato ? `, para *${repo.nomeDe(contato)}*` : ""}.\n_desagenda ${r.codigo} · ok ${r.codigo} (manda já) · descarta ${r.codigo}_`,
       );
     }
     case "desagendar": {
       const r = await rascunhoDoComando(deps, c.id, (id) => `desagenda ${id}`);
       if (!r) return;
-      if (!(await desagendarEnvioDoDono(deps.db, r.id))) return deps.avisar(`ℹ️ O #${r.id} não estava agendado.`);
-      return deps.avisar(`↩️ Agendamento do #${r.id} cancelado. O rascunho continua esperando: \`ok ${r.id}\` quando quiser.`);
+      if (!(await desagendarEnvioDoDono(deps.db, r.id))) return deps.avisar(`ℹ️ O #${r.codigo} não estava agendado.`);
+      return deps.avisar(`↩️ Agendamento do #${r.codigo} cancelado. O rascunho continua esperando: \`ok ${r.codigo}\` quando quiser.`);
     }
     case "agendados": {
       const lista = await agendadosDoDono(deps.db);
       if (!lista.length) return deps.avisar("🕐 Nenhum envio agendado.");
-      return deps.avisar(`🕐 *Envios agendados*\n${lista.map((a) => `• #${a.id} para *${a.nome}*, ${quandoPorExtenso(a.envio_dono_em, deps.fuso)}`).join("\n")}`);
+      return deps.avisar(`🕐 *Envios agendados*\n${lista.map((a) => `• #${a.codigo} para *${a.nome}*, ${quandoPorExtenso(a.envio_dono_em, deps.fuso)}`).join("\n")}`);
     }
     case "descartar": {
       const r = await rascunhoDoComando(deps, c.id, (id) => `descarta ${id}`);
       if (!r) return;
-      if (!(await repo.decidirRascunho(deps.db, r.id, "descartado"))) return deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
-      return deps.avisar(`🗑️ Rascunho #${r.id} descartado.`);
+      if (!(await repo.decidirRascunho(deps.db, r.id, "descartado"))) return deps.avisar(`ℹ️ O #${r.codigo} já tinha sido decidido.`);
+      return deps.avisar(`🗑️ Rascunho #${r.codigo} descartado.`);
     }
     case "ajustar": {
       const r = await rascunhoDoComando(deps, c.id, (id) => `ajusta ${id} <o quê>`);
       if (!r) return;
       // "ajusta 12" sem dizer o quê: pergunta, em vez de reescrever às cegas.
-      if (!c.instrucao) return deps.avisar(`✏️ O que ajusto no #${r.id}? \`ajusta ${r.id} <o quê>\` (ex.: \`ajusta ${r.id} mais curto\`)`);
+      if (!c.instrucao) return deps.avisar(`✏️ O que ajusto no #${r.codigo}? \`ajusta ${r.codigo} <o quê>\` (ex.: \`ajusta ${r.codigo} mais curto\`)`);
       // Sai do envio automático antes de chamar o modelo, que leva segundos: o prazo de
       // veto não pode vencer no meio e mandar o texto antigo. Conta contra a taxa de acerto.
       // O agendamento do dono também cai: o texto vai mudar, e ele aprovou o antigo.
       const ainda = await deps.db.query("UPDATE rascunhos SET ajustado = TRUE, enviar_em = NULL, envio_dono_em = NULL WHERE id = $1 AND status = 'aguardando'", [r.id]);
-      if (!ainda.rowCount) return deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
+      if (!ainda.rowCount) return deps.avisar(`ℹ️ O #${r.codigo} já tinha sido decidido.`);
       const novo = await escreverRascunho(deps, r.chat_jid, `${r.pedido}\nAjuste: ${c.instrucao}`, r.texto);
-      if (!(await repo.atualizarRascunho(deps.db, r.id, novo))) return deps.avisar(`ℹ️ O #${r.id} foi decidido enquanto eu ajustava.`);
+      if (!(await repo.atualizarRascunho(deps.db, r.id, novo))) return deps.avisar(`ℹ️ O #${r.codigo} foi decidido enquanto eu ajustava.`);
       // O pedido guarda os ajustes: o "ajusta" seguinte e as lições partem deles.
       await deps.db.query("UPDATE rascunhos SET pedido = $2 WHERE id = $1", [r.id, `${r.pedido}\nAjuste: ${c.instrucao}`]);
       const contato = await repo.lerContato(deps.db, r.chat_jid);
-      return deps.avisar(previa(r.id, contato ? repo.nomeDe(contato) : r.chat_jid, novo));
+      return deps.avisar(previa(r.codigo, contato ? repo.nomeDe(contato) : r.chat_jid, novo));
     }
     case "compromisso": {
-      const ok = await repo.mudarCompromisso(deps.db, c.id, c.acao);
-      if (!ok) return deps.avisar(`🔍 Não achei o compromisso #${c.id}.`);
-      const extra = c.acao === "confirmado" ? await levarParaAgenda(deps, c.id) : "";
+      // O número que o dono digita é o código curto (migration 026), não o id.
+      const k = await repo.compromissoPorCodigo(deps.db, c.id);
+      if (!k || !(await repo.mudarCompromisso(deps.db, k.id, c.acao))) return deps.avisar(`🔍 Não achei o compromisso #${c.id}.`);
+      const extra = c.acao === "confirmado" ? await levarParaAgenda(deps, k.id) : "";
       return deps.avisar(`✅ Compromisso #${c.id}: *${c.acao}*.${extra}`);
     }
     case "cobrar":
@@ -679,7 +680,8 @@ async function rascunhoDoComando(
   sugestao: (id: number) => string = (n) => `ok ${n}`,
 ): Promise<repo.Rascunho | null> {
   if (id !== undefined) {
-    const r = await repo.lerRascunho(deps.db, id);
+    // O número que o dono digita é o código curto (migration 026), não o id.
+    const r = await repo.rascunhoPorCodigo(deps.db, id);
     if (r?.status === "aguardando") return r;
     await deps.avisar("🔍 Não há rascunho aguardando com esse número.");
     return null;
@@ -690,7 +692,7 @@ async function rascunhoDoComando(
     abertos.length
       ? `✉️ Há ${abertos.length > 5 ? "mais de 5" : abertos.length} rascunhos aguardando. Diga qual: (${abertos
           .slice(0, 5)
-          .map((r) => `\`${sugestao(r.id)}\``)
+          .map((r) => `\`${sugestao(r.codigo)}\``)
           .join(" · ")})`
       : "✉️ Não há rascunho aguardando.",
   );
@@ -711,7 +713,7 @@ export async function enviarAgendadosDoDono(deps: Pick<DepsControle, "db" | "evo
     // Não saiu (teto por hora, erro, disparo): tira o horário para não tentar a cada minuto, e o
     // dono fica sabendo. O aviso do motivo, quando há, já foi pelo executarEnvio.
     const voltou = await deps.db.query("UPDATE rascunhos SET envio_dono_em = NULL WHERE id = $1 AND status = 'aguardando'", [r.id]);
-    if (voltou.rowCount) await deps.avisar(`⏸️ O #${r.id} agendado não saiu e voltou a esperar. \`ok ${r.id}\` quando quiser.`);
+    if (voltou.rowCount) await deps.avisar(`⏸️ O #${r.codigo} agendado não saiu e voltou a esperar. \`ok ${r.codigo}\` quando quiser.`);
   }
   return enviados;
 }
@@ -720,11 +722,11 @@ async function enviarRascunho(deps: DepsControle, id?: number): Promise<void> {
   const r = await rascunhoDoComando(deps, id);
   if (!r) return;
   if (/\[preencher:/i.test(r.texto)) {
-    return deps.avisar(`✏️ O rascunho #${r.id} ainda tem [preencher: …]. Ajuste antes: \`ajusta ${r.id} <o quê>\``);
+    return deps.avisar(`✏️ O rascunho #${r.codigo} ainda tem [preencher: …]. Ajuste antes: \`ajusta ${r.codigo} <o quê>\``);
   }
   if (!(await executarEnvio(deps, r))) {
     const agora = await repo.lerRascunho(deps.db, r.id);
-    if (agora?.status !== "aguardando") await deps.avisar(`ℹ️ O #${r.id} já tinha sido decidido.`);
+    if (agora?.status !== "aguardando") await deps.avisar(`ℹ️ O #${r.codigo} já tinha sido decidido.`);
   }
 }
 
@@ -792,7 +794,7 @@ export async function executarEnvio(
     (q) => repo.reservarEnvio(q, r.id, auto),
   );
   if ("disparo" in passo) {
-    await deps.avisar(`🛑 Não enviei o #${r.id}. ${passo.disparo}`);
+    await deps.avisar(`🛑 Não enviei o #${r.codigo}. ${passo.disparo}`);
     return false;
   }
   const reservado = passo.reservado;
@@ -800,7 +802,7 @@ export async function executarEnvio(
     // Barrado pelo teto por hora: o dono fica sabendo (pela autonomia, só registra).
     const limite = limiteDeEnvioPorHora();
     if (!auto && (await repo.enviosNaUltimaHora(deps.db)) >= limite) {
-      await deps.avisar(`⏳ Limite de ${limite} envios por hora, para proteger o seu número. O #${r.id} continua aguardando: mande \`ok ${r.id}\` daqui a pouco.`);
+      await deps.avisar(`⏳ Limite de ${limite} envios por hora, para proteger o seu número. O #${r.codigo} continua aguardando: mande \`ok ${r.codigo}\` daqui a pouco.`);
     }
     return false;
   }
@@ -823,8 +825,8 @@ export async function executarEnvio(
     if (estado) estado.talvezSaiu = talvez;
     await deps.avisar(
       talvez
-        ? `⚠️ O WhatsApp não respondeu a tempo no #${r.id}: a mensagem pode ter saído. Confira a conversa antes de mandar \`ok ${r.id}\` de novo.`
-        : `⚠️ Não consegui enviar o #${r.id}: ${String(err).slice(0, 200)}`,
+        ? `⚠️ O WhatsApp não respondeu a tempo no #${r.codigo}: a mensagem pode ter saído. Confira a conversa antes de mandar \`ok ${r.codigo}\` de novo.`
+        : `⚠️ Não consegui enviar o #${r.codigo}: ${String(err).slice(0, 200)}`,
     );
     return false;
   }
@@ -836,7 +838,7 @@ export async function executarEnvio(
     // Canal não vira conversa: o que se publica nele fica só no rascunho enviado.
     if (!reservado.canal) await gravarNaConversa(deps, r.id, reservado, mensagemId, anexo);
   } catch (err) {
-    console.warn(`envio #${r.id}: saiu, mas não consegui registrar na conversa: ${String(err).slice(0, 200)}`);
+    console.warn(`envio id ${r.id}: saiu, mas não consegui registrar na conversa: ${String(err).slice(0, 200)}`);
   }
   // O arquivo já está no WhatsApp: no Teo ele só existia para sair (a VM tem pouco disco).
   if (reservado.anexo_id) await deps.db.query("DELETE FROM anexos WHERE id = $1", [reservado.anexo_id]).catch(() => undefined);
@@ -1288,7 +1290,7 @@ export function criarFerramentas(deps: DepsControle) {
         const lista = await repo.compromissosAbertos(db, ate);
         if (!lista.length) return "Nenhum compromisso em aberto.";
         return lista
-          .map((c) => `#${c.id} [${c.status}] ${c.quando ? dataCurta(new Date(c.quando), fuso) : "sem data"} — ${c.descricao} (${c.contato_nome ?? "?"}, responsável: ${c.responsavel})`)
+          .map((c) => `#${c.codigo} [${c.status}] ${c.quando ? dataCurta(new Date(c.quando), fuso) : "sem data"} — ${c.descricao} (${c.contato_nome ?? "?"}, responsável: ${c.responsavel})`)
           .join("\n");
       },
     }),
@@ -1314,7 +1316,7 @@ export function criarFerramentas(deps: DepsControle) {
           "",
           "Compromissos em aberto:",
           ...(compromissos.length
-            ? compromissos.map((k) => `- #${k.id} [${k.status}] ${quando(k.quando)} — ${k.descricao} (${k.contato_nome ?? "?"}, responsável: ${k.responsavel})`)
+            ? compromissos.map((k) => `- #${k.codigo} [${k.status}] ${quando(k.quando)} — ${k.descricao} (${k.contato_nome ?? "?"}, responsável: ${k.responsavel})`)
             : ["- nenhum"]),
         ].join("\n");
       },
@@ -1333,15 +1335,15 @@ export function criarFerramentas(deps: DepsControle) {
         if (!contato) return "Conversa não encontrada: ache o jid com buscar_contato.";
         // Sem offset no texto, a hora é do relógio do dono, não do container (UTC).
         const d = quando ? instanteNoFuso(quando, fuso) : null;
-        const id = await repo.criarCompromisso(db, {
+        const criado = await repo.criarCompromisso(db, {
           chatJid: contato.jid,
           descricao,
           quando: d,
           responsavel,
         });
-        if (!id) return "Esse compromisso já estava anotado.";
-        await repo.mudarCompromisso(db, id, "confirmado");
-        return `Anotado como #${id}.`;
+        if (!criado) return "Esse compromisso já estava anotado.";
+        await repo.mudarCompromisso(db, criado.id, "confirmado");
+        return `Anotado como #${criado.codigo}.`;
       },
     }),
     betaZodTool({

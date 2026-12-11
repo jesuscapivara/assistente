@@ -51,8 +51,9 @@ export async function corrigirLeitura(deps: DepsCorrecao, alvo: Alvo, correcao: 
   let jid: string;
   if ("compromisso" in alvo) {
     const r = await db.query<repo.Compromisso & { mensagem_id: string | null }>(
-      `SELECT k.id, k.chat_jid, k.descricao, k.quando, k.responsavel, k.status, k.mensagem_id, ${repo.NOME_SQL} AS contato_nome
-       FROM compromissos k JOIN contatos c ON c.jid = k.chat_jid WHERE k.id = $1 AND NOT c.excluido`,
+      // "errado N": o N é o número curto que o dono viu (migration 026), não o id.
+      `SELECT k.id, k.codigo, k.chat_jid, k.descricao, k.quando, k.responsavel, k.status, k.mensagem_id, ${repo.NOME_SQL} AS contato_nome
+       FROM compromissos k JOIN contatos c ON c.jid = k.chat_jid WHERE k.codigo = $1 AND NOT c.excluido ORDER BY k.id DESC LIMIT 1`,
       [alvo.compromisso],
     );
     compromisso = r.rows[0] ?? null;
@@ -101,12 +102,12 @@ Aplique a correção dele ao item e tire uma lição geral de leitura, se houver
   if (compromisso && r.compromisso) {
     if (r.compromisso.acao === "descartar") {
       await repo.mudarCompromisso(db, compromisso.id, "descartado");
-      feito.push(`tirei o #${compromisso.id}`);
+      feito.push(`tirei o #${compromisso.codigo}`);
     } else if (r.compromisso.acao === "corrigir") {
       const responsavel = r.compromisso.quem_faz === "dono" ? "eu" : r.compromisso.quem_faz;
       await db.query("UPDATE compromissos SET descricao = $2, responsavel = $3 WHERE id = $1", [compromisso.id, r.compromisso.descricao, responsavel]);
       const quem = responsavel === "eu" ? "seu" : responsavel === "contato" ? `de ${nome}` : "dos dois";
-      feito.push(`o #${compromisso.id} agora é ${quem}: ${r.compromisso.descricao}`);
+      feito.push(`o #${compromisso.codigo} agora é ${quem}: ${r.compromisso.descricao}`);
     }
   }
   if (r.conversa && !contato.grupo) {

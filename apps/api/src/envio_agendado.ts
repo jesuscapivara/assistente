@@ -103,9 +103,9 @@ export async function envioAgendadoDoDono(db: Pick<Db, "query">, id: number): Pr
 }
 
 /** Os agendados que ainda esperam a hora, para a lista do dono. */
-export async function agendadosDoDono(db: Pick<Db, "query">): Promise<Array<{ id: number; chat_jid: string; envio_dono_em: Date; nome: string }>> {
-  const r = await db.query<{ id: number; chat_jid: string; envio_dono_em: Date; nome: string }>(
-    `SELECT r.id, r.chat_jid, r.envio_dono_em, ${repo.NOME_SQL} AS nome
+export async function agendadosDoDono(db: Pick<Db, "query">): Promise<Array<{ id: number; codigo: number; chat_jid: string; envio_dono_em: Date; nome: string }>> {
+  const r = await db.query<{ id: number; codigo: number; chat_jid: string; envio_dono_em: Date; nome: string }>(
+    `SELECT r.id, r.codigo, r.chat_jid, r.envio_dono_em, ${repo.NOME_SQL} AS nome
      FROM rascunhos r JOIN contatos c ON c.jid = r.chat_jid
      WHERE r.status = 'aguardando' AND r.envio_dono_em IS NOT NULL ORDER BY r.envio_dono_em`,
   );
@@ -114,7 +114,7 @@ export async function agendadosDoDono(db: Pick<Db, "query">): Promise<Array<{ id
 
 export async function rascunhosDoDonoParaEnviar(db: Pick<Db, "query">, agora: Date): Promise<repo.Rascunho[]> {
   const r = await db.query<repo.Rascunho>(
-    `SELECT id, chat_jid, texto, pedido, status FROM rascunhos
+    `SELECT id, codigo, chat_jid, texto, pedido, status FROM rascunhos
      WHERE status = 'aguardando' AND envio_dono_em IS NOT NULL AND envio_dono_em <= $1 ORDER BY envio_dono_em`,
     [agora],
   );

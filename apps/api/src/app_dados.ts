@@ -27,7 +27,8 @@ export interface CartaoRascunho {
 /** O que precisa do dono agora, em ordem de urgência. Só dados: nada aqui chama modelo. */
 export async function agora(db: Db, fuso: string, hoje = new Date()) {
   const rascunhos = await db.query<CartaoRascunho>(
-    `SELECT r.id, r.chat_jid AS jid, ${repo.NOME_SQL} AS nome, r.texto, a.nome AS anexo, r.criado_em, r.enviar_em,
+    // O `id` que vai para a tela é o número curto (migration 026): os botões viram "ok N", como no chat.
+    `SELECT r.codigo AS id, r.chat_jid AS jid, ${repo.NOME_SQL} AS nome, r.texto, a.nome AS anexo, r.criado_em, r.enviar_em,
             r.automatico, r.risco, r.motivo_risco,
             (SELECT m.texto FROM mensagens m WHERE m.chat_jid = r.chat_jid AND NOT m.de_mim ORDER BY m.enviada_em DESC LIMIT 1) AS ultima_dele
      FROM rascunhos r JOIN contatos c ON c.jid = r.chat_jid LEFT JOIN anexos a ON a.id = r.anexo_id
@@ -52,7 +53,7 @@ export async function agora(db: Db, fuso: string, hoje = new Date()) {
   return {
     rascunhos: rascunhos.rows,
     esperando: esperando.map((e) => ({ jid: e.jid, nome: e.nome, ultima: e.ultima, quando: e.quando, situacao: e.situacao })),
-    compromissos: compromissos.map((k) => ({ id: k.id, jid: k.chat_jid, descricao: k.descricao, quando: k.quando, nome: k.contato_nome })),
+    compromissos: compromissos.map((k) => ({ id: k.codigo, jid: k.chat_jid, descricao: k.descricao, quando: k.quando, nome: k.contato_nome })),
     respostas: respostas.rows,
     aguardo,
     orcamentos: orcamentos.map((o) => ({ jid: o.jid, nome: o.nome, quando: o.quando, dias: o.dias, trecho: o.trecho })),
@@ -106,7 +107,7 @@ export async function pessoa(db: Db, jid: string) {
     db.query<{ descricao: string; mes: number; dia: number }>("SELECT descricao, mes, dia FROM datas WHERE chat_jid = $1 ORDER BY mes, dia", [c.jid]),
     db.query<{ descricao: string; criado_em: Date }>("SELECT descricao, criado_em FROM mudancas WHERE chat_jid = $1 ORDER BY criado_em DESC LIMIT 5", [c.jid]),
     db.query<{ id: number; descricao: string; quando: Date | null; responsavel: string; status: string }>(
-      "SELECT id, descricao, quando, responsavel, status FROM compromissos WHERE chat_jid = $1 AND status IN ('sugerido', 'confirmado') ORDER BY quando NULLS LAST",
+      "SELECT codigo AS id, descricao, quando, responsavel, status FROM compromissos WHERE chat_jid = $1 AND status IN ('sugerido', 'confirmado') ORDER BY quando NULLS LAST",
       [c.jid],
     ),
     repo.ultimasMensagens(db, c.jid, 6),

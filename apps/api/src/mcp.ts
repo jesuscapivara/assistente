@@ -521,7 +521,7 @@ const FERRAMENTAS = [
         "",
         "Compromissos em aberto:",
         ...(compromissos.length
-          ? compromissos.map((k) => `- #${k.id} [${k.status}] ${quando(k.quando)} — ${k.descricao} (${k.contato_nome ?? "?"}, responsável: ${k.responsavel})`)
+          ? compromissos.map((k) => `- #${k.codigo} [${k.status}] ${quando(k.quando)} — ${k.descricao} (${k.contato_nome ?? "?"}, responsável: ${k.responsavel})`)
           : ["- nenhum"]),
       ].join("\n");
     },
@@ -709,7 +709,9 @@ const FERRAMENTAS = [
     escreve: true,
     entrada: z.object({ id: z.number().int().positive(), status: z.enum(["feito", "descartado"]).default("feito") }),
     async rodar({ id, status }, { db }) {
-      return (await repo.mudarCompromisso(db, id, status)) ? `Compromisso #${id}: ${status}.` : `Não achei o compromisso #${id}.`;
+      // O #N que o agente vê é o número curto (migration 026), o mesmo que o dono digita.
+      const k = await repo.compromissoPorCodigo(db, id);
+      return k && (await repo.mudarCompromisso(db, k.id, status)) ? `Compromisso #${id}: ${status}.` : `Não achei o compromisso #${id}.`;
     },
   }),
   ferramenta({
@@ -756,7 +758,8 @@ const FERRAMENTAS = [
       // Disparo em massa é recusado já aqui, antes de virar rascunho (anti_disparo.ts).
       const disparo = await motivoDeDisparo(deps.db, c.jid, texto.trim());
       if (disparo) return disparo;
-      const id = await repo.criarRascunho(deps.db, c.jid, texto.trim(), "pelo Claude Code", anexo ?? null);
+      // O #N devolvido é o número curto (migration 026): o mesmo que o dono vê e que enviar_rascunho recebe.
+      const { codigo: id } = await repo.criarRascunho(deps.db, c.jid, texto.trim(), "pelo Claude Code", anexo ?? null);
       const nome = repo.nomeDe(c);
       const clipe = arquivo ? `📎 ${arquivo.nome} (${tamanho(arquivo.tamanho)})${texto.trim() ? "\n" : ""}` : "";
       const destino = c.canal ? `Publicação #${id} no canal ${nome}` : `Rascunho #${id} para ${nome}`;
@@ -793,7 +796,8 @@ const FERRAMENTAS = [
     envia: true,
     entrada: z.object({ id: z.number().int().positive() }),
     async rodar({ id }, deps) {
-      const r = await repo.lerRascunho(deps.db, id);
+      // `id` é o número curto do rascunho (o #N de preparar_mensagem), não a chave do banco.
+      const r = await repo.rascunhoPorCodigo(deps.db, id);
       if (!r) return `Rascunho #${id} não existe.`;
       if (r.status !== "aguardando") return `O #${id} não está aguardando (está ${r.status}).`;
       const ok = await executarEnvio({ db: deps.db, evolution: deps.envio!.evolution, avisar: deps.envio!.avisar }, r, " _(pelo Claude Code)_");
@@ -818,11 +822,12 @@ const FERRAMENTAS = [
       cancelar: z.boolean().default(false),
     }),
     async rodar({ id, quando, cancelar }, deps) {
-      const r = await repo.lerRascunho(deps.db, id);
+      // `id` é o número curto do rascunho (o #N de preparar_mensagem); no banco vale r.id.
+      const r = await repo.rascunhoPorCodigo(deps.db, id);
       if (!r) return `Rascunho #${id} não existe.`;
       if (r.status !== "aguardando") return `O #${id} não está aguardando (está ${r.status}).`;
       if (cancelar) {
-        if (!(await desagendarEnvioDoDono(deps.db, id))) return `O #${id} não estava agendado.`;
+        if (!(await desagendarEnvioDoDono(deps.db, r.id))) return `O #${id} não estava agendado.`;
         await deps.envio!.avisar(`↩️ Agendamento do #${id} cancelado _(pelo Claude Code)_. \`ok ${id}\` quando quiser.`);
         return `Agendamento do #${id} cancelado; o rascunho continua esperando.`;
       }
@@ -831,7 +836,7 @@ const FERRAMENTAS = [
       const invalido = horarioInvalido(instante, new Date());
       if (invalido) return `Não agendei o #${id}: ${invalido}.`;
       if (/\[preencher:/i.test(r.texto)) return `O #${id} ainda tem [preencher: …]: ajuste o texto antes.`;
-      if (!(await agendarEnvioDoDono(deps.db, id, instante))) return `O #${id} foi decidido enquanto eu agendava.`;
+      if (!(await agendarEnvioDoDono(deps.db, r.id, instante))) return `O #${id} foi decidido enquanto eu agendava.`;
       const c = await repo.lerContato(deps.db, r.chat_jid);
       const destino = c ? repo.nomeDe(c) : r.chat_jid;
       const hora = quandoPorExtenso(instante, deps.fuso);
@@ -1298,12 +1303,12 @@ const FERRAMENTAS = [
     async rodar({ contato, descricao, quando, quem_deve }, deps) {
       const c = await acharConversa(deps.db, contato);
       if (typeof c === "string") return c;
-      const r = await deps.db.query<{ id: number }>(
-        "INSERT INTO compromissos (chat_jid, descricao, quando, responsavel, status) VALUES ($1, $2, $3, $4, 'confirmado') RETURNING id",
+      const r = await deps.db.query<{ id: number; codigo: number }>(
+        "INSERT INTO compromissos (chat_jid, descricao, quando, responsavel, status) VALUES ($1, $2, $3, $4, 'confirmado') RETURNING id, codigo",
         [c.jid, descricao.trim(), quando ? new Date(quando) : null, quem_deve],
       );
       if (quem_deve === "contato") await repo.atualizarAguardando(deps.db, c.jid, descricao.trim());
-      return `Compromisso #${r.rows[0].id} com ${repo.nomeDe(c)}: ${descricao.trim()}${quando ? ` (${dataComAno(new Date(quando), deps.fuso)})` : ""}, responsável: ${quem_deve === "eu" ? "o dono" : quem_deve}.`;
+      return `Compromisso #${r.rows[0].codigo} com ${repo.nomeDe(c)}: ${descricao.trim()}${quando ? ` (${dataComAno(new Date(quando), deps.fuso)})` : ""}, responsável: ${quem_deve === "eu" ? "o dono" : quem_deve}.`;
     },
   }),
   ferramenta({
@@ -1314,8 +1319,8 @@ const FERRAMENTAS = [
     async rodar({ dias }, deps) {
       const agora = new Date();
       const ate = new Date(agora.getTime() + dias * 86400_000);
-      const r = await deps.db.query<{ id: number; descricao: string; quando: Date; status: string; contato: string; jid: string }>(
-        `SELECT k.id, k.descricao, k.quando, k.status, ${repo.NOME_SQL} AS contato, c.jid
+      const r = await deps.db.query<{ id: number; codigo: number; descricao: string; quando: Date; status: string; contato: string; jid: string }>(
+        `SELECT k.id, k.codigo, k.descricao, k.quando, k.status, ${repo.NOME_SQL} AS contato, c.jid
          FROM compromissos k JOIN contatos c ON c.jid = k.chat_jid
          WHERE k.status IN ('sugerido', 'confirmado') AND k.evento_id IS NULL AND NOT c.excluido
            AND k.quando > $1 AND k.quando <= $2 ORDER BY k.quando`,
@@ -1327,7 +1332,7 @@ const FERRAMENTAS = [
         .map((k) => {
           const ini = new Date(k.quando).getTime();
           const choque = ocupado.some((o) => ini >= new Date(o.inicio).getTime() && ini < new Date(o.fim).getTime());
-          return `- #${k.id} ${dataComAno(new Date(k.quando), deps.fuso)} — ${k.descricao} (${k.contato} [${k.jid}], ${k.status})${choque ? " ⚠️ conflita com a agenda" : ""}`;
+          return `- #${k.codigo} ${dataComAno(new Date(k.quando), deps.fuso)} — ${k.descricao} (${k.contato} [${k.jid}], ${k.status})${choque ? " ⚠️ conflita com a agenda" : ""}`;
         })
         .join("\n");
     },
@@ -1384,7 +1389,7 @@ const FERRAMENTAS = [
       ]);
       const blocos = [`# ${nome}${marca(c)} [${c.jid}]`, repo.fichaEmTexto(c)];
       const meus = comp.filter((k) => k.chat_jid === c.jid);
-      if (meus.length) blocos.push(`Compromissos em aberto:\n${meus.map((k) => `- #${k.id} ${k.descricao}${k.quando ? ` (${dataComAno(new Date(k.quando), deps.fuso)})` : ""}, responsável: ${k.responsavel}`).join("\n")}`);
+      if (meus.length) blocos.push(`Compromissos em aberto:\n${meus.map((k) => `- #${k.codigo} ${k.descricao}${k.quando ? ` (${dataComAno(new Date(k.quando), deps.fuso)})` : ""}, responsável: ${k.responsavel}`).join("\n")}`);
       const vs = vig.filter((v) => v.chat_jid === c.jid);
       if (vs.length) blocos.push(`Vigiando resposta: ${vs.map((v) => `#${v.id}${v.motivo ? ` ${v.motivo}` : ""}`).join(", ")}`);
       if (datas.rows.length) blocos.push(`Datas: ${datas.rows.map((x) => `${String(x.dia).padStart(2, "0")}/${String(x.mes).padStart(2, "0")} ${x.descricao}`).join(", ")}`);

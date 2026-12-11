@@ -51,8 +51,8 @@ export async function resumoDosGrupos(deps: DepsResumoGrupos, agora = new Date()
     const audios = msgs.filter((m) => m.tipo === "audio").length;
     const citacoes = msgs.filter((m) => !m.de_mim && termos.some((t) => (m.texto || "").toLowerCase().includes(t)));
     const anotados = (
-      await deps.db.query<{ id: number; descricao: string }>(
-        "SELECT id, descricao FROM compromissos WHERE chat_jid = $1 AND criado_em >= $2 AND status IN ('sugerido', 'confirmado') ORDER BY id",
+      await deps.db.query<{ id: number; codigo: number; descricao: string }>(
+        "SELECT id, codigo, descricao FROM compromissos WHERE chat_jid = $1 AND criado_em >= $2 AND status IN ('sugerido', 'confirmado') ORDER BY id",
         [g.jid, desde],
       )
     ).rows;
@@ -73,7 +73,7 @@ export async function resumoDosGrupos(deps: DepsResumoGrupos, agora = new Date()
         ...citacoes.slice(-2).map((m) => `   ${m.remetente_nome || "alguém"} (${hora(new Date(m.enviada_em))}): "${curto(m.texto)}"`),
       );
     }
-    for (const k of anotados.slice(0, 3)) linhasDoGrupo.push(`📌 Anotei: ${k.descricao} (#${k.id})`);
+    for (const k of anotados.slice(0, 3)) linhasDoGrupo.push(`📌 Anotei: ${k.descricao} (#${k.codigo})`);
     if (deps.resumir && msgs.length >= MINIMO_PARA_RESUMIR) {
       const r = await deps.resumir(g.nome, linhas(msgs.slice(-120), deps.dono, g.nome, deps.fuso)).catch(() => "");
       if (r.trim()) linhasDoGrupo.push(`_${r.trim().replace(/\n+/g, " ")}_`);

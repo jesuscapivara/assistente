@@ -245,8 +245,8 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
 
   it("resumo lista agenda, promessa sem data e quem espera resposta", async () => {
     await ing(msg(FERNANDA, "E aí, conseguiu ver?", { quando: new Date(Date.now() - 6 * 3600_000).toISOString() }));
-    await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "ligar para a marmoraria", quando: new Date(Date.now() + 3600_000), responsavel: "eu" });
-    await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "mandar fotos da obra", quando: null, responsavel: "eu" });
+    (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "ligar para a marmoraria", quando: new Date(Date.now() + 3600_000), responsavel: "eu" }))?.id;
+    (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "mandar fotos da obra", quando: null, responsavel: "eu" }))?.id;
     // Quem espera é quem a leitura da conversa disse que espera, com a situação junto.
     await repo.atualizarConversa(db, FERNANDA, { situacao: "Ela perguntou se você viu o orçamento.", esperaResposta: true });
     const { texto, refs } = await montarResumo(deps);
@@ -300,7 +300,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
 
   it("errado N corrige o compromisso e a lição vai nas próximas leituras", async () => {
     await ing(msg(FERNANDA, "não terminei de ler, vou ler hoje", { quando: new Date(Date.now() - 600_000).toISOString() }));
-    const id = (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "ler o projeto", quando: null, responsavel: "eu" }))!;
+    const id = ((await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "ler o projeto", quando: null, responsavel: "eu" }))?.id)!;
     ia.estruturados.push({
       compromisso: { acao: "corrigir", descricao: "Fernanda ler o projeto que você mandou", quem_faz: "contato" },
       conversa: null,
@@ -319,7 +319,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
   it("pelas letras do resumo: resolvi, adia (e volta se escrever), ignora e responde", async () => {
     await ing(msg(FERNANDA, "Me liga quando puder?", { quando: new Date(Date.now() - 5 * 86400_000).toISOString() }));
     await repo.atualizarConversa(db, FERNANDA, { situacao: "Ela pediu que você ligue.", esperaResposta: true });
-    const id = (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "mandar a planta", quando: new Date(Date.now() + 3600_000), responsavel: "eu" }))!;
+    const id = ((await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "mandar a planta", quando: new Date(Date.now() + 3600_000), responsavel: "eu" }))?.id)!;
     const { pauta } = await montarResumo(deps);
     await gravarPauta(db, [...pauta, { letra: "B", tipo: "compromisso", titulo: "mandar a planta", compromissoId: id, jid: FERNANDA }]);
     expect(pauta[0]).toMatchObject({ letra: "A", jid: FERNANDA });
@@ -484,7 +484,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
 
   it("ok com hora: sai na hora marcada, até em grupo; desagenda, ajusta e pausa cancelam", async () => {
     await ing(msg(GRUPO, "bom dia obra", { grupo: true, nome: "Tia" }));
-    const id = await repo.criarRascunho(db, GRUPO, "Bom dia, pessoal.", "dúvida do escopo");
+    const id = (await repo.criarRascunho(db, GRUPO, "Bom dia, pessoal.", "dúvida do escopo")).id;
     await tratarComando(deps, `ok ${id} amanhã 7h`);
     expect(avisos.at(-1)).toContain(`#${id} agendado* para `);
     expect(avisos.at(-1)).toContain("às 07:00");
@@ -497,7 +497,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect(whats.enviadas).toEqual([{ destino: GRUPO, texto: "Bom dia, pessoal." }]);
     expect((await repo.lerRascunho(db, id))?.status).toBe("enviado");
 
-    const id2 = await repo.criarRascunho(db, GRUPO, "Segunda mensagem.", "teste");
+    const id2 = (await repo.criarRascunho(db, GRUPO, "Segunda mensagem.", "teste")).id;
     await tratarComando(deps, `ok ${id2} 23h`);
     await tratarComando(deps, `desagenda ${id2}`);
     expect(avisos.at(-1)).toMatch(/cancelado/);
@@ -511,7 +511,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
 
   it("rascunho com [preencher] não sai", async () => {
     await ing(msg(FERNANDA, "Qual o valor?"));
-    const id = await repo.criarRascunho(db, FERNANDA, "O valor fica [preencher: valor].", "responder valor");
+    const id = (await repo.criarRascunho(db, FERNANDA, "O valor fica [preencher: valor].", "responder valor")).id;
     await tratarComando(deps, `ok ${id}`);
     expect(whats.enviadas).toHaveLength(0);
     expect(avisos.at(-1)).toMatch(/preencher/);
@@ -629,12 +629,12 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     await ing(msg(FERNANDA, "Pode ser quinta?"));
     const antigo = new Date(Date.now() - 3 * 3600_000);
     // Rascunho descartado, e o dono escreveu a dele à mão logo depois.
-    const r1 = await repo.criarRascunho(db, FERNANDA, "Olá Fernanda! Quinta-feira está ótimo para mim. Abraços!", "aceitar quinta");
+    const r1 = (await repo.criarRascunho(db, FERNANDA, "Olá Fernanda! Quinta-feira está ótimo para mim. Abraços!", "aceitar quinta")).id;
     await repo.decidirRascunho(db, r1, "descartado");
     await db.query("UPDATE rascunhos SET criado_em = $2 WHERE id = $1", [r1, antigo]);
     await ing(msg(FERNANDA, "fechado, quinta 👍", { deMim: true, quando: new Date(antigo.getTime() + 10 * 60_000).toISOString() }));
     // Rascunho enviado depois de um ajuste.
-    const r2 = await repo.criarRascunho(db, FERNANDA, "ok", "confirmar\nAjuste: sem 'abraços' no fim");
+    const r2 = (await repo.criarRascunho(db, FERNANDA, "ok", "confirmar\nAjuste: sem 'abraços' no fim")).id;
     await repo.decidirRascunho(db, r2, "enviado");
     await db.query("UPDATE rascunhos SET criado_em = $2 WHERE id = $1", [r2, antigo]);
 
@@ -653,7 +653,7 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
 
   it("o ok guarda o id da mensagem enviada (o que separa o rascunho do que o dono escreveu)", async () => {
     await ing(msg(FERNANDA, "oi"));
-    const id = await repo.criarRascunho(db, FERNANDA, "oi Fê", "cumprimentar");
+    const id = (await repo.criarRascunho(db, FERNANDA, "oi Fê", "cumprimentar")).id;
     await tratarComando(deps, `ok ${id}`);
     expect((await db.query("SELECT mensagem_id FROM rascunhos WHERE id = $1", [id])).rows[0].mensagem_id).toBe("E1");
   });

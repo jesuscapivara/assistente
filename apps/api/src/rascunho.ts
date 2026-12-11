@@ -53,23 +53,24 @@ export async function escreverRascunho(
   return texto;
 }
 
-export function previa(id: number, nome: string, texto: string): string {
-  return `✉️ Rascunho #${id} para *${nome}*:\n\n${texto}\n\n${rodapeDoRascunho(id)}`;
+/** `codigo` é o número curto do rascunho (o que o dono digita), não o `id`. */
+export function previa(codigo: number, nome: string, texto: string): string {
+  return `✉️ Rascunho #${codigo} para *${nome}*:\n\n${texto}\n\n${rodapeDoRascunho(codigo)}`;
 }
 
 /**
  * O rodapé dos rascunhos. É por ele (e só por ele, na última linha) que a reação do dono sabe que a
  * mensagem é um rascunho e qual (controle.ts, `comandoDaReacao`): 👍 envia, 👎 descarta.
  */
-export function rodapeDoRascunho(id: number): string {
-  return `\`ok ${id}\` envia · \`ajusta ${id} <o quê>\` · \`descarta ${id}\``;
+export function rodapeDoRascunho(codigo: number): string {
+  return `\`ok ${codigo}\` envia · \`ajusta ${codigo} <o quê>\` · \`descarta ${codigo}\``;
 }
 
-/** Cria o rascunho e manda a prévia para o dono aprovar. */
+/** Cria o rascunho e manda a prévia para o dono aprovar. Devolve o número curto (o que ele digita). */
 export async function proporResposta(deps: DepsRascunho, jid: string, pedido: string): Promise<number> {
   const texto = await escreverRascunho(deps, jid, pedido);
-  const id = await repo.criarRascunho(deps.db, jid, texto, pedido);
+  const { codigo } = await repo.criarRascunho(deps.db, jid, texto, pedido);
   const contato = await repo.lerContato(deps.db, jid);
-  await deps.avisar(previa(id, contato ? repo.nomeDe(contato) : jid, texto));
-  return id;
+  await deps.avisar(previa(codigo, contato ? repo.nomeDe(contato) : jid, texto));
+  return codigo;
 }

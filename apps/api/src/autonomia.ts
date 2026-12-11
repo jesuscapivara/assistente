@@ -98,7 +98,7 @@ export async function responderSozinho(deps: DepsAutonomia, jid: string): Promis
       "Se for foto ou novidade compartilhada, reaja ao que ela mostra de fato (cite o detalhe: o boné, a loja, a aprovação), curto e com a energia do dono; nunca um elogio genérico que serviria para qualquer foto, e não repita a frase de reações anteriores. " +
       "Se não dá para saber o que é (vídeo, arquivo ou foto sem descrição), deixe [preencher: o que achou].",
   );
-  const id = await repo.criarRascunho(deps.db, jid, texto, "resposta proposta pelo assistente");
+  const { id, codigo } = await repo.criarRascunho(deps.db, jid, texto, "resposta proposta pelo assistente");
   const contato = await repo.lerContato(deps.db, jid);
   const nome = contato ? repo.nomeDe(contato) : jid;
   const conversa = (await repo.ultimasMensagens(deps.db, jid, 12)).map((m) => `${m.de_mim ? deps.dono : nome}: ${m.texto}`).join("\n");
@@ -126,12 +126,12 @@ export async function responderSozinho(deps: DepsAutonomia, jid: string): Promis
   const quando = new Date(agora.getTime() + deps.janelaMin * 60_000);
   if (podeSozinho && nivel === 2 && (await repo.agendarEnvio(deps.db, id, quando))) {
     await deps.avisar(
-      `Respondo *${nome}* em ${deps.janelaMin} min se você não vetar:\n\n${texto}\n\n_veta ${id} · ok ${id} (manda já) · ajusta ${id} <o quê>_`,
+      `Respondo *${nome}* em ${deps.janelaMin} min se você não vetar:\n\n${texto}\n\n_veta ${codigo} · ok ${codigo} (manda já) · ajusta ${codigo} <o quê>_`,
     );
     return "agendado";
   }
   const porque = nivel >= 2 ? (preencher ? " (falta informação)" : risco === "alto" && motivo ? ` (precisa de você: ${motivo})` : "") : "";
-  await deps.avisar(`💬 ${nome} espera resposta${porque}.\n\n${previa(id, nome, texto)}`);
+  await deps.avisar(`💬 ${nome} espera resposta${porque}.\n\n${previa(codigo, nome, texto)}`);
   return "proposto";
 }
 
@@ -145,7 +145,7 @@ export async function enviarAgendados(deps: DepsAutonomia): Promise<number> {
     // resposta achando que foi. Volta a esperar o ok, e ele fica sabendo.
     const naoEnviei = async (motivo: string) => {
       const c = await repo.lerContato(deps.db, r.chat_jid);
-      await deps.avisar(`⏸️ Não enviei o #${r.id}${c ? ` para *${repo.nomeDe(c)}*` : ""} (${motivo}). \`ok ${r.id}\` quando quiser.`);
+      await deps.avisar(`⏸️ Não enviei o #${r.codigo}${c ? ` para *${repo.nomeDe(c)}*` : ""} (${motivo}). \`ok ${r.codigo}\` quando quiser.`);
     };
     // O nível pode ter baixado durante a janela: confere de novo.
     const baixou = (await repo.nivelDeAutonomia(deps.db, r.chat_jid, deps.padrao)) < 2;

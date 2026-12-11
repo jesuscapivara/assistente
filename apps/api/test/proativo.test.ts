@@ -328,8 +328,8 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
 
   it("ok sem número só vale com um rascunho aguardando", async () => {
     await ing(msg(FERNANDA, "oi"));
-    await repo.criarRascunho(db, FERNANDA, "r1", "x");
-    await repo.criarRascunho(db, FERNANDA, "r2", "x");
+    (await repo.criarRascunho(db, FERNANDA, "r1", "x")).id;
+    (await repo.criarRascunho(db, FERNANDA, "r2", "x")).id;
     await tratarComando(deps, "ok");
     expect(avisos.at(-1)).toMatch(/Há 2 rascunhos aguardando\. Diga qual: \(`ok 2` · `ok 1`\)/);
     await tratarComando(deps, "descarta");
@@ -346,9 +346,9 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
     await repo.definirAutonomia(db, FERNANDA, 3);
     await repo.lembrar(db, FERNANDA, ["filha se chama Ana"]);
     await repo.atualizarFicha(db, FERNANDA, { relacao: "cliente", resumo: "cliente da cozinha" });
-    await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "visita", quando: null, responsavel: "eu" });
+    (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "visita", quando: null, responsavel: "eu" }))?.id;
     await repo.gravarDatas(db, FERNANDA, [{ descricao: "aniversário", mes: 10, dia: 24 }]);
-    const id = await repo.criarRascunho(db, FERNANDA, "Combinado!", "x");
+    const id = (await repo.criarRascunho(db, FERNANDA, "Combinado!", "x")).id;
     await db.query("UPDATE rascunhos SET risco = 'baixo', enviar_em = $2 WHERE id = $1", [id, agora]);
 
     await tratarComando(deps, "fora Fernanda");
@@ -437,7 +437,7 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
 
   it("taxa de acerto: ajuste conta contra", async () => {
     await ing(msg(FERNANDA, "oi"));
-    for (let i = 0; i < 3; i++) await repo.criarRascunho(db, FERNANDA, `r${i}`, "x");
+    for (let i = 0; i < 3; i++) (await repo.criarRascunho(db, FERNANDA, `r${i}`, "x")).id;
     await tratarComando(deps, "ok 1");
     await tratarComando(deps, "ajusta 2 mais curto");
     await tratarComando(deps, "ok 2");
@@ -453,7 +453,7 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
   it("confirma leva o compromisso do dono para a agenda, uma vez", async () => {
     await ing(msg(FERNANDA, "oi"));
     const quando = new Date("2026-10-23T18:00:00Z");
-    const id = (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "visita à obra", quando, responsavel: "eu" }))!;
+    const id = ((await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "visita à obra", quando, responsavel: "eu" }))?.id)!;
     await tratarComando(deps, `confirma ${id}`);
     expect(google.criados).toEqual([expect.objectContaining({ titulo: "visita à obra (Fernanda)", inicio: quando })]);
     expect(avisos.at(-1)).toMatch(/Coloquei na agenda/);
@@ -486,10 +486,10 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
     await ing(msg(FERNANDA, "oi"));
     const agora = new Date("2026-10-22T16:22:00Z");
     const as1330 = new Date("2026-10-22T16:30:00Z");
-    const id = (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "ligar para a Fernanda", quando: as1330, responsavel: "eu" }))!;
+    const id = ((await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "ligar para a Fernanda", quando: as1330, responsavel: "eu" }))?.id)!;
     // Outras palavras, mesmo horário: é o mesmo compromisso.
     expect(await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "ligar para a Fernanda sobre a perícia", quando: new Date(as1330.getTime() + 5 * 60_000), responsavel: "eu" })).toBeNull();
-    await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "Fernanda mandar a planta", quando: as1330, responsavel: "contato" });
+    (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "Fernanda mandar a planta", quando: as1330, responsavel: "contato" }))?.id;
 
     expect(await lembretesNaHora(deps, 10, new Date("2026-10-22T16:10:00Z"))).toBe(0);
     expect(await lembretesNaHora(deps, 10, agora)).toBe(1);
@@ -501,8 +501,8 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
     await ing(msg(FERNANDA, "oi"));
     // Quinta, 22/10/2026, 17h30 em São Paulo: sexta conta; sábado não.
     const quinta = new Date("2026-10-22T20:30:00Z");
-    await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "entregar a planta", quando: new Date("2026-10-23T15:00:00Z"), responsavel: "eu" });
-    await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "pagar o boleto", quando: new Date("2026-10-26T13:00:00Z"), responsavel: "eu" });
+    (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "entregar a planta", quando: new Date("2026-10-23T15:00:00Z"), responsavel: "eu" }))?.id;
+    (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "pagar o boleto", quando: new Date("2026-10-26T13:00:00Z"), responsavel: "eu" }))?.id;
     expect(await vespera(deps, quinta)).toBe(1);
     expect(avisos.at(-1)).toMatch(/Vence amanhã[\s\S]*entregar a planta/);
     expect(await vespera(deps, quinta)).toBe(0); // uma vez só
@@ -519,7 +519,7 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
   it("fim do dia, datas, radar e revisão da semana", async () => {
     await ing(msg(FERNANDA, "oi"));
     const hoje = new Date();
-    await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "mandar o orçamento", quando: new Date(hoje.getTime() - 60_000), responsavel: "eu" });
+    (await repo.criarCompromisso(db, { chatJid: FERNANDA, descricao: "mandar o orçamento", quando: new Date(hoje.getTime() - 60_000), responsavel: "eu" }))?.id;
     expect(await fimDoDia(deps, hoje)).toBe(1);
     expect(avisos.at(-1)).toMatch(/Ainda aberto de hoje[\s\S]*mandar o orçamento/);
 
@@ -544,7 +544,7 @@ describe.skipIf(!URL_TESTE)("fases 2 a 5 com banco", () => {
 
   it("painel: página com a fila, e as rotas exigem o token", async () => {
     await ing(msg(FERNANDA, "oi"));
-    await repo.criarRascunho(db, FERNANDA, "Oi Fê <script>", "x");
+    (await repo.criarRascunho(db, FERNANDA, "Oi Fê <script>", "x")).id;
     const html = await paginaDoPainel(deps, "/painel/T", { fuso: SP, dono: "Lucas", niveis: ["a", "b", "c", "d"], padrao: 0 });
     expect(html).toContain("Para Fernanda");
     // As outras abas abrem com os dados da mesma conversa.
