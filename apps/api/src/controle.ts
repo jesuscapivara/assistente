@@ -1125,13 +1125,21 @@ async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
   // na primeira ferramenta o dono recebe na hora uma linha do que está sendo feito, em vez de
   // silêncio até a resposta (Lucas, 04/12/2026). Pergunta respondida de cabeça não ganha aviso.
   let aviso0: Promise<void> | null = null;
+  let propos = false;
   const resposta = await responderPedido(deps, texto, (chamadas) => {
+    if (chamadas.some((c) => c.nome === "propor_resposta")) propos = true;
     aviso0 ??= etapaEmTexto(deps.db, chamadas[0])
       .then((t) => deps.avisar(t))
       .catch(() => undefined);
   });
   // A resposta nunca passa na frente do aviso.
   await aviso0;
+  // A prévia do rascunho já chegou com o texto e o rodapé (proporResposta). O resumo do agente que
+  // só repete isso, com outras palavras e o "ok 37" sem a letra, saía duplicado (Lucas, 11/12/2026).
+  if (propos && repeteORascunho(resposta)) {
+    void atualizarCaderno(deps).catch(() => undefined);
+    return;
+  }
   // A resposta que cruzou os 80% ganha o aviso no fim, uma vez por janela.
   const aviso = deps.franquia
     ? await avisoDeOitenta(deps.db, await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites, undefined, deps.gastoFora), deps.fuso).catch(() => "")
@@ -1158,6 +1166,13 @@ export async function etapaEmTexto(db: Db, c: { nome: string; entrada: unknown }
   if (/agenda|evento|horario|livre/i.test(c.nome)) return "📅 Olhando a sua agenda, já te falo.";
   if (c.nome === "pendencias" || c.nome === "listar_compromissos") return "📋 Vendo o que está pendente, já te falo.";
   return "⏳ Já estou vendo, um instante.";
+}
+
+/** O fim do agente que só anuncia o rascunho já mostrado: "Rascunho #P37 pronto…", "ok 37", "ainda não mandei". */
+export function repeteORascunho(resposta: string): boolean {
+  const t = resposta.trim();
+  if (!t || t === "—" || t === "-") return true;
+  return /rascunho\s*#?\s*[A-Z]?\d+/i.test(t) && /\b(ok|ajusta|descarta)\s+[A-Z]?\d+/i.test(t);
 }
 
 export async function responderPedido(
@@ -1468,7 +1483,8 @@ export function criarFerramentas(deps: DepsControle) {
         const contato = await conversaDoAgente(db, jid);
         if (!contato) return "Conversa não encontrada: ache o jid com buscar_contato.";
         const id = await proporResposta(deps, contato.jid, instrucao);
-        return `Rascunho #${id} enviado para aprovação.`;
+        // A prévia, com o texto e os comandos, já chegou ao dono: o agente não repete.
+        return `A prévia do rascunho #${id} já chegou ao dono, com o texto e os comandos (ok, ajusta, descarta). Não repita o texto nem os comandos: se não houver mais nada a dizer, responda só "—".`;
       },
     }),
     // As duas abaixo já existiam no comando fixo e no MCP, mas não aqui: pedido em texto livre
