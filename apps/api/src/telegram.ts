@@ -88,11 +88,13 @@ export function criarTelegram(token: string, chatId: string | undefined, fetcher
     ouvir(h) {
       let ativo = true;
       let offset = 0;
+      let falhasSeguidas = 0;
       void (async () => {
         while (ativo) {
           try {
             // message_reaction: o ✅ num lembrete marca a tarefa (01/12/2026). O Telegram só manda se pedir.
             const updates = await chamar<any[]>("getUpdates", { offset, timeout: 50, allowed_updates: ["message", "message_reaction"] }, 65_000);
+            falhasSeguidas = 0;
             for (const u of updates) {
               offset = u.update_id + 1;
               const r = u.message_reaction;
@@ -119,7 +121,9 @@ export function criarTelegram(token: string, chatId: string | undefined, fetcher
               }
             }
           } catch (err) {
-            h.log({ err: String(err) }, "telegram: leitura falhou, tento de novo");
+            // A conexão longa cai sozinha de tempos em tempos (rede da VM) e a próxima volta do offset
+            // certo: só vira aviso quando falha seguido.
+            if (++falhasSeguidas >= 3) h.log({ err: String(err), seguidas: falhasSeguidas }, "telegram: leitura falhou, tento de novo");
             await new Promise((r) => setTimeout(r, 10_000));
           }
         }

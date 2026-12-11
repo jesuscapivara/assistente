@@ -2395,17 +2395,48 @@ app.log.info({ assistentes: n }, "assistentes iniciados");
 // 28/11 e ela ficou em "Reconnecting" até alguém notar). Também garante o processo de pé.
 // Rodadas seguidas em que a sessão estava ligada ao WhatsApp mas sem login (o aparelho saiu).
 const semLogin = new Map<string, number>();
+// Rodadas seguidas em que a sessão nem ligou. A Evolution só dá login com a sessão ligada, então caído
+// e sem login juntos não dizem se o aparelho saiu. Mas o do Toshio ficou assim de 11/12 13:56 em
+// diante, com 100 pedidos de reconexão, sem aviso a ninguém e com a tela recusando parear de novo
+// ("já está conectado"). Passados ~30 min, é tratado como desconectado.
+const caido = new Map<string, number>();
+const RODADAS_ATE_DESISTIR = 10;
+
+/** Volta o número para "novo" (a tela deixa parear de novo), para o processo e avisa o dono. */
+async function pedirPareamentoDeNovo(a: Assistente, motivo: string) {
+  app.log.warn({ assistente: a.id, motivo }, "WhatsApp sem login; volta a pedir o pareamento");
+  await mudarEstado(db, a.id, "novo");
+  supervisor.parar(a.id);
+  const conexoes = `${cfg.URL_PUBLICA.replace(/\/+$/, "")}/conexoes`;
+  await central
+    .entregar(a.id, { texto: `⚠️ O seu WhatsApp se desconectou do Teo. Para eu voltar a acompanhar as conversas, conecte de novo aqui: ${conexoes}` })
+    .catch(() => []);
+}
+
 async function vigiarConexoes() {
   if (!evolution) return;
   const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE estado = 'conectado'");
+  // Quantos estão caídos há tempo nesta rodada: mais de um ao mesmo tempo é o WhatsApp ou a Evolution
+  // fora, não o aparelho de alguém, e aí ninguém é mandado parear de novo.
+  const antigos = r.rows.filter((a) => (caido.get(a.id) ?? 0) + 1 >= RODADAS_ATE_DESISTIR).length;
   for (const a of r.rows) {
     try {
       const token = cofre.decifrar(a.token_instancia);
       const s = await evolution.status(token);
       if (!s.conectado) {
-        app.log.warn({ assistente: a.id, logado: s.logado }, "WhatsApp caído; pedindo reconexão");
+        const n = (caido.get(a.id) ?? 0) + 1;
+        caido.set(a.id, n);
+        if (n >= RODADAS_ATE_DESISTIR && antigos === 1 && !s.logado) {
+          caido.delete(a.id);
+          await pedirPareamentoDeNovo(a, `caído há ${n} rodadas`);
+          continue;
+        }
+        app.log.warn({ assistente: a.id, logado: s.logado, rodadas: n }, "WhatsApp caído; pedindo reconexão");
         await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
-      } else if (!s.logado) {
+        continue;
+      }
+      caido.delete(a.id);
+      if (!s.logado) {
         // Ligado sem login: o aparelho foi desconectado (pelo celular, ou pela Evolution, como o do
         // Pedro em 09/12/2026). Antes ficava "conectado" para sempre e a tela recusava parear de novo.
         // Duas rodadas seguidas (~3 min), para não pegar o instante em que a sessão está religando.
@@ -2413,13 +2444,7 @@ async function vigiarConexoes() {
         semLogin.set(a.id, n);
         if (n >= 2) {
           semLogin.delete(a.id);
-          app.log.warn({ assistente: a.id }, "WhatsApp sem login; volta a pedir o pareamento");
-          await mudarEstado(db, a.id, "novo");
-          supervisor.parar(a.id);
-          const conexoes = `${cfg.URL_PUBLICA.replace(/\/+$/, "")}/conexoes`;
-          await central
-            .entregar(a.id, { texto: `⚠️ O seu WhatsApp se desconectou do Teo. Para eu voltar a acompanhar as conversas, conecte de novo aqui: ${conexoes}` })
-            .catch(() => []);
+          await pedirPareamentoDeNovo(a, "ligado sem login");
         }
       } else semLogin.delete(a.id);
     } catch (err) {

@@ -20,7 +20,9 @@ export function ehLegivel(texto: string): boolean {
 export const LIMITE_TEXTO_PDF = 3000;
 
 export async function textoDoPdf(buffer: Buffer, limite = LIMITE_TEXTO_PDF): Promise<string> {
-  const pdf = await getDocumentProxy(new Uint8Array(buffer));
+  // verbosity 0: só erro. A fonte torta ("Warning: TT: undefined function") ia ao stderr a cada página e
+  // enchia o registro (mais de 180 avisos em 10 dias), sem mudar o texto lido.
+  const pdf = await getDocumentProxy(new Uint8Array(buffer), { verbosity: 0 });
   const { text } = await extractText(pdf, { mergePages: true });
   const limpo = text.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").replace(/\n{2,}/g, "\n").trim();
   return limpo.length > limite ? `${limpo.slice(0, limite)}…` : limpo;

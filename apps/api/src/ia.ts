@@ -256,8 +256,8 @@ export function criarIa(opts: {
     },
 
     async verImagem(imagem, legenda) {
-      const tipo = imagem.mimetype.split(";")[0].trim();
-      if (!["image/jpeg", "image/png", "image/gif", "image/webp"].includes(tipo)) return "";
+      const tipo = tipoDaFoto(imagem.buffer, imagem.mimetype);
+      if (!tipo) return "";
       const resp = await client.beta.messages.create({
         model: opts.modeloLeve,
         max_tokens: 300,
@@ -279,10 +279,9 @@ export function criarIa(opts: {
 
     async decidir(schema, p) {
       const modelo = p.modelo ?? opts.modeloDelegacao ?? opts.modelo;
-      const tiposDeFoto = ["image/jpeg", "image/png", "image/gif", "image/webp"];
       const fotos = (p.imagens ?? [])
-        .map((i) => ({ ...i, tipo: i.mimetype.split(";")[0].trim() }))
-        .filter((i) => tiposDeFoto.includes(i.tipo));
+        .map((i) => ({ ...i, tipo: tipoDaFoto(i.buffer, i.mimetype) }))
+        .filter((i): i is typeof i & { tipo: string } => Boolean(i.tipo));
       const resp = await client.beta.messages.parse({
         model: modelo,
         max_tokens: 16000,
@@ -361,4 +360,19 @@ function textoDe(blocos: Anthropic.Beta.BetaContentBlock[]): string {
     .map((b) => b.text)
     .join("\n")
     .trim();
+}
+
+/**
+ * O tipo da foto pelos primeiros bytes, não pelo que o WhatsApp declara: JPEG marcado como PNG
+ * chegava e a API recusava a foto inteira com 400 ("leitura da foto falhou", 14 vezes até 08/12/2026).
+ * Sem assinatura conhecida, vale o declarado, se for um dos quatro que a API lê.
+ */
+export function tipoDaFoto(buffer: Buffer, declarado: string): string | null {
+  const b = buffer;
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (b.length >= 6 && /^GIF8[79]a$/.test(b.subarray(0, 6).toString("latin1"))) return "image/gif";
+  if (b.length >= 12 && b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  const tipo = declarado.split(";")[0].trim();
+  return ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(tipo) ? tipo : null;
 }
