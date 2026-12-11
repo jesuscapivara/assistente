@@ -34,7 +34,7 @@ describe.skipIf(!URL_TESTE)("disparo em massa no envio", () => {
       await db.query("INSERT INTO mensagens (id, chat_jid, de_mim, tipo, texto, enviada_em, extraida) VALUES ($1, $2, FALSE, 'texto', 'oi', now() - interval '2 days', TRUE)", [`in${i}`, jid(i)]);
   }
   async function mandar(i: number, texto: string) {
-    const id = await repo.criarRascunho(db, jid(i), texto, "teste");
+    const id = (await repo.criarRascunho(db, jid(i), texto, "teste")).id;
     return executarEnvio(deps(), (await repo.lerRascunho(db, id))!);
   }
 
@@ -73,7 +73,7 @@ describe.skipIf(!URL_TESTE)("disparo em massa no envio", () => {
 
   it("o que está preparado esperando também conta (a lista montada antes de mandar)", async () => {
     for (let i = 1; i <= 4; i++) await pessoa(i);
-    for (let i = 1; i <= 3; i++) await repo.criarRascunho(db, jid(i), MODELO.replace("{n}", `P${i}`), "teste");
+    for (let i = 1; i <= 3; i++) (await repo.criarRascunho(db, jid(i), MODELO.replace("{n}", `P${i}`), "teste")).id;
     expect(await motivoDeDisparo(db, jid(4), MODELO.replace("{n}", "P4"))).toMatch(/3 outras conversas/);
   });
 
@@ -83,7 +83,7 @@ describe.skipIf(!URL_TESTE)("disparo em massa no envio", () => {
     // Curtos e diferentes: só a regra dos frios conta aqui, não a do texto parecido.
     const assuntos = Array.from({ length: total }, (_, i) => `Recado ${i + 1} da obra`);
     const ids = [];
-    for (let i = 1; i <= total; i++) ids.push(await repo.criarRascunho(db, jid(i), assuntos[i - 1], "teste"));
+    for (let i = 1; i <= total; i++) ids.push((await repo.criarRascunho(db, jid(i), assuntos[i - 1], "teste")).id);
     const rs = await Promise.all(ids.map((id) => repo.lerRascunho(db, id)));
     const saiu = await Promise.all(rs.map((r) => executarEnvio(deps(), r!)));
     expect(saiu.filter(Boolean)).toHaveLength(MAX_FRIOS_DIA);
@@ -92,7 +92,7 @@ describe.skipIf(!URL_TESTE)("disparo em massa no envio", () => {
 
   it("a mensagem que saiu não grava em conversa excluída no meio do envio, e o rascunho fica enviado", async () => {
     await pessoa(1);
-    const id = await repo.criarRascunho(db, jid(1), "Mandei o projeto revisado agora", "teste");
+    const id = (await repo.criarRascunho(db, jid(1), "Mandei o projeto revisado agora", "teste")).id;
     const d = {
       ...deps(),
       evolution: {
@@ -110,7 +110,7 @@ describe.skipIf(!URL_TESTE)("disparo em massa no envio", () => {
 
   it("falha depois do envio não devolve o rascunho a aguardando (nada de envio duplo)", async () => {
     await pessoa(1);
-    const id = await repo.criarRascunho(db, jid(1), "Mandei o projeto revisado agora", "teste");
+    const id = (await repo.criarRascunho(db, jid(1), "Mandei o projeto revisado agora", "teste")).id;
     // Gravar na conversa falha depois de a mensagem sair.
     await db.query("CREATE OR REPLACE FUNCTION falha_teste() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'falhou de propósito'; END $$ LANGUAGE plpgsql");
     await db.query("CREATE TRIGGER falha_teste BEFORE INSERT ON mensagens FOR EACH ROW WHEN (NEW.de_mim) EXECUTE FUNCTION falha_teste()");
@@ -126,7 +126,7 @@ describe.skipIf(!URL_TESTE)("disparo em massa no envio", () => {
 
   it("a reserva automática confere as 21h no próprio UPDATE", async () => {
     await pessoa(1);
-    const id = await repo.criarRascunho(db, jid(1), "Combinado, até amanhã", "teste");
+    const id = (await repo.criarRascunho(db, jid(1), "Combinado, até amanhã", "teste")).id;
     await db.query("UPDATE rascunhos SET risco = 'baixo' WHERE id = $1", [id]);
     const noite = new Date("2026-12-01T01:30:00Z"); // 22h30 em São Paulo
     const auto = { padrao: 3, nivelMinimo: 3 as const, agendado: false, agora: noite, fuso: "America/Sao_Paulo" };

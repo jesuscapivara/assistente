@@ -111,7 +111,7 @@ describe.skipIf(!URL_TESTE)("travas no banco", () => {
 
   async function rascunhoDaAna(): Promise<number> {
     await repo.garantirContato(db, ANA, { grupo: false });
-    const id = await repo.criarRascunho(db, ANA, "oi Ana", "teste");
+    const id = (await repo.criarRascunho(db, ANA, "oi Ana", "teste")).id;
     await db.query("UPDATE rascunhos SET risco = 'baixo' WHERE id = $1", [id]);
     return id;
   }

@@ -24,6 +24,8 @@ export interface Item {
   titulo: string;
   jid?: string;
   compromissoId?: number;
+  /** O número curto do compromisso, o que o dono vê (migration 025). */
+  compromissoCodigo?: number;
   emailId?: string;
 }
 
@@ -33,7 +35,11 @@ const CHAVE = "pauta";
 /** O que cada ref do cartão aponta (as mesmas refs que o modelo recebe em `itensComRef`). */
 export function alvoDaRef(dia: Dia, ref: string): Omit<Item, "letra" | "titulo"> {
   const n = Number(ref.replace(/^[A-Z]+/, "")) - 1;
-  if (ref.startsWith("#")) return { tipo: "compromisso", compromissoId: Number(ref.slice(1)), jid: [...dia.comData, ...dia.semData].find((c) => c.id === Number(ref.slice(1)))?.chat_jid };
+  // A ref do cartão leva o número curto (o que o dono vê); por dentro, vale o id.
+  if (ref.startsWith("#")) {
+    const k = [...dia.comData, ...dia.semData].find((c) => c.codigo === Number(ref.slice(1)));
+    return { tipo: "compromisso", compromissoId: k?.id, compromissoCodigo: k?.codigo, jid: k?.chat_jid };
+  }
   if (/^W\d/.test(ref)) return { tipo: "espera", jid: esperandoRecente(dia)[n]?.jid };
   if (/^M\d/.test(ref)) return { tipo: "email", emailId: dia.emails[n]?.id };
   if (/^(T|TA)\d/.test(ref)) return { tipo: "tarefa" };
@@ -84,7 +90,7 @@ export async function itemDaPauta(db: Db, letra: string): Promise<Item | null> {
 
 /** A pauta em texto, para o agente entender "o B" numa frase livre. */
 export function pautaEmTexto(itens: Item[]): string {
-  return itens.map((x) => `${x.letra} = ${x.titulo}${x.jid ? ` (jid ${x.jid})` : ""}${x.compromissoId ? ` (compromisso #${x.compromissoId})` : ""}`).join("\n");
+  return itens.map((x) => `${x.letra} = ${x.titulo}${x.jid ? ` (jid ${x.jid})` : ""}${x.compromissoCodigo ? ` (compromisso #${x.compromissoCodigo})` : ""}`).join("\n");
 }
 
 const SEMANA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -174,7 +180,7 @@ export async function cuidarDoItem(deps: DepsPauta, item: Item, acao: Acao, quan
       const [h, m] = r.rows[0]?.quando ? relogio(new Date(r.rows[0].quando), deps.fuso).hora.split(":").map(Number) : [9, 0];
       const novo = new Date(meiaNoiteEm(dia, deps.fuso).getTime() + (h * 60 + m) * 60_000);
       await db.query("UPDATE compromissos SET quando = $2 WHERE id = $1", [item.compromissoId, novo]);
-      return `📅 Compromisso #${item.compromissoId} passou para ${dd}/${mm}.`;
+      return `📅 Compromisso #${item.compromissoCodigo ?? item.compromissoId} passou para ${dd}/${mm}.`;
     }
     if (item.tipo === "email" && item.emailId) {
       await ocultarEmail(db, item.emailId, meiaNoiteEm(dia, deps.fuso));
@@ -203,7 +209,8 @@ export async function cuidarDoItem(deps: DepsPauta, item: Item, acao: Acao, quan
   }
   if (item.tipo === "compromisso" && item.compromissoId) {
     const ok = await repo.mudarCompromisso(db, item.compromissoId, acao === "resolvi" ? "feito" : "descartado");
-    return ok ? `✅ Compromisso #${item.compromissoId}: *${acao === "resolvi" ? "feito" : "ignorado"}*.` : `🔍 Não achei o compromisso #${item.compromissoId}.`;
+    const n = item.compromissoCodigo ?? item.compromissoId;
+    return ok ? `✅ Compromisso #${n}: *${acao === "resolvi" ? "feito" : "ignorado"}*.` : `🔍 Não achei o compromisso #${n}.`;
   }
   if (item.tipo === "email" && item.emailId) {
     await ocultarEmail(db, item.emailId, null);

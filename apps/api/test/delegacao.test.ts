@@ -339,7 +339,7 @@ describe.skipIf(!URL_TESTE)("delegação: fluxo com banco", () => {
     expect(await rodadaDelegacoes(deps)).toBe(0);
     expect(ia.pedidos).toHaveLength(0);
     // Mesmo um rascunho delegado já criado não passa pela reserva com a delegação pausada.
-    const r = await repo.criarRascunho(db, GRUPO, "x", "teste");
+    const r = (await repo.criarRascunho(db, GRUPO, "x", "teste")).id;
     await db.query("UPDATE rascunhos SET risco = 'baixo', delegacao_id = $2 WHERE id = $1", [r, d.id]);
     expect(await repo.reservarEnvio(db, r, { padrao: 0, nivelMinimo: 3, agendado: false, agora: new Date(), fuso: SP, delegacao: d.id })).toBeNull();
     // Pelo canal do dono.
@@ -353,11 +353,11 @@ describe.skipIf(!URL_TESTE)("delegação: fluxo com banco", () => {
     const d = await delegarObra();
     const OUTRO = "5551966665555@s.whatsapp.net";
     await repo.garantirContato(db, OUTRO, { grupo: false });
-    const r = await repo.criarRascunho(db, OUTRO, "x", "teste");
+    const r = (await repo.criarRascunho(db, OUTRO, "x", "teste")).id;
     await db.query("UPDATE rascunhos SET risco = 'baixo', delegacao_id = $2 WHERE id = $1", [r, d.id]);
     expect(await repo.reservarEnvio(db, r, { padrao: 3, nivelMinimo: 3, agendado: false, agora: new Date(), fuso: SP, delegacao: d.id })).toBeNull();
     // Rascunho do grupo sem a delegação: a autonomia comum continua sem grupo.
-    const g = await repo.criarRascunho(db, GRUPO, "y", "teste");
+    const g = (await repo.criarRascunho(db, GRUPO, "y", "teste")).id;
     await db.query("UPDATE rascunhos SET risco = 'baixo' WHERE id = $1", [g]);
     expect(await repo.reservarEnvio(db, g, { padrao: 3, nivelMinimo: 3, agendado: false, agora: new Date(), fuso: SP })).toBeNull();
     expect(await repo.reservarEnvio(db, g, { padrao: 3, nivelMinimo: 3, agendado: false, agora: new Date(), fuso: SP, delegacao: d.id })).toBeNull();

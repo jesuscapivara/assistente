@@ -189,7 +189,7 @@ function linhaDoDia(dia: Dia, fuso: string): Marco[] {
       })),
     ...dia.comData
       .filter((k) => k.responsavel !== "contato" && ehHoje(new Date(k.quando!)))
-      .map((k) => ({ quando: new Date(k.quando!), titulo: k.descricao, sub: `Promessa sua · ${k.contato_nome ?? ""} · #${k.id}`, ponto: "promessa" as const })),
+      .map((k) => ({ quando: new Date(k.quando!), titulo: k.descricao, sub: `Promessa sua · ${k.contato_nome ?? ""} · #${k.codigo}`, ponto: "promessa" as const })),
     ...dia.esperando
       .filter((e) => ehHoje(new Date(e.quando)))
       .map((e) => ({ quando: new Date(e.quando), titulo: `${e.nome} espera resposta`, sub: "WhatsApp · ainda sem resposta", ponto: "espera" as const })),
@@ -264,7 +264,7 @@ async function abaHoje(deps: DepsResumo, ctx: Ctx, opts: OpcoesPainel): Promise<
 
   const cartoesCompromisso = doDono.map(
     (c) => `<div class="card"><div class="cab">${avatar(c.contato_nome ?? "?")}<b>${esc(c.descricao)}</b><span class="meta">${c.quando ? esc(dataCurta(new Date(c.quando), ctx.fuso)) : "sem data"}</span></div>
-<p class="sit">${esc(c.contato_nome ?? "")} · #${c.id}${c.quando && new Date(c.quando) < ctx.agora ? " · atrasado" : ""}</p>
+<p class="sit">${esc(c.contato_nome ?? "")} · #${c.codigo}${c.quando && new Date(c.quando) < ctx.agora ? " · atrasado" : ""}</p>
 ${botoesDePendencia(ctx, { tipo: "compromisso", compromissoId: c.id, jid: c.chat_jid, titulo: c.descricao }, /ligar|liga[çc][aã]o/i.test(c.descricao) ? "Liguei" : "Feito")}</div>`,
   );
   const cartoesEspera = await Promise.all(esperandoRecente(dia).map((e) => cartaoDeEspera(db, ctx, e, false)));
@@ -316,6 +316,8 @@ ${dia.resolvidos.length ? `${h2("Resolvido", "24 h")}<ul class="lista">${dia.res
 
 interface RascunhoTela {
   id: number;
+  /** O número curto (migration 025): é ele que o botão manda, como o "ok N" digitado. */
+  codigo: number;
   chat_jid: string;
   texto: string;
   enviar_em: Date | null;
@@ -327,7 +329,7 @@ interface RascunhoTela {
 async function rascunhosAguardando(db: Db, jid?: string): Promise<RascunhoTela[]> {
   return (
     await db.query<RascunhoTela>(
-      `SELECT r.id, r.chat_jid, r.texto, r.enviar_em, r.risco, r.motivo_risco, ${repo.NOME_SQL} AS nome
+      `SELECT r.id, r.codigo, r.chat_jid, r.texto, r.enviar_em, r.risco, r.motivo_risco, ${repo.NOME_SQL} AS nome
        FROM rascunhos r JOIN contatos c ON c.jid = r.chat_jid
        WHERE r.status = 'aguardando' AND ($1::text IS NULL OR r.chat_jid = $1) ORDER BY r.id DESC`,
       [jid ?? null],
@@ -336,11 +338,11 @@ async function rascunhosAguardando(db: Db, jid?: string): Promise<RascunhoTela[]
 }
 
 function cartaoDeRascunho(ctx: Ctx, r: RascunhoTela): string {
-  return `<div class="card rasc"><div class="cab">${avatar(r.nome)}<b>Para ${esc(r.nome)}</b><span class="meta">#${r.id}</span></div>
+  return `<div class="card rasc"><div class="cab">${avatar(r.nome)}<b>Para ${esc(r.nome)}</b><span class="meta">#${r.codigo}</span></div>
 <div class="bolhas"><span class="bb eu">${esc(r.texto)}</span></div>
 ${r.enviar_em ? `<p class="nota">Sai sozinho às ${esc(hora(new Date(r.enviar_em), ctx.fuso))} se você não vetar.</p>` : ""}${r.risco === "alto" ? `<p class="nota">${esc(r.motivo_risco || "Precisa do seu ok.")}</p>` : ""}
-<div class="linhaAcoes">${form(ctx, { acao: "enviar", id: r.id }, `<button class="p">Enviar</button>`, "inline")}${form(ctx, { acao: "descartar", id: r.id }, `<button>Descartar</button>`, "inline")}</div>
-<details><summary>Ajustar</summary>${form(ctx, { acao: "ajustar", id: r.id }, `<textarea name="instrucao" rows="2" placeholder="Ex.: mais curto, sem emoji"></textarea><button class="p">Refazer</button>`, "coluna")}</details></div>`;
+<div class="linhaAcoes">${form(ctx, { acao: "enviar", id: r.codigo }, `<button class="p">Enviar</button>`, "inline")}${form(ctx, { acao: "descartar", id: r.codigo }, `<button>Descartar</button>`, "inline")}</div>
+<details><summary>Ajustar</summary>${form(ctx, { acao: "ajustar", id: r.codigo }, `<textarea name="instrucao" rows="2" placeholder="Ex.: mais curto, sem emoji"></textarea><button class="p">Refazer</button>`, "coluna")}</details></div>`;
 }
 
 // ── Conversas ────────────────────────────────────────────────────────────────
@@ -535,7 +537,7 @@ async function ficha(db: Db, ctx: Ctx, jidBruto: string, opts: OpcoesPainel): Pr
 ${linha("Quem é", c.resumo)}
 ${linha("Agora", c.situacao === "nada em andamento" ? "" : c.situacao)}
 ${linha("Você espera", c.aguardando)}
-${compromissos.length ? `<dt>Combinados</dt><dd>${compromissos.map((k) => `#${k.id} ${esc(k.descricao)}${k.quando ? ` · ${esc(dataCurta(new Date(k.quando), ctx.fuso))}` : ""}${k.responsavel === "contato" ? " (fica com a pessoa)" : ""}`).join("<br>")}</dd>` : ""}
+${compromissos.length ? `<dt>Combinados</dt><dd>${compromissos.map((k) => `#${k.codigo} ${esc(k.descricao)}${k.quando ? ` · ${esc(dataCurta(new Date(k.quando), ctx.fuso))}` : ""}${k.responsavel === "contato" ? " (fica com a pessoa)" : ""}`).join("<br>")}</dd>` : ""}
 ${datas.length ? `<dt>Datas</dt><dd>${datas.map((x) => `${esc(x.descricao)} · ${String(x.dia).padStart(2, "0")}/${String(x.mes).padStart(2, "0")}`).join("<br>")}</dd>` : ""}
 ${linha("Como você fala", c.tom)}
 ${c.memoria ? `<dt>Fatos</dt><dd>${esc(c.memoria).replace(/\n/g, "<br>")}</dd>` : ""}

@@ -170,7 +170,7 @@ export function resumoEmTexto(dia: Dia, dono: string, fuso: string): { texto: st
       ...dia.semana.compromissos.map((c) =>
         c.responsavel === "contato"
           ? `• ${dataCurta(new Date(c.quando!), fuso)} — ${c.contato_nome ?? "?"} ficou de: ${c.descricao}`
-          : `• ${dataCurta(new Date(c.quando!), fuso)} — ${c.descricao} (${c.contato_nome ?? "?"}) #${c.id}`,
+          : `• ${dataCurta(new Date(c.quando!), fuso)} — ${c.descricao} (${c.contato_nome ?? "?"}) #${c.codigo}`,
       ),
       ...dia.semana.eventos.slice(0, 8).map((e) => eventoEmTexto(e, fuso)),
     ];
@@ -191,16 +191,16 @@ export function resumoEmTexto(dia: Dia, dono: string, fuso: string): { texto: st
           .map((c) => {
             // O que o outro ficou de fazer não é tarefa do dono: aparece, mas dito assim.
             if (c.responsavel === "contato") {
-              return `#${c.id} ${dataCurta(new Date(c.quando!), fuso)} — ${c.contato_nome ?? "?"} ficou de: ${c.descricao}`;
+              return `#${c.codigo} ${dataCurta(new Date(c.quando!), fuso)} — ${c.contato_nome ?? "?"} ficou de: ${c.descricao}`;
             }
             const atrasado = new Date(c.quando!) < agora ? " ⚠️ atrasado" : "";
-            return `#${c.id} ${dataCurta(new Date(c.quando!), fuso)} — ${c.descricao} (${c.contato_nome ?? "?"})${atrasado}`;
+            return `#${c.codigo} ${dataCurta(new Date(c.quando!), fuso)} — ${c.descricao} (${c.contato_nome ?? "?"})${atrasado}`;
           })
           .join("\n"),
     );
   }
   if (dia.semData.length) {
-    blocos.push("*Promessas sem data*\n" + dia.semData.map((c) => `#${c.id} ${c.descricao} (${c.contato_nome ?? "?"})`).join("\n"));
+    blocos.push("*Promessas sem data*\n" + dia.semData.map((c) => `#${c.codigo} ${c.descricao} (${c.contato_nome ?? "?"})`).join("\n"));
   }
   const paraTras = ficouParaTras(dia);
   if (paraTras.length) {

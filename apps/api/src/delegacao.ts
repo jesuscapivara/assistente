@@ -262,6 +262,8 @@ export interface LinhaDecisao {
   resposta: string | null;
   enviado: boolean;
   rascunho_id: number | null;
+  /** O número curto do rascunho, o que o dono digita. */
+  rascunho_codigo: number | null;
   custo_usd: string;
   criada_em: Date;
   gatilho: string;
@@ -269,8 +271,10 @@ export interface LinhaDecisao {
 
 export async function historico(db: Pick<Db, "query">, delegacaoId: number, limite = 10): Promise<LinhaDecisao[]> {
   const r = await db.query<LinhaDecisao>(
-    `SELECT id, acao, duvida, entendi, motivo, resposta, enviado, rascunho_id, custo_usd, criada_em, gatilho
-     FROM delegacao_decisoes WHERE delegacao_id = $1 ORDER BY id DESC LIMIT $2`,
+    `SELECT x.id, x.acao, x.duvida, x.entendi, x.motivo, x.resposta, x.enviado, x.rascunho_id, r.codigo AS rascunho_codigo,
+            x.custo_usd, x.criada_em, x.gatilho
+     FROM delegacao_decisoes x LEFT JOIN rascunhos r ON r.id = x.rascunho_id
+     WHERE x.delegacao_id = $1 ORDER BY x.id DESC LIMIT $2`,
     [delegacaoId, limite],
   );
   return r.rows.reverse();
@@ -661,22 +665,22 @@ async function agir(deps: DepsDelegacao, d: Delegacao, mensagens: MensagemDoLote
   }
 
   const criarRascunho = async (risco: "baixo" | "alto") => {
-    const id = await repo.criarRascunho(deps.db, d.chat_jid, decisao.resposta!, `Conversa delegada #${d.id}. Missão: ${d.missao}\nO que chegou: ${decisao.entendi}`);
-    await deps.db.query("UPDATE rascunhos SET automatico = TRUE, risco = $2, motivo_risco = $3, delegacao_id = $4 WHERE id = $1", [id, risco, recorte(decisao.motivo, 200), d.id]);
-    return id;
+    const criado = await repo.criarRascunho(deps.db, d.chat_jid, decisao.resposta!, `Conversa delegada #${d.id}. Missão: ${d.missao}\nO que chegou: ${decisao.entendi}`);
+    await deps.db.query("UPDATE rascunhos SET automatico = TRUE, risco = $2, motivo_risco = $3, delegacao_id = $4 WHERE id = $1", [criado.id, risco, recorte(decisao.motivo, 200), d.id]);
+    return criado;
   };
 
   if (decisao.acao === "perguntar") {
     const rascunho = decisao.resposta?.trim() ? await criarRascunho("alto") : null;
     // A memória proposta fica no registro; só vale se o dono aprovar a resposta (aplicarMemoriasAprovadas).
-    await registrarDecisao(deps.db, d.id, mensagens, r, "perguntar", { rascunho, memoriaProposta: decisao.memoria?.trim() || null });
+    await registrarDecisao(deps.db, d.id, mensagens, r, "perguntar", { rascunho: rascunho?.id ?? null, memoriaProposta: decisao.memoria?.trim() || null });
     await deps.avisar(
       [
         `🤔 *Dúvida em ${nome}* (${ROTULO_DUVIDA[decisao.duvida] ?? decisao.duvida})`,
         origem,
         `Entendi. ${decisao.entendi}`,
         decisao.pergunta_ao_dono ?? "",
-        rascunho ? `Proposta de resposta #${rascunho}\n\n${decisao.resposta}\n\n${rodapeDoRascunho(rascunho)}` : "Não mandei nada.",
+        rascunho ? `Proposta de resposta #${rascunho.codigo}\n\n${decisao.resposta}\n\n${rodapeDoRascunho(rascunho.codigo)}` : "Não mandei nada.",
       ]
         .filter(Boolean)
         .join("\n\n"),
@@ -687,17 +691,17 @@ async function agir(deps: DepsDelegacao, d: Delegacao, mensagens: MensagemDoLote
   // responder
   if (d.nivel === "rascunho") {
     const rascunho = await criarRascunho("baixo");
-    const id = await registrarDecisao(deps.db, d.id, mensagens, r, "responder", { rascunho });
+    const id = await registrarDecisao(deps.db, d.id, mensagens, r, "responder", { rascunho: rascunho.id });
     if (memoriaJa) await gravarMemoria(deps.db, d.id, memoriaJa, "teo", id);
-    await deps.avisar(`📝 *${nome}* (delegada)\n${origem}\n\nEntendi. ${decisao.entendi}\n\n✉️ Rascunho #${rascunho}\n\n${decisao.resposta}\n\n${rodapeDoRascunho(rascunho)}`);
+    await deps.avisar(`📝 *${nome}* (delegada)\n${origem}\n\nEntendi. ${decisao.entendi}\n\n✉️ Rascunho #${rascunho.codigo}\n\n${decisao.resposta}\n\n${rodapeDoRascunho(rascunho.codigo)}`);
     return;
   }
 
   // autonomo: sai sozinho, se as travas do reservarEnvio deixarem.
   const rascunho = await criarRascunho("baixo");
-  const id = await registrarDecisao(deps.db, d.id, mensagens, r, "responder", { rascunho });
+  const id = await registrarDecisao(deps.db, d.id, mensagens, r, "responder", { rascunho: rascunho.id });
   if (memoriaJa) await gravarMemoria(deps.db, d.id, memoriaJa, "teo", id);
-  const lido = await repo.lerRascunho(deps.db, rascunho);
+  const lido = await repo.lerRascunho(deps.db, rascunho.id);
   const agora = deps.agora?.() ?? new Date();
   const estado: { talvezSaiu?: boolean } = {};
   const saiu = lido
@@ -707,10 +711,10 @@ async function agir(deps: DepsDelegacao, d: Delegacao, mensagens: MensagemDoLote
     await deps.db.query("UPDATE delegacao_decisoes SET enviado = TRUE WHERE id = $1", [id]);
     return;
   }
-  const depois = await repo.lerRascunho(deps.db, rascunho);
+  const depois = await repo.lerRascunho(deps.db, rascunho.id);
   if (estado.talvezSaiu || depois?.status !== "aguardando") return;
   await deps.avisar(
-    `⏸️ *${nome}* (delegada): ia responder, mas não saiu sozinho (${await porQueNaoSaiu(deps, d, agora)}).\n${origem}\n\n✉️ Rascunho #${rascunho}\n\n${decisao.resposta}\n\n${rodapeDoRascunho(rascunho)}`,
+    `⏸️ *${nome}* (delegada): ia responder, mas não saiu sozinho (${await porQueNaoSaiu(deps, d, agora)}).\n${origem}\n\n✉️ Rascunho #${rascunho.codigo}\n\n${decisao.resposta}\n\n${rodapeDoRascunho(rascunho.codigo)}`,
   );
 }
 
@@ -1093,7 +1097,7 @@ export async function tratarComandoDelegacao(deps: DepsDelegacao, c: ComandoDele
       return avisar(
         `🧾 *O que fiz em ${nome}* (últimas ${h.length})\n\n` +
           h
-            .map((x) => `• ${dataCurta(new Date(x.criada_em), deps.fuso)} · *${x.acao}*${x.enviado ? " ✅ enviado" : x.rascunho_id ? ` (#${x.rascunho_id})` : ""}${x.duvida ? ` · ${ROTULO_DUVIDA[x.duvida] ?? x.duvida}` : ""}\n  ${recorte(x.entendi || x.motivo, 160)}`)
+            .map((x) => `• ${dataCurta(new Date(x.criada_em), deps.fuso)} · *${x.acao}*${x.enviado ? " ✅ enviado" : x.rascunho_codigo ? ` (#${x.rascunho_codigo})` : ""}${x.duvida ? ` · ${ROTULO_DUVIDA[x.duvida] ?? x.duvida}` : ""}\n  ${recorte(x.entendi || x.motivo, 160)}`)
             .join("\n") +
           `\n\nCusto dessas decisões: US$ ${total.toFixed(4)}`,
       );

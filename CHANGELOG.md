@@ -2,6 +2,22 @@
 
 O histórico até a 1.23.1 está no `git log`. Daqui para frente, cada versão tem uma entrada aqui.
 
+## Ainda sem versão · 10/12/2026 · Códigos curtos
+
+O número de rascunho e de compromisso que o dono digita (`ok P5`, `feito E3`) voltou a ser pequeno.
+Antes era o id do banco e passava de 200.
+
+- Rascunho e compromisso ganham `codigo` (migration 025): o menor número que nenhum item vivo usa.
+  Vivo é o que ainda espera o dono (rascunho aguardando, compromisso sugerido ou confirmado) ou foi
+  criado ou decidido há menos de 24 h. Passadas as 24 h, o número volta para a fila.
+- O número sai de um gatilho no banco, com trava por tabela: vale para todos os INSERTs, e dois
+  itens criados ao mesmo tempo não pegam o mesmo número.
+- Avisos, rodapés, lembretes, resumo, painel, app web e ferramentas do MCP (`preparar_mensagem`,
+  `enviar_rascunho`, `agendar_envio`, `concluir_compromisso`) mostram e recebem o código. Por
+  dentro, tudo continua pelo `id`.
+- Na virada, os itens vivos ganham 1, 2, 3… pela ordem; o aviso antigo com `ok 213` deixa de valer
+  (o Teo responde que não há rascunho com esse número e lista os abertos).
+
 ## 1.24.0 · 01/12/2026 · Conversa delegada (modo autônomo)
 
 O dono pode entregar uma conversa (grupo ou contato) ao Teo com uma missão. O Teo acompanha tudo o

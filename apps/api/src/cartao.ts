@@ -61,9 +61,9 @@ function itensComRef(dia: Dia, fuso: string): { texto: string; refs: Map<string,
   for (const c of dia.comData) {
     const atrasado = new Date(c.quando!) < dia.agora ? " (atrasado)" : "";
     const quem = c.responsavel === "contato" ? `[o contato ficou de fazer, não é tarefa do dono]` : "[compromisso do dono]";
-    add(`#${c.id}`, `${quem} ${dataCurta(new Date(c.quando!), fuso)} ${c.descricao} — ${c.contato_nome ?? "?"}${atrasado}`);
+    add(`#${c.codigo}`, `${quem} ${dataCurta(new Date(c.quando!), fuso)} ${c.descricao} — ${c.contato_nome ?? "?"}${atrasado}`);
   }
-  for (const c of dia.semData) add(`#${c.id}`, `[promessa sem data] ${c.descricao} — ${c.contato_nome ?? "?"}`);
+  for (const c of dia.semData) add(`#${c.codigo}`, `[promessa sem data] ${c.descricao} — ${c.contato_nome ?? "?"}`);
   // Quem ficou para trás tem seção própria no cartão, montada dos dados: aqui só os recentes.
   esperandoRecente(dia).forEach((e, i) =>
     add(`W${i + 1}`, `[WhatsApp, espera resposta desde ${dataCurta(new Date(e.quando), fuso)}] ${e.nome}: ${e.situacao || `"${e.ultima.slice(0, 160)}"`}`),
@@ -101,7 +101,7 @@ function planoSemModelo(dia: Dia, dono: string, fuso: string): Plano {
   const precisa = [
     ...(dia.koreos?.tarefasHoje ?? []).map((t, i) => ({ ref: `T${i + 1}`, titulo: t.titulo, frase: `Tarefa do projeto ${t.projeto} no KoreOS, prazo hoje.` })),
     ...(dia.koreos?.contasHoje ?? []).map((l, i) => ({ ref: `F${i + 1}`, titulo: `${l.tipo === "RECEITA" ? "Receber" : "Pagar"} ${l.valor}`, frase: `${l.descricao}, vence hoje no KoreOS.` })),
-    ...dia.comData.filter((c) => c.responsavel !== "contato").map((c) => ({ ref: `#${c.id}`, titulo: c.descricao, frase: `Combinado com ${c.contato_nome ?? "?"}, ${dataCurta(new Date(c.quando!), fuso)}.` })),
+    ...dia.comData.filter((c) => c.responsavel !== "contato").map((c) => ({ ref: `#${c.codigo}`, titulo: c.descricao, frase: `Combinado com ${c.contato_nome ?? "?"}, ${dataCurta(new Date(c.quando!), fuso)}.` })),
     ...((dia.koreos?.tarefasAtrasadas.length ?? 0) > 0
       ? [{ ref: "TA1", titulo: dia.koreos!.tarefasAtrasadas.length === 1 ? "1 tarefa atrasada no KoreOS" : `${dia.koreos!.tarefasAtrasadas.length} tarefas atrasadas no KoreOS`, frase: dia.koreos!.tarefasAtrasadas.slice(0, 3).map((t) => `${t.titulo} (${t.projeto})`).join("; ") + "." }]
       : []),

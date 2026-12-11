@@ -38,7 +38,7 @@ describe.skipIf(!URL_TESTE)("telas novas: /app/*", () => {
   });
 
   it("Agora traz rascunho para aprovar e quem espera resposta", async () => {
-    await repo.criarRascunho(db, ANA, "Oi Ana, te mando hoje à tarde.", "teste");
+    (await repo.criarRascunho(db, ANA, "Oi Ana, te mando hoje à tarde.", "teste")).id;
     const r = (await get("/app/agora")).json();
     expect(r.rascunhos[0]).toMatchObject({ nome: "Ana", texto: "Oi Ana, te mando hoje à tarde.", ultima_dele: "consegue me mandar o orçamento?" });
     expect(r.esperando[0]).toMatchObject({ nome: "Ana", situacao: "pediu o orçamento" });
@@ -54,7 +54,7 @@ describe.skipIf(!URL_TESTE)("telas novas: /app/*", () => {
   });
 
   it("Atividade diz por onde cada envio saiu; ação vai para o painel de sempre", async () => {
-    const id = await repo.criarRascunho(db, ANA, "Enviado pelo agente", "pelo Claude Code");
+    const id = (await repo.criarRascunho(db, ANA, "Enviado pelo agente", "pelo Claude Code")).id;
     await db.query("UPDATE rascunhos SET status = 'enviado', decidido_em = now() WHERE id = $1", [id]);
     expect((await get("/app/atividade")).json().enviados[0]).toMatchObject({ nome: "Ana", caminho: "agente" });
     const r = await app().inject({ method: "POST", url: "/app/acao", headers: { authorization: `Bearer ${TOKEN}` }, payload: { acao: "enviar", id: "3" } });

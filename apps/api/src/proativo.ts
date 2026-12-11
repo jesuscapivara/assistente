@@ -117,8 +117,8 @@ export async function vespera(deps: Pick<DepsProativo, "db" | "fuso" | "avisar">
   let fim = amanha;
   do fim = meiaNoiteEm(relogio(new Date(fim.getTime() + 86400_000 + 3600_000), deps.fuso).dia, deps.fuso);
   while (!ehDiaUtil(new Date(fim.getTime() - 3600_000), deps.fuso));
-  const r = await deps.db.query<{ id: number; descricao: string; quando: Date; responsavel: string; contato: string }>(
-    `SELECT k.id, k.descricao, k.quando, k.responsavel, ${repo.NOME_SQL} AS contato
+  const r = await deps.db.query<{ id: number; codigo: number; descricao: string; quando: Date; responsavel: string; contato: string }>(
+    `SELECT k.id, k.codigo, k.descricao, k.quando, k.responsavel, ${repo.NOME_SQL} AS contato
        FROM compromissos k JOIN contatos c ON c.jid = k.chat_jid
       WHERE k.status IN ('sugerido', 'confirmado') AND NOT c.excluido AND k.quando >= $1 AND k.quando < $2
       ORDER BY k.quando`,
@@ -129,7 +129,7 @@ export async function vespera(deps: Pick<DepsProativo, "db" | "fuso" | "avisar">
     if (!(await repo.alertaNovo(deps.db, `vespera:${k.id}:${new Date(k.quando).toISOString()}`))) continue;
     const q = dataCurta(new Date(k.quando), deps.fuso);
     linhasNovas.push(
-      k.responsavel === "contato" ? `• ${q} — *${k.contato}* ficou de: ${k.descricao} · #${k.id}` : `• ${q} — ${k.descricao} (${k.contato}) · #${k.id}`,
+      k.responsavel === "contato" ? `• ${q} — *${k.contato}* ficou de: ${k.descricao} · #${k.codigo}` : `• ${q} — ${k.descricao} (${k.contato}) · #${k.codigo}`,
     );
   }
   if (!linhasNovas.length) return 0;
@@ -146,7 +146,7 @@ export async function fimDoDia(deps: DepsProativo, agora = new Date()): Promise<
   );
   if (abertos.length) {
     await deps.avisar(
-      `🕕 Ainda aberto de hoje:\n${abertos.map((k) => `#${k.id} ${k.descricao} (${k.contato_nome ?? "?"})`).join("\n")}\n\n_feito N · ignora N_`,
+      `🕕 Ainda aberto de hoje:\n${abertos.map((k) => `#${k.codigo} ${k.descricao} (${k.contato_nome ?? "?"})`).join("\n")}\n\n_feito N · ignora N_`,
     );
   }
   return abertos.length;
@@ -346,7 +346,7 @@ export async function relatorioDaSemana(deps: Pick<DepsProativo, "db" | "fuso" |
   if (esperando.length) proxima.push(["⏳ *Esperando você*", ...esperando.map((e, k) => `*${itens[k].letra}.* ${e.nome} — ${quando(e.quando)}`)].join("\n"));
   if (orcamentos.length)
     proxima.push(["💼 *Orçamentos parados*", ...orcamentos.map((o, k) => `*${itens[esperando.length + k].letra}.* ${o.nome} — há ${o.dias} dias`)].join("\n"));
-  if (atrasados.length) proxima.push(["⚠️ *Atrasados*", ...atrasados.slice(0, 3).map((k) => `#${k.id} ${k.descricao} (${k.contato_nome ?? "?"})`)].join("\n"));
+  if (atrasados.length) proxima.push(["⚠️ *Atrasados*", ...atrasados.slice(0, 3).map((k) => `#${k.codigo} ${k.descricao} (${k.contato_nome ?? "?"})`)].join("\n"));
   if (sumidos.length) proxima.push(`❄️ *Esfriaram:* ${sumidos.map((x) => `${x.nome} (${x.dias} dias)`).join(", ")}`);
   if (datas.length)
     proxima.push(`🎂 *Datas:* ${datas.map((x) => `${String(x.dia).padStart(2, "0")}/${String(x.mes).padStart(2, "0")} ${x.descricao} — ${x.nome}`).join(" · ")}`);
@@ -369,8 +369,8 @@ export async function relatorioDaSemana(deps: Pick<DepsProativo, "db" | "fuso" |
  * Sem isto, a promessa só aparecia no resumo da manhã e na lista das 18h.
  */
 export async function lembretesNaHora(deps: Pick<DepsProativo, "db" | "fuso" | "avisar">, antecedenciaMin: number, agora = new Date()): Promise<number> {
-  const r = await deps.db.query<{ id: number; descricao: string; quando: Date; contato: string }>(
-    `SELECT k.id, k.descricao, k.quando, ${repo.NOME_SQL} AS contato
+  const r = await deps.db.query<{ id: number; codigo: number; descricao: string; quando: Date; contato: string }>(
+    `SELECT k.id, k.codigo, k.descricao, k.quando, ${repo.NOME_SQL} AS contato
      FROM compromissos k JOIN contatos c ON c.jid = k.chat_jid
      WHERE k.status IN ('sugerido', 'confirmado') AND k.responsavel <> 'contato' AND NOT c.excluido
        AND k.quando > $1 AND k.quando <= $1 + make_interval(mins => $2)
@@ -382,7 +382,7 @@ export async function lembretesNaHora(deps: Pick<DepsProativo, "db" | "fuso" | "
     // A chave leva o horário: adiado para outro dia, avisa de novo no dia novo.
     if (!(await repo.alertaNovo(deps.db, `lembrete:${k.id}:${new Date(k.quando).toISOString()}`))) continue;
     const { hora } = relogio(new Date(k.quando), deps.fuso);
-    await deps.avisar(`⏰ ${hora} — ${k.descricao} (${k.contato}) · #${k.id}\n_feito ${k.id} · ignora ${k.id}_`);
+    await deps.avisar(`⏰ ${hora} — ${k.descricao} (${k.contato}) · #${k.codigo}\n_feito ${k.codigo} · ignora ${k.codigo}_`);
     feitos++;
   }
   return feitos;

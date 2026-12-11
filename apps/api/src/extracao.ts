@@ -131,15 +131,15 @@ export async function extrairChat(deps: DepsExtracao, jid: string): Promise<void
     const valida = quando && !Number.isNaN(quando.getTime()) ? quando : null;
     // No banco o dono continua sendo "eu" (é o que o agente e o painel já leem).
     const responsavel = c.quem_faz === "dono" ? "eu" : c.quem_faz;
-    const id = await repo.criarCompromisso(db, {
+    const criado = await repo.criarCompromisso(db, {
       chatJid: jid,
       descricao: c.descricao,
       quando: valida,
       responsavel,
       mensagemId: novas[novas.length - 1].id,
     });
-    if (id && valida && responsavel !== "contato" && valida.getTime() - agora.getTime() < AVISO_HORAS * 3600_000) {
-      avisos.push(`#${id} ${c.descricao} — ${dataCurta(valida, deps.fuso)} (${nome})`);
+    if (criado && valida && responsavel !== "contato" && valida.getTime() - agora.getTime() < AVISO_HORAS * 3600_000) {
+      avisos.push(`#${criado.codigo} ${c.descricao} — ${dataCurta(valida, deps.fuso)} (${nome})`);
     }
   }
   const ultima = novas[novas.length - 1];

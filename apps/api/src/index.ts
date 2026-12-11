@@ -261,7 +261,8 @@ async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "
   );
   if (!r) return;
   if ("enviar" in r) {
-    const rasc = await repo.lerRascunho(db, r.enviar);
+    // O rodapé leva o número curto (migration 025).
+    const rasc = await repo.rascunhoPorCodigo(db, r.enviar);
     if (rasc?.status !== "aguardando") return;
     const c = await repo.lerContato(db, rasc.chat_jid);
     await avisar(`Envio o #${r.enviar}${c ? ` para *${repo.nomeDe(c)}*` : ""} em 10 s. Tire a reação ou reaja 👎 para cancelar.`);
@@ -275,8 +276,10 @@ async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "
   }
   if ("comando" in r && !r.comando.startsWith("feito ")) return comando(r.comando, true);
   if ("comando" in r) {
-    const id = Number(r.comando.split(" ")[1]);
-    if (await repo.concluirPorReacao(db, id)) await avisar(`✅ #${id} feito.`);
+    // O lembrete leva o número curto (migration 025); por dentro, vale o id.
+    const codigo = Number(r.comando.split(" ")[1]);
+    const k = await repo.compromissoPorCodigo(db, codigo);
+    if (k && (await repo.concluirPorReacao(db, k.id))) await avisar(`✅ #${codigo} feito.`);
     return;
   }
   // Sem número de exemplo: este aviso também fica guardado e não pode parecer lembrete.
@@ -341,7 +344,7 @@ async function enviarResumo(): Promise<void> {
       // O painel reaproveita a frase do dia, sem chamar o modelo de novo.
       await gravarEstado(db, "manchete", JSON.stringify({ dia: relogio(dia.agora, cfg.FUSO).dia, texto: plano.manchete })).catch(() => undefined);
       const png = await desenharCartao(dia, plano, cfg.FUSO, pauta);
-      const compromissos = [...dia.comData, ...dia.semData].map((c) => `#${c.id} ${c.descricao}`).slice(0, 8);
+      const compromissos = [...dia.comData, ...dia.semData].map((c) => `#${c.codigo} ${c.descricao}`).slice(0, 8);
       const comLetra = [...pauta.precisa, ...pauta.ficou].filter((x) => x.letra);
       const legenda = [
         `🤖 ${plano.manchete}`,
