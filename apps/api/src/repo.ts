@@ -681,6 +681,43 @@ export async function criarRascunho(
   return r.rows[0];
 }
 
+/**
+ * Rascunho pedido pelo dono para uma conversa que já tem um esperando: o novo toma o lugar do antigo
+ * (mesmo número), em vez de somar outro. Sem isso, cada "muda tal coisa" virava um rascunho novo e os
+ * antigos ficavam pendentes para sempre (Lucas, 11/12/2026). Os outros que ainda esperam na mesma
+ * conversa são descartados junto, que eram versões velhas do mesmo pedido.
+ *
+ * Fica fora o rascunho de anexo diferente: foto e texto para a mesma pessoa são duas mensagens. O texto mudou, então o
+ * agendamento do dono e o prazo de veto da autonomia caem, como no `ajusta`.
+ */
+export async function substituirOuCriarRascunho(
+  db: Db,
+  chatJid: string,
+  texto: string,
+  pedido: string,
+  anexoId: number | null = null,
+): Promise<{ id: number; codigo: number; substituiu: boolean }> {
+  const r = await db.query<{ id: number; codigo: number }>(
+    `UPDATE rascunhos SET texto = $2, pedido = $3, enviar_em = NULL, envio_dono_em = NULL, ajustado = TRUE
+     WHERE id = (SELECT id FROM rascunhos
+                 WHERE chat_jid = $1 AND status = 'aguardando'
+                   AND anexo_id IS NOT DISTINCT FROM $4::int
+                 ORDER BY id DESC LIMIT 1 FOR UPDATE)
+       AND status = 'aguardando'
+     RETURNING id, codigo`,
+    [chatJid, texto, pedido, anexoId],
+  );
+  const achado = r.rows[0];
+  if (!achado) return { ...(await criarRascunho(db, chatJid, texto, pedido, anexoId)), substituiu: false };
+  await db.query(
+    `UPDATE rascunhos SET status = 'descartado', decidido_em = now(), enviar_em = NULL, envio_dono_em = NULL
+     WHERE chat_jid = $1 AND status = 'aguardando' AND id < $2
+       AND anexo_id IS NOT DISTINCT FROM $3::int`,
+    [chatJid, achado.id, anexoId],
+  );
+  return { ...achado, substituiu: true };
+}
+
 export interface Anexo {
   id: number;
   nome: string;

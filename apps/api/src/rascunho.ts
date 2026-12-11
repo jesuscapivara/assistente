@@ -66,11 +66,16 @@ export function rodapeDoRascunho(codigo: number): string {
   return `\`ok ${codigo}\` envia · \`ajusta ${codigo} <o quê>\` · \`descarta ${codigo}\``;
 }
 
-/** Cria o rascunho e manda a prévia para o dono aprovar. Devolve o número curto (o que ele digita). */
+/**
+ * Escreve o rascunho e manda a prévia para o dono aprovar. Devolve o número curto (o que ele digita).
+ * Se a conversa já tinha um rascunho esperando, o novo toma o lugar dele com o mesmo número
+ * (`substituirOuCriarRascunho`): pedir de novo é mudar o pedido, não somar outro.
+ */
 export async function proporResposta(deps: DepsRascunho, jid: string, pedido: string): Promise<number> {
   const texto = await escreverRascunho(deps, jid, pedido);
-  const { codigo } = await repo.criarRascunho(deps.db, jid, texto, pedido);
+  const { codigo, substituiu } = await repo.substituirOuCriarRascunho(deps.db, jid, texto, pedido);
   const contato = await repo.lerContato(deps.db, jid);
-  await deps.avisar(previa(codigo, contato ? repo.nomeDe(contato) : jid, texto));
+  const p = previa(codigo, contato ? repo.nomeDe(contato) : jid, texto);
+  await deps.avisar(substituiu ? p.replace(/^✉️ Rascunho #\d+/, `✉️ Rascunho #${codigo} atualizado (substitui o anterior)`) : p);
   return codigo;
 }
