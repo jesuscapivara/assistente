@@ -2,6 +2,18 @@
 
 O histórico até a 1.23.1 está no `git log`. Daqui para frente, cada versão tem uma entrada aqui.
 
+## Ainda sem versão · 11/12/2026 · Rascunho corrigido não vira outro
+
+Pedir de novo uma mensagem para a mesma conversa (`manda X pra fulano`, depois `muda tal coisa`) criava um
+rascunho novo a cada vez, e os antigos ficavam pendentes para sempre.
+
+- `repo.substituirOuCriarRascunho`: se a conversa já tem um rascunho esperando, o texto novo toma o lugar dele
+  com o mesmo número, e as versões mais velhas da mesma conversa são descartadas. O agendamento do dono e o
+  prazo de veto caem, como no `ajusta`.
+- Vale para o pedido pelo chat (`proporResposta`: responder, cobrar, letra do resumo, agente) e para o
+  `preparar_mensagem` do MCP, que ganha `separado: true` para quando o dono quer mesmo uma mensagem a mais.
+- Ficam de fora o rascunho da conversa delegada e o de anexo diferente (foto e texto são duas mensagens).
+
 ## Ainda sem versão · 10/12/2026 · Códigos curtos
 
 O número de rascunho e de compromisso que o dono digita (`ok P5`, `feito E3`) voltou a ser pequeno.

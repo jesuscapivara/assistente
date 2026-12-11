@@ -793,7 +793,7 @@ const FERRAMENTAS = [
   }),
   ferramenta({
     nome: "preparar_mensagem",
-    descricao: "Grava o rascunho de uma mensagem do dono para uma pessoa, grupo ou canal do WhatsApp, sem enviar; com `anexo` (o id devolvido pelo POST /arquivo), o arquivo vai junto e o texto é a legenda. Em canal, o anexo só pode ser imagem, vídeo ou áudio. Devolve o #id, o destino, o texto e o anexo, para mostrar ao dono antes de enviar_rascunho.",
+    descricao: "Grava o rascunho de uma mensagem do dono para uma pessoa, grupo ou canal do WhatsApp, sem enviar; com `anexo` (o id devolvido pelo POST /arquivo), o arquivo vai junto e o texto é a legenda. Em canal, o anexo só pode ser imagem, vídeo ou áudio. Devolve o #id, o destino, o texto e o anexo, para mostrar ao dono antes de enviar_rascunho. Se a conversa já tem um rascunho esperando, o novo texto o substitui e mantém o #: para corrigir, chame de novo com o texto inteiro; `separado: true` só para uma mensagem a mais.",
     envia: true,
     entrada: z.object({
       contato: z
@@ -802,8 +802,12 @@ const FERRAMENTAS = [
         .describe("nome da pessoa, do grupo ou do canal, o jid, ou o número com DDD (ex.: 65 99999-9999) para começar conversa com quem ainda não tem"),
       texto: z.string().max(4000).default("").describe("a mensagem; com anexo, a legenda (pode ficar vazia)"),
       anexo: z.number().int().positive().optional().describe("id do arquivo enviado antes por POST /arquivo"),
+      separado: z
+        .boolean()
+        .default(false)
+        .describe("true só quando o dono quer uma mensagem a mais, além do rascunho que já espera para essa conversa; sem isso, o novo texto substitui aquele rascunho e fica com o mesmo #"),
     }),
-    async rodar({ contato, texto, anexo }, deps) {
+    async rodar({ contato, texto, anexo, separado }, deps) {
       if (!texto.trim() && !anexo) return "Falta o texto (ou um anexo).";
       const arquivo = anexo ? await repo.descreverAnexo(deps.db, anexo) : null;
       if (anexo && !arquivo) return `Anexo ${anexo} não existe: suba o arquivo de novo por POST /arquivo.`;
@@ -821,10 +825,14 @@ const FERRAMENTAS = [
       const disparo = await motivoDeDisparo(deps.db, c.jid, texto.trim(), undefined, deps.disparoFora);
       if (disparo) return disparo;
       // O #N devolvido é o número curto (migration 026): o mesmo que o dono vê e que enviar_rascunho recebe.
-      const { codigo: id } = await repo.criarRascunho(deps.db, c.jid, texto.trim(), "pelo Claude Code", anexo ?? null);
+      // Pedir de novo para a mesma conversa é corrigir o rascunho, não somar outro (Lucas, 11/12/2026):
+      // o texto novo fica no lugar do que esperava, com o mesmo #, e as versões velhas saem.
+      const { codigo: id, substituiu } = separado
+        ? { ...(await repo.criarRascunho(deps.db, c.jid, texto.trim(), "pelo Claude Code", anexo ?? null)), substituiu: false }
+        : await repo.substituirOuCriarRascunho(deps.db, c.jid, texto.trim(), "pelo Claude Code", anexo ?? null);
       const nome = repo.nomeDe(c);
       const clipe = arquivo ? `📎 ${arquivo.nome} (${tamanho(arquivo.tamanho)})${texto.trim() ? "\n" : ""}` : "";
-      const destino = c.canal ? `Publicação #${id} no canal ${nome}` : `Rascunho #${id} para ${nome}`;
+      const destino = `${c.canal ? `Publicação #${id} no canal ${nome}` : `Rascunho #${id} para ${nome}`}${substituiu ? " (atualizado: substitui o anterior)" : ""}`;
       // Aparece no canal do dono também: ele vê o que está para sair e pode mandar ok ou vetar de lá.
       // Rascunho para pessoa leva o rodapé (ok · ajusta · descarta): o dono pode aprovar com 👍 no
       // WhatsApp. Publicação em canal não: é pública, e um toque por engano não pode publicar.

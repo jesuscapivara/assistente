@@ -71,4 +71,31 @@ describe.skipIf(!URL_TESTE)("códigos curtos", () => {
     expect(new Set(criados.map((r) => r.codigo)).size).toBe(8);
     expect(Math.max(...criados.map((r) => r.codigo))).toBe(8);
   });
+
+  it("pedido novo para a mesma conversa substitui o rascunho que esperava, com o mesmo número", async () => {
+    const BIA = "5565999990002@s.whatsapp.net";
+    await db.query("INSERT INTO contatos (jid, nome) VALUES ($1, 'Bia')", [BIA]);
+    // Fantasmas de antes da correção: dois esperando para a Ana.
+    const velho1 = await repo.criarRascunho(db, ANA, "v1", "");
+    const velho2 = await repo.criarRascunho(db, ANA, "v2", "");
+    const daBia = await repo.criarRascunho(db, BIA, "oi Bia", "");
+    await db.query("UPDATE rascunhos SET envio_dono_em = now() + interval '1 hour' WHERE id = $1", [velho2.id]);
+
+    const novo = await repo.substituirOuCriarRascunho(db, ANA, "v3", "pedido");
+    expect(novo).toMatchObject({ id: velho2.id, codigo: velho2.codigo, substituiu: true });
+    const linhas = (await db.query("SELECT id, texto, status, envio_dono_em FROM rascunhos ORDER BY id")).rows;
+    expect(linhas.find((r) => r.id === velho2.id)).toMatchObject({ texto: "v3", status: "aguardando", envio_dono_em: null });
+    expect(linhas.find((r) => r.id === velho1.id)?.status).toBe("descartado");
+    expect(linhas.find((r) => r.id === daBia.id)?.status).toBe("aguardando");
+
+    // Com anexo é outra mensagem: não toca no rascunho de texto.
+    const anexo = await repo.criarAnexo(db, { nome: "a.pdf", mimetype: "application/pdf", dados: Buffer.from("x") });
+    const comAnexo = await repo.substituirOuCriarRascunho(db, ANA, "segue", "", anexo);
+    expect(comAnexo.substituiu).toBe(false);
+    expect((await repo.lerRascunho(db, velho2.id))?.status).toBe("aguardando");
+
+    // Sem nenhum esperando, cria.
+    await repo.decidirRascunho(db, velho2.id, "enviado");
+    expect((await repo.substituirOuCriarRascunho(db, ANA, "v4", "")).substituiu).toBe(false);
+  });
 });
