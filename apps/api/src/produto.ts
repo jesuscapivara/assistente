@@ -2188,7 +2188,7 @@ const frota = criarFrota({
 });
 
 const central = criarCentralDeAvisos({
-  porGrupo: (id, texto) => frota.enviar(id, texto),
+  porGrupo: (id, texto, mencionar) => frota.enviar(id, texto, mencionar),
   grupoDe: async (id) => {
     const r = await db.query<{ grupo_teo: string | null; grupo_erro: string | null; numero: string | null }>(
       "SELECT a.grupo_teo, a.grupo_erro, f.numero FROM assistentes a LEFT JOIN frota f ON f.id = a.frota_id WHERE a.id = $1",

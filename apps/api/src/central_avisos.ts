@@ -21,6 +21,28 @@ import { criarEvolution } from "./whatsapp/evolution.js";
 
 export type Canal = "grupo" | "telegram" | "push" | "whatsapp";
 
+/**
+ * Aviso que pede ação do dono: no grupo 🤖 Teo ele vem com menção, que toca mesmo com o grupo
+ * silenciado (pedido do Lucas, 11/12/2026). Resumo, rotina e resposta ao que ele acabou de pedir
+ * vão sem, senão a menção vira barulho e perde o efeito. Reconhecido pelas marcas fixas de cada
+ * aviso: o rodapé do rascunho (rascunho.ts, autonomia.ts), a resposta vigiada e a pessoa
+ * importante (vigia.ts), o golpe, o prazo e o lembrete (proativo.ts).
+ */
+export function pedeAcao(texto: string): boolean {
+  return [
+    /`ok [A-Z]?\d+` envia/, // rascunho esperando o ok
+    /_veta [A-Z]?\d+ · /, // autonomia: sai sozinho se ninguém vetar
+    /💬 \*[^*]+\* respondeu/, // conversa vigiada
+    /📧 Resposta no e-mail/,
+    /⭐/, // pessoa importante (e a que espera resposta)
+    /pode ser golpe/,
+    /🔔 \*Vence/, // prazo de amanhã
+    /⏰ .*_feito [A-Z]?\d+/s, // lembrete na hora
+    /📅 Em \d+ min/, // reunião daqui a pouco
+    /se desconectou do/, // WhatsApp caiu: sem reconectar, o Teo para
+  ].some((re) => re.test(texto));
+}
+
 export interface OpcoesCentral {
   db: Db;
   cofre: Cofre;
@@ -36,7 +58,7 @@ export interface OpcoesCentral {
    * O grupo "🤖 Teo" da pessoa, pelo número da frota (frota.ts). Vem antes dos outros canais:
    * toca no WhatsApp, onde a pessoa já está. False: sem grupo, número fora ou teto.
    */
-  porGrupo?(assistenteId: string, texto: string): Promise<boolean>;
+  porGrupo?(assistenteId: string, texto: string, mencionar?: boolean): Promise<boolean>;
   /** O grupo e o número do Teo da pessoa, para a tela de avisos. */
   grupoDe?(assistenteId: string): Promise<{ ligado: boolean; numero: string | null; erro: string | null }>;
 }
@@ -169,7 +191,7 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
       );
       const d = r.rows[0];
       if (!d) return [];
-      if (o.porGrupo && (await o.porGrupo(assistenteId, a.texto).catch((err) => (o.log.warn({ err: String(err).slice(0, 200) }, "aviso pelo grupo falhou"), false))))
+      if (o.porGrupo && (await o.porGrupo(assistenteId, a.texto, pedeAcao(a.texto)).catch((err) => (o.log.warn({ err: String(err).slice(0, 200) }, "aviso pelo grupo falhou"), false))))
         return ["grupo"];
       if (d.telegram_chat_id && (await porTelegram(d.telegram_chat_id, a.texto, a.png).catch((err) => (o.log.warn({ err: String(err).slice(0, 200) }, "aviso pelo Telegram falhou"), false))))
         return ["telegram"];

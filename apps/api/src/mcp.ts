@@ -34,6 +34,7 @@ import { avisoDeAudioSemTexto, transcreverPendentes, type Transcrever } from "./
 import { fotoDeGrupo, LADO_FOTO } from "./foto_grupo.js";
 import { adicionarInteresse, descreverInteresse, lerValor, listarInteresses, removerInteresse, textoDosInteresses, ultimasOfertas } from "./ofertas.js";
 import * as repo from "./repo.js";
+import { mencoesNoGrupo } from "./mencoes.js";
 import { agendarEnvioDoDono, desagendarEnvioDoDono, horarioInvalido, quandoPorExtenso } from "./envio_agendado.js";
 import { conversasParaEstudar } from "./estudo.js";
 import { buscarChatsTelegram, marcarPromoTelegramPeloNome } from "./telegram_conta.js";
@@ -793,7 +794,7 @@ const FERRAMENTAS = [
   }),
   ferramenta({
     nome: "preparar_mensagem",
-    descricao: "Grava o rascunho de uma mensagem do dono para uma pessoa, grupo ou canal do WhatsApp, sem enviar; com `anexo` (o id devolvido pelo POST /arquivo), o arquivo vai junto e o texto é a legenda. Em canal, o anexo só pode ser imagem, vídeo ou áudio. Devolve o #id, o destino, o texto e o anexo, para mostrar ao dono antes de enviar_rascunho. Se a conversa já tem um rascunho esperando, o novo texto o substitui e mantém o #: para corrigir, chame de novo com o texto inteiro; `separado: true` só para uma mensagem a mais.",
+    descricao: "Grava o rascunho de uma mensagem do dono para uma pessoa, grupo ou canal do WhatsApp, sem enviar; com `anexo` (o id devolvido pelo POST /arquivo), o arquivo vai junto e o texto é a legenda. Em canal, o anexo só pode ser imagem, vídeo ou áudio. Devolve o #id, o destino, o texto e o anexo, para mostrar ao dono antes de enviar_rascunho. Em grupo, @Nome (como o dono chama a pessoa) ou @número marca a pessoa de verdade, e @todos marca o grupo; a resposta diz quem vai ser marcado. Se a conversa já tem um rascunho esperando, o novo texto o substitui e mantém o #: para corrigir, chame de novo com o texto inteiro; `separado: true` só para uma mensagem a mais.",
     envia: true,
     entrada: z.object({
       contato: z
@@ -837,8 +838,19 @@ const FERRAMENTAS = [
       // Rascunho para pessoa leva o rodapé (ok · ajusta · descarta): o dono pode aprovar com 👍 no
       // WhatsApp. Publicação em canal não: é pública, e um toque por engano não pode publicar.
       await deps.envio!.avisar(`${destino}, preparado pelo Claude Code:\n\n${clipe}${texto.trim()}${c.canal ? "" : `\n\n${rodapeDoRascunho(id)}`}`);
+      // Em grupo, diz quem o "@Nome" vai marcar de verdade (mencoes.ts), para o dono conferir antes do sim.
+      const mencao = c.jid.endsWith("@g.us") && !arquivo
+        ? await mencoesNoGrupo(deps.db, deps.envio!.evolution, c.jid, texto.trim()).catch(() => null)
+        : null;
+      const sobreMencao = mencao
+        ? [
+            mencao.marcados.length ? `Vai marcar: ${mencao.marcados.join(", ")}.` : "",
+            mencao.mencoes.todos ? "Vai marcar o grupo inteiro." : "",
+            mencao.semPessoa.length ? `Não achei uma pessoa só no grupo para: ${mencao.semPessoa.map((n) => `@${n}`).join(", ")} (fica como texto; use o número com @ ou o nome mais completo).` : "",
+          ].filter(Boolean).join(" ")
+        : "";
       const publico = c.canal ? " (público: todos os seguidores do canal veem)" : `${marca(c)}${conversaNova}`;
-      return `${destino}${publico} [${c.jid}]:\n\n${clipe}${texto.trim()}\n\nMostre ao dono e só chame enviar_rascunho(${id}) depois do sim dele.`;
+      return `${destino}${publico} [${c.jid}]:\n\n${clipe}${texto.trim()}\n\n${sobreMencao ? `${sobreMencao}\n\n` : ""}Mostre ao dono e só chame enviar_rascunho(${id}) depois do sim dele.`;
     },
   }),
   ferramenta({
