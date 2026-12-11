@@ -79,12 +79,17 @@ export async function ligarContaTelegram(o: {
   aoOferta(chatId: string, nome: string, texto: string): Promise<void>;
   log(o: object, t: string): void;
 }): Promise<() => Promise<void>> {
-  // Logger próprio só com erro: o padrão do GramJS escreve cada reconexão no stdout.
+  // Logger mudo: o padrão do GramJS escreve cada reconexão no stdout, e no nível de erro ainda
+  // jogava no stderr o "TIMEOUT" do ping, que ele mesmo resolve reconectando, e isso virava alerta
+  // (11/12/2026). Os erros chegam pelo onError abaixo, que deixa esse de fora.
   const cliente = new tg.TelegramClient(new StringSession(o.sessao), o.apiId, o.apiHash, {
     connectionRetries: 10,
     autoReconnect: true,
-    baseLogger: new Logger(LogLevel.ERROR),
+    baseLogger: new Logger(LogLevel.NONE),
   });
+  cliente.onError = async (err: Error) => {
+    if (err?.message !== "TIMEOUT") o.log({ err: String(err).slice(0, 200) }, "telegram: erro na conexão");
+  };
   await cliente.connect();
   if (!(await cliente.checkAuthorization())) throw new Error("sessão do Telegram inválida: rode scripts/telegram-login.mjs de novo");
 

@@ -241,6 +241,7 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
       const f = o.fetcher ?? fetch;
       let ativo = true;
       let offset = 0;
+      let falhasSeguidas = 0;
       const responder = (chatId: string, texto: string) => criarTelegram(tg.token, chatId, o.fetcher).enviarTexto(texto).catch(() => undefined);
       void (async () => {
         while (ativo) {
@@ -252,6 +253,7 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
               signal: AbortSignal.timeout(65_000),
             });
             const j = (await res.json()) as { ok: boolean; result?: any[] };
+            falhasSeguidas = 0;
             for (const u of j.result ?? []) {
               offset = u.update_id + 1;
               const m = u.message;
@@ -289,7 +291,10 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
               }
             }
           } catch (err) {
-            o.log.warn({ err: String(err).replace(tg.token, "***").slice(0, 200) }, `Telegram do ${MARCA.nome}: leitura falhou, tento de novo`);
+            // A conexão longa cai sozinha de tempos em tempos (rede da VM, ~60 por dia) e a próxima volta
+            // do ponto em que parou: só vira aviso quando falha seguido, que aí é o Telegram fora mesmo.
+            if (++falhasSeguidas >= 3)
+              o.log.warn({ err: String(err).replace(tg.token, "***").slice(0, 200), seguidas: falhasSeguidas }, `Telegram do ${MARCA.nome}: leitura falhou, tento de novo`);
             await new Promise((r) => setTimeout(r, 10_000));
           }
         }

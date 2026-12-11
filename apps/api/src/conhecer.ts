@@ -13,7 +13,9 @@ export interface DepsConhecer {
 }
 
 const FichaSchema = z.object({
-  relacao: z.enum(["cliente", "familia", "amigo", "trabalho", "fornecedor", "outro"]),
+  // O modelo às vezes devolve um valor fora da lista ("ficha falhou", 10 vezes até 11/12/2026, uma conta nova
+  // inteira sem ficha): fora da lista vira "outro", em vez de perder a ficha toda.
+  relacao: z.enum(["cliente", "familia", "amigo", "trabalho", "fornecedor", "outro"]).catch("outro"),
   resumo: z.string().describe("Quem é a pessoa para o dono, em uma ou duas frases"),
   tom: z
     .string()
