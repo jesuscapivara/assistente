@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "teo": {
+      "type": "streamable-http",
+      "url": "https://teo.koreos.pro/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://teo.koreos.pro/conectar-agente",
+            "tokenUrl": "https://teo.koreos.pro/oauth/token",
+            "registrationUrl": "https://teo.koreos.pro/oauth/register",
+            "resource": "https://teo.koreos.pro/mcp",
+            "client": {
+              "mode": "dcr"
+            },
+            "baseScopes": [
+              "mcp",
+              "offline_access"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

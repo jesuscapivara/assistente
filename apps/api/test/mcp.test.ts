@@ -152,6 +152,20 @@ describe("protocolo do MCP", () => {
     expect(lista.some((t: any) => /envi|respond|propor/.test(t.name))).toBe(false);
   });
 
+  it("toda ferramenta traz as três anotações explícitas (exigência do diretório da OpenAI)", async () => {
+    const comEnvio = servidor({} as Db, new EnvioFalso());
+    const lista = (await chamar(comEnvio, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json().result.tools;
+    for (const t of lista) {
+      for (const h of ["readOnlyHint", "destructiveHint", "openWorldHint"]) expect(typeof t.annotations[h], `${t.name}.${h}`).toBe("boolean");
+      // Leitura nunca é irreversível nem fala com o mundo.
+      if (t.annotations.readOnlyHint) expect(t.annotations.destructiveHint || t.annotations.openWorldHint, t.name).toBe(false);
+    }
+    const porNome = new Map(lista.map((t: any) => [t.name, t.annotations]));
+    expect(porNome.get("enviar_rascunho")).toEqual({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
+    expect(porNome.get("preparar_mensagem")).toEqual({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
+    expect(porNome.get("sair_do_grupo")?.destructiveHint).toBe(true);
+  });
+
   it("com envio ligado, lista as ferramentas de envio sem a marca de leitura", async () => {
     const comEnvio = servidor({} as Db, new EnvioFalso());
     const lista = (await chamar(comEnvio, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json().result.tools;

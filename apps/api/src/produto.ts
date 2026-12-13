@@ -94,6 +94,8 @@ const cfg = z
     ASAAS_API_URL: z.string().url().default("https://api.asaas.com/v3"),
     // Mínimo de 32 (auditoria de 13/12/2026): token curto deixava forjar evento de pagamento.
     ASAAS_WEBHOOK_TOKEN: z.string().min(32).optional(),
+    // Desafio de domínio do diretório de plugins da OpenAI (o token vem no painel deles na hora de enviar).
+    OPENAI_APPS_CHALLENGE: z.string().optional(),
     TEO_PRECO_CENTAVOS: z.coerce.number().int().min(100).default(3900),
     // Sem teste grátis (decisão do Lucas): paga para usar, com garantia de reembolso.
     TEO_TESTE_DIAS: z.coerce.number().int().min(0).default(0),
@@ -929,6 +931,11 @@ function erroOAuth(reply: { code(n: number): { send(o: unknown): unknown } }, er
   app.log.error({ err: String(err).slice(0, 300) }, "erro no OAuth do MCP");
   return reply.code(500).send({ error: "server_error", error_description: "Erro interno." });
 }
+
+// Diretório de plugins da OpenAI: prova que o domínio do MCP é nosso. Texto puro, só o token.
+app.get("/.well-known/openai-apps-challenge", async (_req, reply) =>
+  cfg.OPENAI_APPS_CHALLENGE ? reply.type("text/plain").header("Cache-Control", "no-store").send(cfg.OPENAI_APPS_CHALLENGE.trim()) : reply.code(404).send(),
+);
 
 for (const caminho of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]) {
   app.get(caminho, async (_req, reply) => reply.header("Cache-Control", "public, max-age=300").send(metadadosDoRecurso(origem)));

@@ -2046,6 +2046,44 @@ async function registrarAcao(deps: DepsMcp, ferramenta: string, args: unknown, p
 }
 
 /** O nível que a ferramenta pede: enviar para fora, mudar o que o Teo guarda, ou só ler. */
+/**
+ * Anotações do MCP, as três explícitas em toda ferramenta (o diretório da OpenAI recusa sem elas, e o
+ * Claude e o ChatGPT usam para pedir confirmação). Pelas regras deles: irreversível inclui enviar
+ * mensagem, sair de grupo, tirar alguém e sobrescrever configuração ("dá para desfazer" não basta);
+ * mundo aberto é o que fala com outras pessoas ou com uma URL qualquer, não a conta privada do dono.
+ */
+const IRREVERSIVEIS = new Set([
+  "enviar_rascunho",
+  "sair_do_grupo",
+  "gerir_participantes",
+  "ajustar_grupo",
+  "regras_do_grupo",
+  "moderar_grupo",
+  "comunidade",
+  "remover_interesse",
+  "marcar_promocao",
+  "parar_vigia",
+  "configurar_webhook",
+]);
+const MUNDO_ABERTO = new Set([
+  "enviar_rascunho",
+  "agendar_envio",
+  "criar_grupo",
+  "ajustar_grupo",
+  "gerir_participantes",
+  "regras_do_grupo",
+  "sair_do_grupo",
+  "entrar_por_convite",
+  "comunidade",
+  "moderar_grupo",
+  "delegar_conversa",
+  "configurar_webhook",
+]);
+export function anotacoesDe(f: { nome: string; envia?: boolean; escreve?: boolean }): { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } {
+  const le = !f.envia && !f.escreve;
+  return { readOnlyHint: le, destructiveHint: !le && IRREVERSIVEIS.has(f.nome), openWorldHint: MUNDO_ABERTO.has(f.nome) };
+}
+
 function nivelDe(f: Ferramenta<z.ZodType>): Permissao {
   if (f.exige) return f.exige;
   if (f.nome === "preparar_mensagem") return "rascunhar";
@@ -2105,11 +2143,7 @@ export async function tratarMcp(p: Pedido, deps: DepsMcp, permissao: Permissao =
           description: f.descricao,
           inputSchema: z.toJSONSchema(f.entrada, { io: "input" }),
           ...(f.saida ? { outputSchema: z.toJSONSchema(f.saida, { io: "output" }) } : {}),
-          annotations: f.envia
-            ? { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
-            : f.escreve
-              ? { readOnlyHint: false, destructiveHint: f.nome === "marcar_promocao", openWorldHint: false }
-              : { readOnlyHint: true, openWorldHint: false },
+          annotations: anotacoesDe(f),
         })),
       });
     case "tools/call": {
