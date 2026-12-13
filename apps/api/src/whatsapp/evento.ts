@@ -23,6 +23,13 @@ export interface MensagemRecebida {
    * como LID, ou o LID quando veio como número. É o que junta as duas conversas.
    */
   jidAlternativo: string | null;
+  /**
+   * Encaminhada (contextInfo.isForwarded): no chat do dono, o texto é de terceiro mesmo tendo
+   * saído do número dele, e não pode virar comando (auditoria de 13/12/2026).
+   */
+  encaminhada?: boolean;
+  /** Tamanho que o WhatsApp declara para a mídia (fileLength), para recusar arquivo enorme antes de baixar. */
+  tamanho?: number;
 }
 
 type Obj = Record<string, unknown>;
@@ -76,6 +83,30 @@ function desembrulhar(msg: Obj): Obj {
     atual = dentro;
   }
   return atual;
+}
+
+const TIPOS_COM_CONTEXTO = [
+  ["extendedTextMessage", "ExtendedTextMessage"],
+  ["imageMessage", "ImageMessage"],
+  ["videoMessage", "VideoMessage"],
+  ["audioMessage", "AudioMessage"],
+  ["documentMessage", "DocumentMessage"],
+];
+
+/** Se a mensagem foi encaminhada e o tamanho declarado da mídia (ver `MensagemRecebida`). */
+export function marcasDaMensagem(msg: Obj): { encaminhada: boolean; tamanho?: number } {
+  const m = desembrulhar(msg);
+  let encaminhada = false;
+  let tamanho: number | undefined;
+  for (const nomes of TIPOS_COM_CONTEXTO) {
+    const parte = obj(m, ...nomes);
+    if (!parte) continue;
+    const ctx = obj(parte, "contextInfo", "ContextInfo");
+    if (ctx && (ctx.isForwarded === true || ctx.IsForwarded === true || Number(ctx.forwardingScore ?? ctx.ForwardingScore ?? 0) > 0)) encaminhada = true;
+    const t = Number(parte.fileLength ?? parte.FileLength);
+    if (Number.isFinite(t) && t > 0) tamanho = t;
+  }
+  return { encaminhada, tamanho };
 }
 
 function conteudo(msg: Obj): { tipo: TipoMensagem; texto: string } {
@@ -178,6 +209,7 @@ export function lerMensagem(payload: unknown): MensagemRecebida | null {
     enviadaEm: Number.isNaN(quando.getTime()) ? new Date() : quando,
     bruto: msg,
     jidAlternativo: grupo ? null : alternativo(chatJid, info, deMim),
+    ...marcasDaMensagem(msg),
   };
 }
 

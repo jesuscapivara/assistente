@@ -11,12 +11,14 @@ import { expediente, googleLigado, jidsDoDono, lerConfig, urlInterna } from "./c
 import { aprenderComCorrecoes, estudar } from "./conhecer.js";
 import { mimeDaMidia, mimePeloNome, nomeDoArquivo } from "./arquivos.js";
 
-import { textoDoArquivo } from "./documento_office.js";
+import { MAX_ARQUIVO_LIDO, textoDoArquivo } from "./documento_office.js";
+/** Fila dos documentos de contato lidos sozinhos (aoDocumento): um por vez. */
+let filaDeDocumentos: Promise<unknown> = Promise.resolve();
 import { ehIcs, ehNao, ehSim, eventoEmTexto, guardarPendente, lerIcs, lerPendente, limparPendente } from "./arquivo_do_dono.js";
 import { criarAuth } from "./auth.js";
 import { emailPeloResend, semEmail } from "./email.js";
 import { registrarUso } from "./consumo.js";
-import { comandoDaReacao, depsDaPauta, enviarAgendadosDoDono, lerComando, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
+import { avisoMostraORascunho, comandoDaReacao, depsDaPauta, enviarAgendadosDoDono, lerComando, NIVEIS, responderPedido, tratarComando, type DepsControle } from "./controle.js";
 import { corrigirLeitura } from "./corrigir.js";
 import { atualizarCaderno, limparCaderno } from "./memoria.js";
 import { avaliarOferta } from "./ofertas.js";
@@ -222,6 +224,11 @@ async function reacaoDoDono(alvoId: string, emoji: string, canal: "whatsapp" | "
     // O rodapé leva o número curto (migration 026).
     const rasc = await repo.rascunhoPorCodigo(db, r.enviar);
     if (rasc?.status !== "aguardando") return;
+    // Aviso velho (o número pode ter passado a outro rascunho) ou que não mostra este rascunho: não envia.
+    if (!(await repo.avisoRecente(db, alvoId)) || !avisoMostraORascunho(aviso!, rasc.texto)) {
+      await avisar(`Não enviei o #${r.enviar} pela reação: esse aviso não é a prévia atual dele. Se é para mandar, escreva \`ok ${r.enviar}\`.`);
+      return;
+    }
     const c = await repo.lerContato(db, rasc.chat_jid);
     await avisar(`Envio o #${r.enviar}${c ? ` para *${repo.nomeDe(c)}*` : ""} em 10 s. Tire a reação ou reaja 👎 para cancelar.`);
     const timer = setTimeout(() => {
@@ -604,6 +611,13 @@ const app = criarServidor({
       aoComando: (texto, msg) => (doGrupo(msg.chatJid) && void espelharFala(texto, "grupo"), comando(texto)),
       // ✅ ou 👍 num lembrete marca a tarefa como feita, pelo mesmo comando do texto (Douglas, 01/12/2026).
       aoReacaoDoDono: (alvoId, emoji) => reacaoDoDono(alvoId, emoji, "whatsapp"),
+      // A encaminhada fica no chat como fala do assistente (contexto para o pedido seguinte), nunca
+      // como fala do dono: não vira comando nem libera endereço de e-mail (enderecosDoDono).
+      aoEncaminhadaDoDono: async (msg) => {
+        const texto = msg.tipo === "audio" ? (transcreverAudio ? await transcreverAudio(msg.bruto).catch(() => "") : "") : msg.texto;
+        if (texto) await repo.registrarFala(db, "assistente", `Mensagem encaminhada pelo dono (texto de terceiro, não é pedido dele): ${texto.slice(0, 2000)}`);
+        await avisar("📨 Recebi a mensagem encaminhada. Encaminhada não vira pedido: me diga o que fazer com ela (por exemplo, \"resume a encaminhada\" ou \"responde ela dizendo...\").");
+      },
       aoComandoAudio: async (msg) => {
         if (!transcreverAudio) return avisar("Para comandos por áudio, configure a transcrição (TRANSCRICAO_URL ou OPENAI_API_KEY).");
         const texto = await transcreverAudio(msg.bruto).catch(() => "");
@@ -619,17 +633,25 @@ const app = criarServidor({
           }
         : undefined,
       aoImagem: async (msg) => {
+        if (msg.tamanho && msg.tamanho > MAX_ARQUIVO_LIDO) return;
         const d = await ia.verImagem(await evolution.baixarMidia(msg.bruto), msg.texto);
         if (d) await db.query("UPDATE mensagens SET texto = $2 WHERE id = $1", [msg.id, `[foto: ${d}]${msg.texto ? ` ${msg.texto}` : ""}`]);
       },
       // Arquivo mandado no grupo aparece também no Telegram (espelho).
       aoArquivoDoDono: (msg, origem) => (doGrupo(origem) && void espelharFala(`📎 ${msg.texto || msg.tipo}`, "grupo"), arquivoDoDono(msg)),
       // Documento que chega de um contato: o texto entra na conversa, para a busca e a leitura (sem modelo).
-      aoDocumento: async (msg) => {
-        const midia = await evolution.baixarMidia(msg.bruto);
-        const nome = /\[arquivo: ([^\]]+)\]/.exec(msg.texto)?.[1] ?? "";
-        const lido = await textoDoArquivo(nome, midia.mimetype, midia.buffer);
-        if (lido.texto) await db.query("UPDATE mensagens SET texto = $2 WHERE id = $1", [msg.id, `${msg.texto} [texto do arquivo: ${lido.texto}]`]);
+      // Um documento por vez e nada acima do teto antes de baixar: qualquer contato manda arquivo, e
+      // vários grandes em paralelo esgotavam a memória do container (auditoria de 13/12/2026).
+      aoDocumento: (msg) => {
+        if (msg.tamanho && msg.tamanho > MAX_ARQUIVO_LIDO) return Promise.resolve();
+        const vez = filaDeDocumentos.then(async () => {
+          const midia = await evolution.baixarMidia(msg.bruto);
+          const nome = /\[arquivo: ([^\]]+)\]/.exec(msg.texto)?.[1] ?? "";
+          const lido = await textoDoArquivo(nome, midia.mimetype, midia.buffer);
+          if (lido.texto) await db.query("UPDATE mensagens SET texto = $2 WHERE id = $1", [msg.id, `${msg.texto} [texto do arquivo: ${lido.texto}]`]);
+        });
+        filaDeDocumentos = vez.catch(() => undefined);
+        return vez;
       },
       aoOferta: async (jid, grupo, texto) => {
         const aviso = await avaliarOferta(db, jid, grupo, texto, cfg.FUSO);

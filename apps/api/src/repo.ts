@@ -265,6 +265,12 @@ export async function textoDoAviso(db: Db, id: string): Promise<string | null> {
   return r.rows[0]?.texto ?? null;
 }
 
+/** Se o aviso tem menos de 24 h: a reação que envia rascunho só vale nele (é a quarentena dos códigos curtos). */
+export async function avisoRecente(db: Db, id: string): Promise<boolean> {
+  const r = await db.query("SELECT 1 FROM avisos_vistos WHERE id = $1 AND criado_em > now() - interval '24 hours'", [id]);
+  return (r.rowCount ?? 0) > 0;
+}
+
 export async function foiEnviadaPeloAssistente(db: Db, id: string): Promise<boolean> {
   const r = await db.query("SELECT 1 FROM enviadas WHERE id = $1", [id]);
   return (r.rowCount ?? 0) > 0;

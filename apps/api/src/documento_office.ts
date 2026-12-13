@@ -26,9 +26,29 @@ function limpar(t: string, limite: number): string {
   return l.length > limite ? `${l.slice(0, limite)}…` : l;
 }
 
-/** Abre o zip lendo só os arquivos que interessam (o resto, como imagens, nem descompacta). */
+/**
+ * Teto da leitura de documento. Qualquer contato (até um membro qualquer de grupo) manda arquivo,
+ * e o texto é lido sozinho: sem teto, uma planilha de 1,5 MB com centenas de abas de 30 MB
+ * descompactava gigabytes e derrubava todos os processos do container (auditoria de 13/12/2026).
+ */
+export const MAX_ARQUIVO_LIDO = 25 * 1024 * 1024;
+const MAX_DESCOMPACTADO = 60 * 1024 * 1024;
+const MAX_PARTES_DO_ZIP = 30;
+
+/** Abre o zip lendo só os arquivos que interessam (o resto, como imagens, nem descompacta), com teto de total e de quantidade. */
 function abrir(buffer: Buffer, quer: (nome: string) => boolean): Record<string, string> {
-  const z = unzipSync(new Uint8Array(buffer), { filter: (f) => quer(f.name) && f.originalSize < 30_000_000 });
+  let total = 0;
+  let partes = 0;
+  const z = unzipSync(new Uint8Array(buffer), {
+    filter: (f) => {
+      if (!quer(f.name) || f.originalSize >= 30_000_000) return false;
+      // Passou do teto: o resto fica de fora (o começo do documento já dá a leitura).
+      if (partes >= MAX_PARTES_DO_ZIP || total + f.originalSize > MAX_DESCOMPACTADO) return false;
+      partes++;
+      total += f.originalSize;
+      return true;
+    },
+  });
   return Object.fromEntries(Object.entries(z).map(([n, d]) => [n, strFromU8(d)]));
 }
 
@@ -143,6 +163,7 @@ function listaDoZip(buffer: Buffer): string {
 export async function textoDoArquivo(nome: string, mime: string, buffer: Buffer, limite = LIMITE_TEXTO_PDF): Promise<Leitura> {
   const ext = /\.([a-z0-9]+)$/i.exec(nome)?.[1]?.toLowerCase() ?? "";
   const m = mime.toLowerCase();
+  if (buffer.length > MAX_ARQUIVO_LIDO) return { texto: "", motivo: "Arquivo grande demais para eu ler por dentro (acima de 25 MB): guardei, mas não li." };
   try {
     if (ext === "pdf" || m.includes("pdf")) {
       const t = await textoDoPdf(buffer, limite);

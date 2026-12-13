@@ -17,6 +17,13 @@ function tokenConfere(recebido: string, esperado: string): boolean {
 }
 
 /** O WhatsApp aceita documento até ~100 MB; aqui o limite é menor, porque o anexo fica no banco. */
+/** Corpo das rotas públicas (ver criarServidor). */
+export const LIMITE_PADRAO = 1024 * 1024;
+/** Arquivo subido pelo dono ou pelo agente: o teto de 64 MB do anexo (arquivos.ts). */
+export const LIMITE_ARQUIVO = 64 * 1024 * 1024;
+/** Evento da Evolution, só pela rede interna: o histórico do pareamento chega em eventos grandes. */
+export const LIMITE_WEBHOOK = 100 * 1024 * 1024;
+
 export const LIMITE_ANEXO = 64 * 1024 * 1024;
 
 export function ocultarToken(url: string): string {
@@ -90,8 +97,10 @@ export function criarServidor(opts: {
         req: (req) => ({ method: req.method, url: ocultarToken(req.url) }),
       },
     },
-    // O histórico do pareamento chega em eventos grandes.
-    bodyLimit: 100 * 1024 * 1024,
+    // 1 MB para tudo que é público: o corpo é lido antes de qualquer conferência de token, e
+    // 100 MB em toda rota deixava poucos POSTs sem login esgotarem a memória (auditoria de
+    // 13/12/2026). Quem precisa de mais pede na própria rota (LIMITE_*).
+    bodyLimit: LIMITE_PADRAO,
   });
   // Erro não tratado (banco fora, bug) não mostra a mensagem interna: o detalhe fica no log.
   app.setErrorHandler((err: { statusCode?: number; message?: string }, req, reply) => {
@@ -114,7 +123,7 @@ export function criarServidor(opts: {
   });
 
   const eventosEmAndamento = new Set<Promise<void>>();
-  app.post<{ Params: { token: string } }>("/webhook/:token", async (req, reply) => {
+  app.post<{ Params: { token: string } }>("/webhook/:token", { bodyLimit: LIMITE_WEBHOOK }, async (req, reply) => {
     if (!tokenConfere(req.params.token, opts.webhookToken)) return reply.code(401).send({ error: "unauthorized" });
     const payload = req.body;
     // A Evolution já recebeu o 200 e não manda de novo: no desligamento (troca de plano, deploy)
@@ -277,7 +286,7 @@ export function criarServidor(opts: {
 
   const controle = opts.controle;
   if (controle) {
-    app.post<{ Body: { texto?: string; audio?: string; mimetype?: string } }>("/interno/comando", async (req, reply) => {
+    app.post<{ Body: { texto?: string; audio?: string; mimetype?: string } }>("/interno/comando", { bodyLimit: 16 * 1024 * 1024 }, async (req, reply) => {
       const auth = String(req.headers.authorization ?? "");
       if (!auth.startsWith("Bearer ") || !tokenConfere(auth.slice(7).trim(), controle.token)) return reply.code(401).send();
       const b = req.body ?? {};
@@ -288,7 +297,7 @@ export function criarServidor(opts: {
       else return reply.code(400).send();
       return { ok: true };
     });
-    app.post<{ Body: Record<string, unknown> }>("/interno/email", async (req, reply) => {
+    app.post<{ Body: Record<string, unknown> }>("/interno/email", { bodyLimit: 40 * 1024 * 1024 }, async (req, reply) => {
       const auth = String(req.headers.authorization ?? "");
       if (!auth.startsWith("Bearer ") || !tokenConfere(auth.slice(7).trim(), controle.token)) return reply.code(401).send();
       if (!controle.aoEmail) return reply.code(404).send();
@@ -320,7 +329,7 @@ export function criarServidor(opts: {
     };
     // Upload em binário puro; o nome vai no cabeçalho X-Nome-Arquivo (codificado), não no
     // caminho, para não ir ao log.
-    app.addContentTypeParser("application/octet-stream", { parseAs: "buffer" }, (_req, corpo, feito) => feito(null, corpo));
+    app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: LIMITE_ARQUIVO }, (_req, corpo, feito) => feito(null, corpo));
     app.post("/arquivo", async (req, reply) => {
       if (!autorizado(req)) return reply.code(401).send({ error: "unauthorized" });
       if (!arquivos.receber) return reply.code(404).send();
@@ -421,6 +430,11 @@ document.getElementById("f").addEventListener("change", async (e) => {
     if (!r.ok) { s.textContent = "Não deu: " + (j.error || r.status); return; }
     ids.push("#" + j.id + " (" + j.nome + ")");
   }
-  s.innerHTML = "<strong>Recebido: " + ids.join(", ") + ".</strong><br>Volte ao seu agente e diga: anexe o arquivo " + ids.join(", ") + ".";
+  // Só textContent: o nome do arquivo pode vir de terceiro (documento recebido no WhatsApp) e,
+  // como HTML, rodaria script logado no domínio do Teo (auditoria de 13/12/2026).
+  s.textContent = "";
+  const forte = document.createElement("strong");
+  forte.textContent = "Recebido: " + ids.join(", ") + ".";
+  s.append(forte, document.createElement("br"), "Volte ao seu agente e diga: anexe o arquivo " + ids.join(", ") + ".");
 });
 </script></body></html>`;
