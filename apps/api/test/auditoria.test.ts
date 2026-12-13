@@ -59,3 +59,4 @@ describe("auditoria: teto de leitura de documento", () => {
     expect(r.texto).not.toContain("aba200");
   });
 });
+

@@ -22,6 +22,8 @@ const MARCA_PASTA =
 const config: NextConfig = {
   env: { NEXT_PUBLIC_MARCA_PASTA: MARCA_PASTA },
   transpilePackages: ["ui"],
+  // Não anuncia o framework na resposta (auditoria de 13/12/2026).
+  poweredByHeader: false,
   output: "standalone",
   outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
   async rewrites() {

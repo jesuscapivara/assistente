@@ -23,9 +23,11 @@ import {
   tokenMcpDe,
   tokenPainelDe,
   webhookDe,
+  urlDoAssistente,
   type Assistente,
   type DadosDaConta,
 } from "./assistentes.js";
+import pg from "pg";
 import { criarOAuth, ErroOAuth, metadadosDoRecurso, metadadosDoServidor } from "./oauth.js";
 import { criarAuth } from "./auth.js";
 import { criarCofre } from "./cofre.js";
@@ -84,7 +86,8 @@ const cfg = z
     // Cobrança (Asaas do KoreOS). Desligada (TEO_COBRANCA=0, o padrão do beta), todo mundo usa.
     ASAAS_API_KEY: z.string().optional(),
     ASAAS_API_URL: z.string().url().default("https://api.asaas.com/v3"),
-    ASAAS_WEBHOOK_TOKEN: z.string().optional(),
+    // Mínimo de 32 (auditoria de 13/12/2026): token curto deixava forjar evento de pagamento.
+    ASAAS_WEBHOOK_TOKEN: z.string().min(32).optional(),
     TEO_PRECO_CENTAVOS: z.coerce.number().int().min(100).default(3900),
     // Sem teste grátis (decisão do Lucas): paga para usar, com garantia de reembolso.
     TEO_TESTE_DIAS: z.coerce.number().int().min(0).default(0),
@@ -311,11 +314,14 @@ app.get("/api/teo/conta/exportar", async (req, reply) => {
     whatsapp: a ? { numero: a.numero, estado: a.estado } : null,
   };
   if (a && /^a_[0-9a-f]{12}$/.test(a.esquema)) {
-    for (const [nome, sql] of Object.entries(TABELAS_EXPORTADAS)) {
-      // O nome do schema já foi validado ao criar (a_ + hex); a tabela pode não existir
-      // num assistente antigo, e uma que falte não derruba o resto.
-      dados[nome] = (await db.query(sql.replaceAll("{s}", a.esquema)).catch(() => ({ rows: [] }))).rows;
-    }
+    // Com o usuário do assistente (noEsquema), não com o superusuário do produto.
+    await noEsquema(a, async (d) => {
+      for (const [nome, sql] of Object.entries(TABELAS_EXPORTADAS)) {
+        // O nome do schema já foi validado ao criar (a_ + hex); a tabela pode não existir
+        // num assistente antigo, e uma que falte não derruba o resto.
+        dados[nome] = (await d.query(sql.replaceAll("{s}", a.esquema)).catch(() => ({ rows: [] }))).rows;
+      }
+    }).catch(() => undefined);
   }
   req.log.info({ assistente: a?.id ?? null }, "dados exportados a pedido da pessoa");
   reply.header("Cache-Control", "no-store");
@@ -996,15 +1002,22 @@ app.log.info({ migracoes: aplicadas, email: Boolean(cfg.RESEND_API_KEY), whatsap
 // Lê e grava no schema da pessoa, com as mesmas funções que o assistente usa, num cliente
 // do banco preso àquele schema.
 
+/**
+ * Consulta no schema de um assistente com o usuário do próprio assistente, não com o do produto.
+ * O usuário do produto é superusuário e o do assistente é dono do schema: um processo de
+ * assistente comprometido podia plantar um gatilho ou uma view, e o produto, ao mexer ali,
+ * rodava o código dele como superusuário (auditoria de 13/12/2026). SET ROLE não bastaria: o
+ * código plantado daria RESET ROLE. Uma conexão curta por chamada (rotas de Ajustes, raras).
+ */
 async function noEsquema<T>(a: Assistente, f: (d: Db) => Promise<T>): Promise<T> {
   if (!/^a_[0-9a-f]{12}$/.test(a.esquema)) throw new Error("schema inválido");
-  const c = await db.connect();
+  const c = new pg.Client({ connectionString: urlDoAssistente(cfg.DATABASE_URL, a.esquema, cofre.decifrar(a.senha_db)) });
+  await c.connect();
   try {
     await c.query(`SET search_path TO ${a.esquema}`);
     return await f(c as unknown as Db);
   } finally {
-    await c.query("RESET search_path").catch(() => undefined);
-    c.release();
+    await c.end().catch(() => undefined);
   }
 }
 
@@ -1252,6 +1265,7 @@ definirSegredoDoHash(cofre.derivar("garantias-usadas"));
 
 const cobranca = criarCobranca({
   db,
+  conferirNoAsaas: true,
   alertar: avisarEquipe,
   apiKey: cfg.ASAAS_API_KEY,
   apiUrl: cfg.ASAAS_API_URL,
@@ -1804,18 +1818,19 @@ app.get("/api/teo/email-entrada", async (req, reply) => {
   const a = await assistenteDoUsuario(db, user.id);
   reply.header("Cache-Control", "no-store");
   if (!a || !cfg.TEO_EMAIL_ENTRADA_TOKEN) return { disponivel: false, endereco: null };
-  const r = await db.query<{ n: string }>(
-    `SELECT count(*)::text AS n FROM "${a.esquema}".emails_recebidos WHERE data > now() - interval '7 days'`,
-  ).catch(() => ({ rows: [{ n: "0" }] }));
-  // As caixas que já encaminham nos últimos 30 dias (a caixa de origem de cada e-mail).
-  const caixas = await db
-    .query<{ endereco: string; recebidos: string; ultimo: Date }>(
-      `SELECT caixa AS endereco, count(*)::text AS recebidos, max(data) AS ultimo
-       FROM "${a.esquema}".emails_recebidos
-       WHERE data > now() - interval '30 days' AND caixa <> ''
-       GROUP BY 1 ORDER BY max(data) DESC LIMIT 20`,
-    )
-    .catch(() => ({ rows: [] as { endereco: string; recebidos: string; ultimo: Date }[] }));
+  // Com o usuário do assistente (noEsquema), não com o superusuário do produto.
+  const { r, caixas } = await noEsquema(a, async (d) => ({
+    r: await d.query<{ n: string }>("SELECT count(*)::text AS n FROM emails_recebidos WHERE data > now() - interval '7 days'").catch(() => ({ rows: [{ n: "0" }] })),
+    // As caixas que já encaminham nos últimos 30 dias (a caixa de origem de cada e-mail).
+    caixas: await d
+      .query<{ endereco: string; recebidos: string; ultimo: Date }>(
+        `SELECT caixa AS endereco, count(*)::text AS recebidos, max(data) AS ultimo
+         FROM emails_recebidos
+         WHERE data > now() - interval '30 days' AND caixa <> ''
+         GROUP BY 1 ORDER BY max(data) DESC LIMIT 20`,
+      )
+      .catch(() => ({ rows: [] as { endereco: string; recebidos: string; ultimo: Date }[] })),
+  })).catch(() => ({ r: { rows: [{ n: "0" }] }, caixas: { rows: [] as { endereco: string; recebidos: string; ultimo: Date }[] } }));
   return {
     disponivel: true,
     endereco: await enderecoDeEntrada(db, a.id, cfg.TEO_EMAIL_ENTRADA_DOMINIO),

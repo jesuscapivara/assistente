@@ -771,4 +771,15 @@ describe.skipIf(!URL_TESTE)("cobrança", () => {
     // R$ 197 pagos viram ~5 meses de Solo, não ~3 anos.
     expect(new Date(p!.vale_ate!).getTime()).toBeLessThan(Date.now() + 170 * 86400_000);
   });
+
+  it("auditoria: com conferirNoAsaas, o webhook vale o que o Asaas diz, não o corpo", async () => {
+    await db.query("DELETE FROM asaas_eventos");
+    const c = criarCobranca({ db, apiKey: "k", apiUrl: "https://asaas.exemplo/v3", precoCentavos: 3900, testeDias: 0, garantiaDias: 7, ligada: true, fetcher, conferirNoAsaas: true });
+    // Pagamento que o Asaas não conhece (evento forjado): nada é aplicado.
+    expect(await c.webhook({ id: "evt_forjado", event: "PAYMENT_CONFIRMED", payment: { id: "pay_inexistente", subscription: "sub_1", externalReference: "teo|u1" } })).toBeNull();
+    // O Asaas conhece, mas ainda pendente: "confirmado" no corpo não basta.
+    pagas = [{ id: "pay_pendente", status: "PENDING", billingType: "PIX", value: 39 }];
+    expect(await c.webhook({ id: "evt_pendente", event: "PAYMENT_CONFIRMED", payment: { id: "pay_pendente", subscription: "sub_1", externalReference: "teo|u1" } })).toBeNull();
+    pagas = [];
+  });
 });

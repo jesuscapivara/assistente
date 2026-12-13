@@ -28,6 +28,15 @@ export function permissaoValida(bruto: unknown): Permissao {
   return bruto === "ler" || bruto === "rascunhar" ? bruto : "enviar";
 }
 
+/**
+ * Permissão pedida numa conexão nova: valor fora da lista vira "ler", nunca o poder maior
+ * (auditoria de 13/12/2026). `permissaoValida` segue para o que já está gravado, em que vazio
+ * era "enviar" antes de a permissão existir.
+ */
+export function permissaoPedida(bruto: unknown): Permissao {
+  return bruto === "enviar" || bruto === "rascunhar" ? bruto : "ler";
+}
+
 export class ErroOAuth extends Error {
   constructor(
     readonly codigo: string,
@@ -197,7 +206,7 @@ export function criarOAuth(db: Db) {
       const codigo = aleatorio(32);
       await db.query(
         "INSERT INTO mcp_codigos (codigo_hash, assistente_id, client_id, redirect_uri, desafio, expira_em, permissao) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        [sha256(codigo), assistenteId, c.client_id, redirectUri, String(p.code_challenge), new Date(Date.now() + CODIGO_MS), permissaoValida(p.permissao)],
+        [sha256(codigo), assistenteId, c.client_id, redirectUri, String(p.code_challenge), new Date(Date.now() + CODIGO_MS), permissaoPedida(p.permissao)],
       );
       return comParametros(redirectUri, { code: codigo, state });
     },
@@ -283,7 +292,7 @@ export function criarOAuth(db: Db) {
       await db.query(
         `INSERT INTO mcp_tokens (assistente_id, client_id, rotulo, token_hash, expira_em, refresh_hash, refresh_expira_em, permissao)
          VALUES ($1, 'teo-chave-pessoal', $2, $3, 'infinity', $4, now(), $5)`,
-        [assistenteId, rotulo.slice(0, 80), sha256(chave), sha256(`sem-refresh-${aleatorio(16)}`), permissaoValida(permissao)],
+        [assistenteId, rotulo.slice(0, 80), sha256(chave), sha256(`sem-refresh-${aleatorio(16)}`), permissaoPedida(permissao)],
       );
       return chave;
     },

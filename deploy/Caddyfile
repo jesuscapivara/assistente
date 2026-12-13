@@ -9,6 +9,20 @@
 {$DOMINIO} {
 	encode zstd gzip
 
+	# Cabeçalhos de segurança e teto do corpo (auditoria de 13/12/2026). Na VM do beta, o bloco da
+	# borda também recusa (403) quem não chega pela Cloudflare: lá o Academy não passa por ela.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
+		-X-Powered-By
+	}
+	request_body {
+		max_size 70MB
+	}
+
 	# API: só o que precisa ser público. O webhook da Evolution chega pela rede
 	# interna do Docker e o painel antigo (/painel/<token>) não sai daqui.
 	@api path /mcp /mcp/* /oauth/* /.well-known/* /arquivo /arquivo/* /t/*

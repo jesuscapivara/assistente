@@ -47,6 +47,8 @@ export interface OpcoesCobranca {
   /** Avisa a equipe (Telegram): dinheiro que entrou sem destino, estorno a fazer à mão, chargeback. */
   alertar?(texto: string): Promise<void>;
   fetcher?: typeof fetch;
+  /** Relê na API do Asaas o pagamento de cada webhook antes de aplicar (ligado no produto). */
+  conferirNoAsaas?: boolean;
 }
 
 export interface Situacao {
@@ -1525,7 +1527,19 @@ export function criarCobranca(o: OpcoesCobranca) {
      * para o produto ligar ou desligar o assistente.
      */
     async webhook(evento: { id?: string; event?: string; payment?: any; subscription?: any }): Promise<{ usuario: string; acesso: boolean; planoMudou: boolean } | null> {
-      const pagamento = evento.payment;
+      // O corpo do webhook não é a fonte: o pagamento é relido na API do Asaas (referência, valor,
+      // assinatura e situação). Com o token do webhook vazado, um evento forjado liberava plano ou
+      // cortava o acesso de outra conta (auditoria de 13/12/2026).
+      let pagamento = evento.payment;
+      if (o.conferirNoAsaas && pagamento?.id) {
+        const real = await asaas<Record<string, unknown>>("GET", `/payments/${encodeURIComponent(String(pagamento.id))}`).catch(() => null);
+        if (!real || real.id !== pagamento.id) return null;
+        const tipoEvento = String(evento.event ?? "");
+        const situacao = String(real.status ?? "");
+        if ((tipoEvento === "PAYMENT_CONFIRMED" || tipoEvento === "PAYMENT_RECEIVED") && !["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"].includes(situacao)) return null;
+        if (tipoEvento === "PAYMENT_REFUNDED" && !["REFUNDED", "REFUND_IN_PROGRESS"].includes(situacao)) return null;
+        pagamento = real;
+      }
       const ref = String(pagamento?.externalReference ?? evento.subscription?.externalReference ?? "");
       const assinaturaId = String(pagamento?.subscription ?? evento.subscription?.id ?? "");
       const ajuste = ref.startsWith(REF_AJUSTE);

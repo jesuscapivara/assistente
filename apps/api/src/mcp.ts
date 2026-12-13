@@ -64,6 +64,8 @@ import { trechoDoPerfil } from "./perfis.js";
 
 export interface DepsMcp {
   db: Db;
+  /** O que a conexão desta chamada pode (preenchido por tratarMcp para a ferramenta). */
+  permissao?: Permissao;
   /** Transcreve áudio de grupo não acompanhado na hora da leitura (audio_pendente.ts). */
   transcreverAudio?: Transcrever;
   dono: string;
@@ -1879,7 +1881,7 @@ export async function tratarMcp(p: Pedido, deps: DepsMcp, permissao: Permissao =
       }
       const nivel = nivelDe(f);
       try {
-        const saida = await f.rodar(args.data, deps);
+        const saida = await f.rodar(args.data, { ...deps, permissao });
         if (nivel !== "ler") await registrarAcao(deps, f.nome, args.data, permissao, true);
         if (typeof saida !== "string") return resposta(p.id, saida);
         // Texto de mensagem, e-mail ou arquivo de outra pessoa pode trazer ordem disfarçada
