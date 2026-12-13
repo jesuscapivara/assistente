@@ -96,6 +96,11 @@ export interface OpcoesFrota {
   excluirDaLeitura(a: Assistente, grupoJid: string): Promise<void>;
   /** Reinicia o processo da pessoa, que passa a tratar o grupo como canal de comandos. */
   reiniciar(assistenteId: string): Promise<void>;
+  /**
+   * O que falta a pessoa fazer, para fechar as boas-vindas (ligar o agente de IA, no Solo e no Duo).
+   * Sem isso, as boas-vindas não diziam o próximo passo, e 3 de 7 pareados nunca ligaram o agente.
+   */
+  proximoPasso?(assistenteId: string): Promise<string>;
   log: { info(o: object, m: string): void; warn(o: object, m: string): void };
   fetcher?: typeof fetch;
   /** Intervalo entre mensagens do mesmo número (ms). Nos testes, zero. */
@@ -394,7 +399,16 @@ export function criarFrota(o: OpcoesFrota) {
         await comPaciencia(() => pessoa.enviarTexto(grupo, OI_DO_GRUPO));
         await db.query("UPDATE assistentes SET grupo_oi_em = now() WHERE id = $1", [a.id]);
       }
-      await comPaciencia(() => mandar(n, a.id, grupo, BOAS_VINDAS));
+      // Marcada antes de mandar, como o oi: cair entre o envio e o grupo_pronto_em mandava duas vezes.
+      const vezDasBoasVindas = await db.query("UPDATE assistentes SET grupo_boas_vindas_em = now() WHERE id = $1 AND grupo_boas_vindas_em IS NULL RETURNING id", [a.id]);
+      if (vezDasBoasVindas.rowCount) {
+        const passo = (await o.proximoPasso?.(a.id).catch(() => "")) ?? "";
+        await comPaciencia(() => mandar(n, a.id, grupo, passo ? `${BOAS_VINDAS}\n\n${passo}` : BOAS_VINDAS)).catch(async (err) => {
+          // Não saiu: libera a marca para a próxima rodada tentar de novo.
+          await db.query("UPDATE assistentes SET grupo_boas_vindas_em = NULL WHERE id = $1", [a.id]);
+          throw err;
+        });
+      }
       await db.query("UPDATE assistentes SET grupo_pronto_em = now(), grupo_erro = NULL WHERE id = $1", [a.id]);
       await o.reiniciar(a.id);
       o.log.info({ assistente: a.id, numero: n.id }, "frota: grupo do Teo pronto");

@@ -5,7 +5,7 @@ const API_INTERNA =
   process.env.API_INTERNA ?? (process.env.NODE_ENV === "production" ? "http://api:3100" : "http://localhost:3100");
 
 export interface Sessao {
-  user: { id: string; name: string; email: string };
+  user: { id: string; name: string; email: string; emailVerified?: boolean };
   session: { expiresAt: string };
 }
 

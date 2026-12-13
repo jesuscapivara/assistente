@@ -647,15 +647,33 @@ async function comando(texto: string, interno = false): Promise<void> {
 }
 
 // O histórico chega em vários eventos seguidos: estuda uma vez, 3 min depois do último.
+// A soma fica no banco: o onboarding reinicia o processo justo nessa hora (grupo 🤖 Teo pronto,
+// pagamento confirmado, deploy) e o timer em memória morria com ele, sem estudo nem "Recebi N
+// mensagens" (João Júnior, 13/12/2026). Na subida, `retomarEstudoDoHistorico` agenda de novo.
+const HISTORICO_PENDENTE = "historico:pendente";
+
+// Agente de IA ligado: toda chamada do MCP passa por este processo. No Solo e no Duo, a pergunta
+// livre vira o link do Claude ou do ChatGPT; sem o conector do Teo, o agente respondia sem dado
+// nenhum (resposta inútil logo na primeira pergunta). Uma escrita por processo basta.
+const AGENTE_LIGADO = "agente:usado_em";
+let agenteMarcado = false;
+function marcarAgenteLigado(): void {
+  if (agenteMarcado) return;
+  agenteMarcado = true;
+  void gravarEstado(db, AGENTE_LIGADO, new Date().toISOString()).catch(() => (agenteMarcado = false));
+}
 let estudoPendente: NodeJS.Timeout | null = null;
 let historicoGravado = 0;
 function agendarEstudoDoHistorico(n: number): void {
   historicoGravado += n;
+  void gravarEstado(db, HISTORICO_PENDENTE, String(historicoGravado)).catch(() => undefined);
   if (estudoPendente) clearTimeout(estudoPendente);
   estudoPendente = setTimeout(async () => {
     const total = historicoGravado;
     historicoGravado = 0;
     estudoPendente = null;
+    // Apaga antes: um estudo que falha no meio não repete em laço a cada subida.
+    await db.query("DELETE FROM estado WHERE chave = $1", [HISTORICO_PENDENTE]).catch(() => undefined);
     try {
       // Solo e Duo: quem estuda é o agente da pessoa; o Teo estuda só as 3 conversas que ela
       // escolhe no onboarding (estudo.ts).
@@ -673,6 +691,14 @@ function agendarEstudoDoHistorico(n: number): void {
       app.log.error({ err: String(err) }, "estudo do histórico falhou");
     }
   }, 3 * 60_000);
+}
+
+async function retomarEstudoDoHistorico(): Promise<void> {
+  const v = Number(await lerEstado(db, HISTORICO_PENDENTE));
+  if (!v || estudoPendente) return;
+  historicoGravado = 0;
+  agendarEstudoDoHistorico(v);
+  app.log.info({ mensagens: v }, "estudo do histórico retomado depois do reinício");
 }
 
 // Login do KoreOS Teo (F1): só com segredo e endereço público configurados.
@@ -789,6 +815,7 @@ const app = criarServidor({
   mcp: cfg.MCP_TOKEN
     ? {
         token: cfg.MCP_TOKEN,
+        aoUsar: marcarAgenteLigado,
         db,
         dono: cfg.DONO_NOME,
         fuso: cfg.FUSO,
@@ -1019,6 +1046,8 @@ app.log.info(
 // Na subida, sem segurar nada: nomes da agenda e a situação das conversas que já
 // existiam antes desta leitura (uma vez por conversa; depois, a extração mantém).
 void sincronizarNomesNaSubida();
+if (process.env.TEO_AGENTE_LIGADO === "1") marcarAgenteLigado();
+void retomarEstudoDoHistorico().catch((err) => log({ err: String(err) }, "retomar estudo do histórico falhou"));
 void (async () => {
   const lidas = await lerSituacoesPendentes({ ...base, quietoMin: 0 });
   if (lidas) app.log.info({ lidas }, "situação das conversas lida");

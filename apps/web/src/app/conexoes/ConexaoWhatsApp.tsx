@@ -35,6 +35,9 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [confirmarSaida, setConfirmarSaida] = useState(false);
+  // O código vence em poucos minutos e a tela não dizia: a pessoa ficava olhando "Esperando".
+  const [demorou, setDemorou] = useState(false);
+  const [falhas, setFalhas] = useState(0);
   // O número vai por ref para o intervalo do QR: nas dependências, cada tecla reiniciava os timers.
   const numeroRef = useRef(numero);
   useEffect(() => {
@@ -71,13 +74,26 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
     };
   }, [s.estado, modo, temQr]);
 
-  async function parear(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    setDemorou(false);
+    if (!codigo) return;
+    const t = setTimeout(() => setDemorou(true), 120_000);
+    return () => clearTimeout(t);
+  }, [codigo]);
+
+  async function parear(e?: React.FormEvent) {
+    e?.preventDefault();
     setErro("");
     setEnviando(true);
     const { ok, j } = await postar(modo === "qr" ? "/api/teo/assistente/qr" : "/api/teo/assistente/conectar", { numero, ...doPerfil });
     setEnviando(false);
-    if (!ok || !j) return setErro(j?.erro ?? "Não deu certo agora. Tente de novo em instantes.");
+    if (!ok || !j) {
+      const n = falhas + 1;
+      setFalhas(n);
+      const dica = n >= 2 && modo === "codigo" ? " Se continuar, tente pelo QR code (aba ao lado)." : "";
+      return setErro((j?.erro ?? "Não deu certo agora. Tente de novo em instantes.") + dica);
+    }
+    setFalhas(0);
     setCodigo(j.codigo ?? "");
     setQr(j.qr ?? "");
     setS(j);
@@ -158,6 +174,14 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
             <p className="text-center font-[family-name:var(--font-data)] text-3xl tracking-[.2em] text-[var(--color-text-primary)]">{formatarCodigo(codigo)}</p>
           )}
           <p className="mt-3 text-center text-sm text-[var(--color-text-secondary)]">Esta tela atualiza sozinha quando o celular confirmar.</p>
+          {demorou && !qr ? (
+            <div className="mt-3 flex flex-col items-center gap-2 text-center text-sm text-[var(--color-text-secondary)]">
+              <p className="m-0">Não apareceu no celular, ou deu código inválido? O código vence em poucos minutos: gere outro.</p>
+              <Button variant="secondary" size="sm" loading={enviando} onClick={() => void parear()}>
+                Gerar outro código
+              </Button>
+            </div>
+          ) : null}
           <div className="mt-3 flex justify-center">
             <Button
               variant="ghost"
@@ -221,6 +245,11 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
               helperText="É por ele que o Teo reconhece as mensagens que você manda para você mesmo."
               fullWidth
             />
+            {s.estado === "pareando" && !erro ? (
+              <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+                Você começou a conectar e ainda não terminou. Gere o código de novo e digite no celular.
+              </p>
+            ) : null}
             {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
             <Button type="submit" loading={enviando} disabled={!numero}>
               {modo === "qr" ? "Mostrar o QR code" : "Gerar o código"}
