@@ -2063,6 +2063,12 @@ async function pedirPareamentoDeNovo(a: Assistente, motivo: string) {
 
 async function vigiarConexoes() {
   if (!evolution) return;
+  // Pareando: a tela confere o código enquanto está aberta. Quem digitou e fechou a página ficava
+  // "pareando" para sempre, sem grupo 🤖 Teo nem boas-vindas (o João Júnior, 13/12/2026).
+  const pareando = await db.query<Assistente>("SELECT * FROM assistentes WHERE estado = 'pareando'");
+  for (const a of pareando.rows) {
+    await conferirPareamento(a, a.user_id).catch((err) => app.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "conferir pareamento falhou"));
+  }
   const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE estado = 'conectado'");
   // Quantos estão caídos há tempo nesta rodada: mais de um ao mesmo tempo é o WhatsApp ou a Evolution
   // fora, não o aparelho de alguém, e aí ninguém é mandado parear de novo.
