@@ -111,6 +111,12 @@ export function criarTelegram(token: string, chatId: string | undefined, fetcher
                 h.log({ chatId: m.chat?.id, de: m.from?.username ?? m.from?.first_name }, "telegram: mensagem de chat que não é o do dono");
                 continue;
               }
+              // Encaminhada é texto de terceiro, e em grupo qualquer membro escreveria: nenhum dos dois é
+              // comando do dono (auditoria de 13/12/2026).
+              if (m.forward_origin || m.forward_from || m.forward_date || (m.chat?.type && m.chat.type !== "private")) {
+                h.log({ chat: m.chat?.type }, "telegram: encaminhada ou fora do chat privado, ignorada");
+                continue;
+              }
               if (typeof m.text === "string") {
                 if (m.text === "/start") continue;
                 await h.aoTexto(m.text).catch((err) => h.log({ err: String(err) }, "telegram: comando falhou"));

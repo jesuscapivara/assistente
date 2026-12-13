@@ -71,6 +71,15 @@ export interface OpcoesAuth {
   log?: { warn(o: object, m: string): void; error(o: object, m: string): void };
 }
 
+/** Revoga todas as chaves e conexões de agente (MCP) dos assistentes do usuário. */
+export async function revogarConexoesDeAgente(db: Db, userId: string): Promise<number> {
+  const r = await db.query(
+    "UPDATE mcp_tokens SET revogado_em = now() WHERE revogado_em IS NULL AND assistente_id IN (SELECT id FROM assistentes WHERE user_id = $1)",
+    [userId],
+  );
+  return r.rowCount ?? 0;
+}
+
 export function criarAuth(o: OpcoesAuth) {
   const origem = new URL(o.urlPublica).origin;
   return betterAuth({
@@ -93,6 +102,11 @@ export function criarAuth(o: OpcoesAuth) {
       // Recuperar a senha derruba todas as sessões: sem isto, quem roubou a sessão
       // seguia dentro depois de a pessoa trocar a senha (B4 do KoreOS).
       revokeSessionsOnPasswordReset: true,
+      // As chaves e conexões de agente (mcp_tokens) também caem: elas leem e enviam pelo WhatsApp
+      // e valiam para sempre, mesmo depois de a pessoa recuperar a senha (auditoria de 13/12/2026).
+      onPasswordReset: async ({ user }) => {
+        await revogarConexoesDeAgente(o.db, String(user.id)).catch((err) => o.log?.error({ err: String(err).slice(0, 200) }, "revogar conexões de agente falhou"));
+      },
       sendResetPassword: async ({ user, url }) => {
         const para = String(user?.email ?? "").trim();
         if (!para) return;
@@ -172,6 +186,12 @@ Se não foi você que criou a conta, ignore este e-mail.`,
             });
           }
         }
+      }),
+      // Trocar a senha logado também derruba as conexões de agente (ver onPasswordReset).
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/change-password") return;
+        const id = ctx.context.session?.user?.id ?? (ctx.context.newSession as { user?: { id?: string } } | null)?.user?.id;
+        if (id) await revogarConexoesDeAgente(o.db, String(id)).catch((err) => o.log?.error({ err: String(err).slice(0, 200) }, "revogar conexões de agente falhou"));
       }),
     },
   });

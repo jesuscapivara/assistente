@@ -2,6 +2,26 @@
 
 O histórico até a 1.23.1 está no `git log`. Daqui para frente, cada versão tem uma entrada aqui.
 
+## Ainda sem versão · 13/12/2026 · Auditoria de segurança, rodada 1
+
+Correções dos achados graves da auditoria de 13/12/2026 (só leitura, quatro frentes).
+
+- Página do link de envio: o nome do arquivo (que pode vir de terceiro) ia para `innerHTML` e rodava
+  script logado no domínio do Teo. Agora `textContent`.
+- Chaves e conexões de agente (`mcp_tokens`) caem ao recuperar ou trocar a senha (`onPasswordReset` e
+  `after` em `/change-password`, `revogarConexoesDeAgente`).
+- Corpo das rotas públicas limitado a 1 MB (era 100 MB em todas, lido antes do token). Limite maior só por
+  rota: webhook interno da Evolution e da frota, upload de arquivo (64 MB), comando e e-mail internos.
+- Documento de contato: nada acima de 25 MB (pelo `fileLength`, antes de baixar), zip com teto de 60 MB
+  descompactados e 30 partes, PDF lido até 60 páginas, um documento por vez.
+- 👍 que envia rascunho só vale se o aviso mostra o texto atual daquele rascunho e tem menos de 24 h:
+  um contato vigiado forjava o rodapé numa mensagem e o 👍 de "vi" enviava o rascunho de outra pessoa.
+  O texto de terceiro citado nos avisos (vigia, delegação) sai com "> " em cada linha.
+- Mensagem encaminhada no chat do dono (WhatsApp ou Telegram) não vira comando: fica como contexto, falada
+  pelo assistente, e não libera e-mail em `enderecosDoDono`. O Telegram próprio só ouve chat privado.
+- `registrar_regra` só grava se a maior parte das palavras está nas falas do dono das últimas 24 h, e
+  avisa o dono a cada regra nova.
+
 ## Ainda sem versão · 12/12/2026 · Aviso do rascunho do agente sem repetição
 
 O agente costuma corrigir o rascunho segundos depois do `preparar_mensagem`, e o dono recebia as duas versões

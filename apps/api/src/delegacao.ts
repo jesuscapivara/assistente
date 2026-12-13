@@ -629,7 +629,7 @@ async function agir(deps: DepsDelegacao, d: Delegacao, mensagens: MensagemDoLote
   const { decisao } = r;
   const origem = mensagens
     .filter((m) => !m.de_mim)
-    .map((m) => `> ${m.remetente_nome ?? nome}: ${recorte(m.texto || `[${m.tipo}]`, 200)}`)
+    .map((m) => `> ${m.remetente_nome ?? nome}: ${recorte(m.texto || `[${m.tipo}]`, 200).replace(/\n/g, "\n> ")}`)
     .join("\n");
 
   if (r.golpe) {
@@ -656,7 +656,7 @@ async function agir(deps: DepsDelegacao, d: Delegacao, mensagens: MensagemDoLote
         origem,
         `Entendi. ${decisao.entendi}`,
         decisao.acao === "perguntar" ? `Eu perguntaria a você (${ROTULO_DUVIDA[decisao.duvida] ?? decisao.duvida}). ${decisao.pergunta_ao_dono ?? ""}` : "",
-        decisao.resposta ? `Eu responderia\n${decisao.resposta}` : "",
+        decisao.resposta ? `Eu responderia\n> ${decisao.resposta.replace(/\n/g, "\n> ")}` : "",
       ]
         .filter(Boolean)
         .join("\n\n"),

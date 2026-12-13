@@ -121,7 +121,9 @@ export function mudancasNoTexto(texto: string): { tipo: string; descricao: strin
   return achadas;
 }
 
-const recorte = (t: string) => (t.length > 400 ? `${t.slice(0, 400)}…` : t);
+// Cada linha do texto de terceiro sai citada ("> "): nenhuma delas fica parecendo linha do Teo,
+// como o rodapé de rascunho (auditoria de 13/12/2026). O "> " da primeira linha está no aviso.
+const recorte = (t: string) => (t.length > 400 ? `${t.slice(0, 400)}…` : t).replace(/\n/g, "\n> ");
 
 /**
  * Mensagem nova de outra pessoa numa conversa individual (o áudio chega já transcrito).

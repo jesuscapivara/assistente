@@ -36,7 +36,7 @@ import { criarAuth } from "./auth.js";
 import { criarCofre } from "./cofre.js";
 import { abrirDb, migrar, pastaMigracoesProduto } from "./db.js";
 import { emailPeloResend, semEmail } from "./email.js";
-import { criarServidor } from "./server.js";
+import { criarServidor, LIMITE_WEBHOOK } from "./server.js";
 import { criarCentralDeAvisos } from "./central_avisos.js";
 import { AsaasErro, criarCobranca, definirSegredoDoHash, numeroCanonico, TOLERANCIA_DIAS, TrocaEmAndamento, type PedidoDeAssinatura } from "./cobranca.js";
 import { gravarVoz, lerVoz, VOZ_PADRAO } from "./voz.js";
@@ -2208,7 +2208,7 @@ const central = criarCentralDeAvisos({
 });
 
 // O assistente entrega aqui os avisos dele. Só de dentro do container, com o token dele.
-app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/interno/avisos/:id", async (req, reply) => {
+app.post<{ Params: { id: string }; Body: { texto?: string; png?: string } }>("/interno/avisos/:id", { bodyLimit: 16 * 1024 * 1024 }, async (req, reply) => {
   if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
   if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
   const texto = String(req.body?.texto ?? "").slice(0, 8000);
@@ -2308,13 +2308,13 @@ app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero
 
 // Eventos dos números da frota (rede interna). Nada a fazer com eles por enquanto: os comandos
 // da pessoa chegam pelo processo dela (o grupo é chat do dono), e a saúde é conferida por status.
-app.post<{ Params: { id: string; token: string } }>("/interno/frota/:id/:token", async (req, reply) => {
+app.post<{ Params: { id: string; token: string } }>("/interno/frota/:id/:token", { bodyLimit: LIMITE_WEBHOOK }, async (req, reply) => {
   if (!mesmoSegredo(req.params.token, tokenMcpDe(cofre, `frota-${req.params.id}`))) return reply.code(404).send();
   return { ok: true };
 });
 
 // Webhook da instância do WhatsApp de avisos (vem da Evolution, pela rede interna).
-app.post<{ Params: { token: string } }>("/interno/avisos-whatsapp/:token", async (req, reply) => {
+app.post<{ Params: { token: string } }>("/interno/avisos-whatsapp/:token", { bodyLimit: LIMITE_WEBHOOK }, async (req, reply) => {
   if (!mesmoSegredo(req.params.token, tokenMcpDe(cofre, "avisos-whatsapp"))) return reply.code(404).send();
   await central.webhookWhatsapp(req.body).catch((err) => req.log.warn({ err: String(err).slice(0, 200) }, "webhook de avisos falhou"));
   return { ok: true };

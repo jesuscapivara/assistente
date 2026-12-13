@@ -18,6 +18,8 @@ export interface DepsIngestao {
   aoReacaoDoDono?(alvoId: string, emoji: string): Promise<void>;
   /** Áudio no canal de controle: comando falado, se houver como transcrever. */
   aoComandoAudio?(msg: MensagemRecebida): Promise<void>;
+  /** Texto ou áudio encaminhado no chat do dono: é de terceiro, guardado como dado, nunca comando. */
+  aoEncaminhadaDoDono?(msg: MensagemRecebida): Promise<void>;
   /** Arquivo que o próprio dono mandou no chat de controle: o Teo lê e responde (`arquivo_do_dono.ts`). */
   aoArquivoDoDono?(msg: MensagemRecebida, chatDeOrigem: string): Promise<void>;
   /** Áudio recebido numa conversa: transcreve em segundo plano, quando houver como. */
@@ -105,6 +107,12 @@ export async function ingerir(payload: unknown, deps: DepsIngestao): Promise<Res
     // outro número do dono manda comando como ele (F9, Lucas: "é a mesma pessoa").
     const doDono = msg.deMim || (msg.grupo && doOutroNumero(msg.remetentes, deps.outrosDonos));
     if (!doDono || (await repo.foiEnviadaPeloAssistente(deps.db, msg.id))) return "ignorado";
+    // Encaminhada sai do número do dono, mas o texto é de outra pessoa: como comando, ganhava as
+    // ferramentas dele e liberava os e-mails do texto para envio (auditoria de 13/12/2026).
+    if (msg.encaminhada && (msg.tipo === "texto" || msg.tipo === "audio")) {
+      await deps.aoEncaminhadaDoDono?.(msg);
+      return "ignorado";
+    }
     if (msg.tipo === "audio" && deps.aoComandoAudio) {
       await deps.aoComandoAudio(msg);
       return "comando";

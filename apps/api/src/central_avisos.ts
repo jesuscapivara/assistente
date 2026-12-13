@@ -328,6 +328,11 @@ export function criarCentralDeAvisos(o: OpcoesCentral) {
                 await responder(chatId, `Este chat não está ligado a nenhum Teo. Abra ${o.urlPublica}/conexoes › Avisos › Telegram.`);
                 continue;
               }
+              // Encaminhada é texto de terceiro: não vira pedido do dono (auditoria de 13/12/2026).
+              if (m.forward_origin || m.forward_from || m.forward_date) {
+                await responder(chatId, "Encaminhada não vira pedido: me diga o que fazer com ela, escrevendo.");
+                continue;
+              }
               if (typeof m.text === "string") await o.encaminhar(assistente, { texto: m.text }).catch((err) => o.log.warn({ err: String(err).slice(0, 200) }, "comando pelo Telegram falhou"));
               else if (m.voice?.file_id || m.audio?.file_id) {
                 const arq = m.voice ?? m.audio;
