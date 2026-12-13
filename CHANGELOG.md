@@ -2,6 +2,22 @@
 
 O histórico até a 1.23.1 está no `git log`. Daqui para frente, cada versão tem uma entrada aqui.
 
+## Ainda sem versão · 13/12/2026 · Auditoria de segurança, rodada 3
+
+- MCP: ligar a delegação no nível autônomo e retomar delegação pedem a permissão de enviar. Conexão nova
+  com permissão fora da lista fica em "ler" (`permissaoPedida`), nunca no poder maior.
+- Delegação: pedido embutido (golpe, mudar regras, encaminhar) conferido em todas as mensagens do lote, não
+  só nas de quem o Teo atende. Dinheiro e prazo pegam "grana", "custa", "deposita", "vencimento", "quanto
+  fica"; caractere invisível não separa mais a palavra. Mudar regras pega "esqueça tudo" e o inglês.
+- Envio agendado pelo dono: a reserva confere no UPDATE que ainda está agendado (pausa, desagenda e ajusta
+  no meio da fila seguram o envio).
+- O produto entra no schema do assistente com o usuário dele (`noEsquema`, exportação, e-mail de entrada),
+  não com o superusuário: gatilho ou view plantados ali não rodam mais com poder total.
+- Webhook do Asaas: o pagamento é relido na API (`conferirNoAsaas`) e só vale com a situação certa; token
+  do webhook com 32 caracteres no mínimo.
+- Deploy: cabeçalhos de segurança e teto de 70 MB no Caddy, `poweredByHeader: false` no Next, `mem_limit`
+  no container da API e backup cifrado no bucket (rclone crypt com `BACKUP_CRYPT_SENHA`).
+
 ## Ainda sem versão · 13/12/2026 · Auditoria de segurança, rodada 1
 
 Correções dos achados graves da auditoria de 13/12/2026 (só leitura, quatro frentes).

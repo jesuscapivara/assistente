@@ -748,7 +748,7 @@ async function rascunhoDoComando(
 export async function enviarAgendadosDoDono(deps: Pick<DepsControle, "db" | "evolution" | "avisar">, agora = new Date()): Promise<number> {
   let enviados = 0;
   for (const r of await rascunhosDoDonoParaEnviar(deps.db, agora)) {
-    if (await executarEnvio(deps, r, " _(na hora agendada)_")) {
+    if (await executarEnvio(deps, r, " _(na hora agendada)_", undefined, undefined, agora)) {
       enviados++;
       continue;
     }
@@ -820,6 +820,8 @@ export async function executarEnvio(
   auto?: repo.EnvioAutomatico,
   /** Preenchido quando não deu para saber se saiu (timeout): quem chamou não oferece `ok N`. */
   estado?: { talvezSaiu?: boolean },
+  /** Envio agendado pelo dono: a reserva confere que ainda está agendado (repo.reservarEnvio). */
+  agendadoDoDonoAte?: Date,
 ): Promise<boolean> {
   // Disparo em massa não sai, nem com o ok do dono (anti_disparo.ts). O rascunho é
   // descartado para não ficar voltando na lista. A conferência e a reserva vão juntas, numa
@@ -833,7 +835,7 @@ export async function executarEnvio(
       if (motivo) await q.query("UPDATE rascunhos SET status = 'descartado', decidido_em = now() WHERE id = $1 AND status = 'aguardando'", [r.id]);
       return motivo;
     },
-    (q) => repo.reservarEnvio(q, r.id, auto),
+    (q) => repo.reservarEnvio(q, r.id, auto, agendadoDoDonoAte),
   );
   if ("disparo" in passo) {
     await deps.avisar(`🛑 Não enviei o #${r.codigo}. ${passo.disparo}`);

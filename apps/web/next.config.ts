@@ -12,6 +12,8 @@ const API_INTERNA =
 // repo, por causa dos workspaces (o servidor sai em .next/standalone/apps/web).
 const config: NextConfig = {
   transpilePackages: ["ui"],
+  // Não anuncia o framework na resposta (auditoria de 13/12/2026).
+  poweredByHeader: false,
   output: "standalone",
   outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
   async rewrites() {

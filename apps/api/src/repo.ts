@@ -892,6 +892,12 @@ export async function reservarEnvio(
   db: Pick<Db, "query">,
   id: number,
   auto?: EnvioAutomatico,
+  /**
+   * Envio agendado pelo dono (envio_agendado.ts): só sai se continua agendado até este instante.
+   * `pausa`, `desagenda`, `ajusta` e `descarta` limpam o horário, e a fila pode levar minutos entre
+   * ler e enviar (auditoria de 13/12/2026).
+   */
+  agendadoDoDonoAte?: Date,
 ): Promise<{ chat_jid: string; texto: string; anexo_id: number | null; canal: boolean } | null> {
   if (auto?.delegacao !== undefined) return reservarEnvioDelegado(db, id, { ...auto, delegacao: auto.delegacao });
   const r = await db.query<{ chat_jid: string; texto: string; anexo_id: number | null; canal: boolean }>(
@@ -899,6 +905,7 @@ export async function reservarEnvio(
      FROM contatos c
      WHERE r.id = $1 AND r.status = 'aguardando' AND c.jid = r.chat_jid AND NOT c.excluido
        AND r.texto !~* '\\[preencher:'
+       AND ($8::timestamptz IS NULL OR (r.envio_dono_em IS NOT NULL AND r.envio_dono_em <= $8::timestamptz))
        AND ($2::int IS NULL OR (
          -- Anexo só sai pelo ok do dono, nunca pela autonomia.
          r.anexo_id IS NULL AND
@@ -918,7 +925,7 @@ export async function reservarEnvio(
        -- Teto por hora (teto_envio.ts), para todo envio: protege o número de bloqueio.
        AND (SELECT count(*) FROM rascunhos e WHERE e.status = 'enviado' AND e.decidido_em > now() - interval '1 hour') < $6::int
      RETURNING r.chat_jid, r.texto, r.anexo_id, c.canal`,
-    [id, auto?.nivelMinimo ?? null, auto?.padrao ?? 0, auto?.agendado ?? false, auto?.agora ?? new Date(), limiteDeEnvioPorHora(), auto?.fuso ?? null],
+    [id, auto?.nivelMinimo ?? null, auto?.padrao ?? 0, auto?.agendado ?? false, auto?.agora ?? new Date(), limiteDeEnvioPorHora(), auto?.fuso ?? null, agendadoDoDonoAte ?? null],
   );
   return r.rows[0] ?? null;
 }

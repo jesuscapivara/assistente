@@ -64,6 +64,9 @@ services:
       LOG_PASTA: /logs
     volumes:
       - logs:/logs
+    # Todos os assistentes rodam neste container: sem teto, um documento ou corpo enorme esgotava a
+    # memória da VM e o OOM podia levar o Postgres e o Academy junto (auditoria de 13/12/2026).
+    mem_limit: ${API_MEM_LIMIT:-1536m}
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
@@ -204,9 +207,24 @@ services:
     command:
       - |
         apk add --no-cache rclone >/dev/null
+        # Cifra no bucket (auditoria de 13/12/2026): com BACKUP_CRYPT_SENHA, tudo sobe pelo remoto
+        # "cifrado" (rclone crypt) na pasta cifrado/ do bucket. Quem lê o bucket não lê as conversas
+        # nem as sessões do WhatsApp. Sem a senha, nada se restaura: ela fica também fora da VM.
+        cat > /usr/local/bin/remoto <<'FIM'
+        #!/bin/sh
+        if [ -n "$$BACKUP_CRYPT_SENHA" ]; then
+          export RCLONE_CONFIG_CIFRADO_TYPE=crypt
+          export RCLONE_CONFIG_CIFRADO_REMOTE="destino:$$BACKUP_S3_BUCKET/cifrado"
+          export RCLONE_CONFIG_CIFRADO_PASSWORD="$$(rclone obscure "$$BACKUP_CRYPT_SENHA")"
+          export REMOTO="cifrado:$${1:-}" CIFRA=", cifrado"
+        else
+          export REMOTO="destino:$$BACKUP_S3_BUCKET/$${1:-}" CIFRA=""
+        fi
+        FIM
         cat > /usr/local/bin/dump <<'FIM'
         #!/bin/sh
         set -e
+        . /usr/local/bin/remoto
         dia=$$(date +%Y-%m-%d_%H%M)
         pg_dump -h db -U assistente assistente | gzip > /backups/assistente-$$dia.sql.gz.tmp
         mv /backups/assistente-$$dia.sql.gz.tmp /backups/assistente-$$dia.sql.gz
@@ -221,9 +239,9 @@ services:
         done
         find /backups -name '*.sql.gz' -mtime +14 -delete
         if [ -n "$$BACKUP_S3_BUCKET" ]; then
-          rclone copy /backups "destino:$$BACKUP_S3_BUCKET" --include '*.sql.gz'
+          rclone copy /backups "$$REMOTO" --include '*.sql.gz'
           rclone delete "destino:$$BACKUP_S3_BUCKET" --min-age 30d
-          echo "backup ok (VM e bucket): $$dia"
+          echo "backup ok (VM e bucket$$CIFRA): $$dia"
         else
           echo "backup ok (só na VM, BACKUP_S3_BUCKET vazio): $$dia"
         fi
@@ -234,7 +252,8 @@ services:
         cat > /usr/local/bin/logs <<'FIM'
         #!/bin/sh
         [ -n "$$BACKUP_S3_BUCKET" ] || exit 0
-        rclone copy /logs "destino:$$BACKUP_S3_BUCKET/logs" --include 'teo-*.jsonl*' -q && echo "logs no bucket: $$(date +%H:%M)"
+        . /usr/local/bin/remoto logs
+        rclone copy /logs "$$REMOTO" --include 'teo-*.jsonl*' -q && echo "logs no bucket: $$(date +%H:%M)"
         FIM
         chmod +x /usr/local/bin/logs
         dump

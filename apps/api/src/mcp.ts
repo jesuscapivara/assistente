@@ -64,6 +64,8 @@ import * as dlg from "./delegacao.js";
 
 export interface DepsMcp {
   db: Db;
+  /** O que a conexão desta chamada pode (preenchido por tratarMcp para a ferramenta). */
+  permissao?: Permissao;
   /** O que os outros números da conta já mandaram (o produto passa, `X-Teo-Disparo-Fora`): o anti-disparo soma. */
   disparoFora?: DisparoFora;
   /** Transcreve áudio de grupo não acompanhado na hora da leitura (audio_pendente.ts). */
@@ -1871,6 +1873,8 @@ const FERRAMENTAS = [
       memoria_inicial: z.string().max(20000).optional().describe("estado de partida da memória da missão (lista, checklist)"),
     }),
     async rodar(a, deps) {
+      // Autônomo envia sozinho: só a conexão que pode enviar liga (auditoria de 13/12/2026).
+      if (a.nivel === "autonomo" && deps.permissao !== "enviar") return "Esta conexão não pode ligar o nível autônomo (ele envia sozinho): peça ao dono, ou use uma conexão com permissão de enviar.";
       const c = await acharConversa(deps.db, a.conversa);
       if (typeof c === "string") return c;
       if (a.hora_inicio !== undefined && a.hora_fim !== undefined && a.hora_fim <= a.hora_inicio) return "hora_fim precisa ser maior que hora_inicio.";
@@ -1986,6 +1990,8 @@ const FERRAMENTAS = [
       acao: z.enum(["pausar", "retomar", "encerrar"]).default("pausar"),
     }),
     async rodar({ conversa, acao }, deps) {
+      // Pausar é segurança e vale para qualquer conexão; retomar volta a enviar sozinho.
+      if (acao === "retomar" && deps.permissao !== "enviar") return "Esta conexão não pode retomar delegação (volta a enviar sozinho): peça ao dono, que retoma pelo canal dele.";
       if (!conversa) {
         if (acao === "encerrar") return "Para encerrar, diga a conversa.";
         const n = acao === "pausar" ? await dlg.panico(deps.db) : await dlg.retomarTodas(deps.db);
@@ -2116,7 +2122,7 @@ export async function tratarMcp(p: Pedido, deps: DepsMcp, permissao: Permissao =
       }
       const nivel = nivelDe(f);
       try {
-        const saida = await f.rodar(args.data, deps);
+        const saida = await f.rodar(args.data, { ...deps, permissao });
         if (nivel !== "ler") await registrarAcao(deps, f.nome, args.data, permissao, true);
         if (typeof saida !== "string") return resposta(p.id, saida);
         // Texto de mensagem, e-mail ou arquivo de outra pessoa pode trazer ordem disfarçada

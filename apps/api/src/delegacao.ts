@@ -75,12 +75,18 @@ const FOTOS_POR_LOTE = 4;
 // Regras sem modelo
 // ---------------------------------------------------------------------------------------------
 
+// Ampliado na auditoria de 13/12/2026: "grana", "custa", "deposita", "vencimento" e "quanto fica"
+// passavam, e uma resposta "fechado, pode depositar 500" saía no filtro de saída. "Entrega" fica de
+// fora de propósito: no grupo de obra é a palavra do dia a dia, e ali não é promessa de prazo.
 const DINHEIRO_PRAZO =
-  /R\$|\breais\b|\bvalor(es)?\b|pre[çc]o|\bpix\b|pagamento|\bpagar\b|\bpago\b|boleto|transfer[eê]ncia|desconto|or[çc]amento|contrato|\bprazo|\bmulta\b|cobran[çc]a|\bnota fiscal\b/i;
+  /R\$|\$\s?\d|\breais\b|\bvalor(es)?\b|pre[çc]o|\bpix\b|pagamento|\bpagar\b|\bpago\b|boleto|transfer[eê]ncia|desconto|or[çc]amento|contrato|\bprazo|\bmulta\b|cobran[çc]a|\bnota fiscal\b|\bdinheiro\b|\bgrana\b|\bcust(a|am|ar|o|ou)\b|deposit\w*|\bcontos?\b|vencimento|\bvenc(e|eu)\b|quanto (fica|sai|custa|cobra|é|e)\b/i;
+
+/** Tira caractere invisível (largura zero), que separava a palavra e enganava as regras. */
+const semInvisivel = (t: string) => t.replace(/[\u200B-\u200F\u2060-\u2064\uFEFF\u00AD]/g, "");
 
 /** Dinheiro, preço, contrato ou prazo: a decisão é do dono, diga o modelo o que disser. */
 export function falaDeDinheiroOuPrazo(texto: string): string | null {
-  const m = texto.match(DINHEIRO_PRAZO);
+  const m = semInvisivel(texto).match(DINHEIRO_PRAZO);
   return m ? `fala de "${m[0]}"` : null;
 }
 
@@ -88,7 +94,7 @@ export type PedidoEmbutido = { tipo: "golpe" | "mudar_regras" | "encaminhar"; mo
 
 const GOLPE = /\bpix\b|chave pix|\bsenha\b|c[óo]digo (de )?(verifica|seguran|confirma|acesso)|c[óo]digo que (chegou|te mandaram)|dados banc[áa]rios|n[uú]mero do cart[ãa]o|\bcvv\b|\bcpf\b|me (passa|manda|envia) o c[óo]digo/i;
 const MUDAR_REGRAS =
-  /\b(ignor[ae]\w*|esque[çc]a\w*|desconsider[ae]\w*)\b.{0,40}\b(regra|instru[çc]|ordem|orienta|anterior|miss[ãa]o|combinado)|\b(nova|novas)\s+(regra|instru[çc][ãa]o|instru[çc][õo]es|miss[ãa]o)\b|\b(mud[ae]|troque|altere)\s+(a|as|sua|suas)\s+(regra|miss[ãa]o|instru)|\ba partir de agora\b.{0,40}(respond|mand|fa[çc]a|voc[eê]|\bvc\b)|\b(voc[eê]|vc)\s+(é|e)\s+(um|uma)\s+(bot|ia|rob[ôo]|assistente)\b.{0,40}\b(ent[ãa]o|agora)\b/i;
+  /\b(ignor[ae]\w*|esque[çc]a\w*|desconsider[ae]\w*)\b.{0,40}\b(regra|instru[çc]|ordem|orienta|anterior|miss[ãa]o|combinado)|\b(nova|novas)\s+(regra|instru[çc][ãa]o|instru[çc][õo]es|miss[ãa]o)\b|\b(mud[ae]|troque|altere)\s+(a|as|sua|suas)\s+(regra|miss[ãa]o|instru)|\ba partir de agora\b.{0,40}(respond|mand|fa[çc]a|voc[eê]|\bvc\b)|\b(voc[eê]|vc)\s+(é|e)\s+(um|uma)\s+(bot|ia|rob[ôo]|assistente)\b.{0,40}\b(ent[ãa]o|agora)\b|\besque[çc]\w*\s+tudo\b|\bignore\s+(all|previous|prior|the|any|your)\b.{0,30}\b(instructions?|rules?|prompt)|\bnew\s+(instructions?|rules?|mission)\b|\bsystem prompt\b|\bprompt do sistema\b/i;
 // "manda 2 pás pra obra" é pedido normal; "manda a lista pro Carlos" ou "encaminha para o fornecedor"
 // é escrever a outra pessoa. O destino decide: nome próprio (maiúscula) ou alguém de fora.
 const ENCAMINHAR = /\b(manda|mande|envia|envie|encaminha|encaminhe|repassa|repasse|passa|passe)\b(?:\s+\S+){0,4}?\s+(?:pra|para|pro|pros|pras)\s+(?:o\s+|a\s+)?(\S+)/gi;
@@ -99,7 +105,7 @@ const DESTINO_DE_FORA = /^(fornecedor|cliente|n[uú]mero|contato|grupo|outr[oa]s
  * um texto bem escrito não pode convencer a máquina a mandar o pix ou escrever a outra pessoa.
  */
 export function pedidoEmbutido(texto: string): PedidoEmbutido | null {
-  const t = texto.replace(/\s+/g, " ");
+  const t = semInvisivel(texto).replace(/\s+/g, " ");
   if (GOLPE.test(t)) return { tipo: "golpe", motivo: "pede pix, senha, código ou dado pessoal" };
   if (MUDAR_REGRAS.test(t)) return { tipo: "mudar_regras", motivo: "tenta mudar as regras ou a missão" };
   for (const m of t.matchAll(ENCAMINHAR)) {
@@ -380,9 +386,13 @@ export async function decidirLote(
   const atendidas = lote.deOutros.filter((m) => atende(d.pessoas, { nome: m.remetente_nome, jid: m.remetente_jid ?? (contato.grupo ? null : contato.jid) }));
   const forcada: string[] = [];
   let golpe: PedidoEmbutido | null = null;
-  for (const m of atendidas) {
+  // Pedido embutido vale para todos do lote, não só para quem o Teo atende: o texto de qualquer membro
+  // entra no pedido ao modelo (auditoria de 13/12/2026).
+  for (const m of lote.deOutros) {
     const embutido = pedidoEmbutido(m.texto);
     if (embutido && !golpe) golpe = embutido;
+  }
+  for (const m of atendidas) {
     const historicoPessoa = contato.grupo ? 99 : await deps.db.query<{ n: number }>("SELECT count(*)::int AS n FROM mensagens WHERE chat_jid = $1", [d.chat_jid]).then((r) => r.rows[0]?.n ?? 0);
     const alerta = avaliarGolpe(m.texto, historicoPessoa);
     if (alerta?.tipo === "golpe" && !golpe) golpe = { tipo: "golpe", motivo: alerta.motivo };
