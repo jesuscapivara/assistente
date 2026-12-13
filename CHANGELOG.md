@@ -2,6 +2,17 @@
 
 O histórico até a 1.23.1 está no `git log`. Daqui para frente, cada versão tem uma entrada aqui.
 
+## Ainda sem versão · 12/12/2026 · Aviso do rascunho do agente sem repetição
+
+O agente costuma corrigir o rascunho segundos depois do `preparar_mensagem`, e o dono recebia as duas versões
+inteiras: parecia mensagem repetida.
+
+- O aviso espera `AVISO_RASCUNHO_ESPERA_SEG` (padrão 30 s) por uma correção; vindo outra versão, chega só a
+  final. Na hora de sair, confere no banco que o rascunho ainda espera com aquele texto (se já saiu pelo sim
+  do dono, não avisa). `apps/api/src/aviso_rascunho.ts`.
+- Se o dono já viu uma versão, a correção chega curta: só as linhas que saíram (➖) e entraram (➕), com o
+  rodapé. Mudança grande volta a mostrar o texto inteiro.
+
 ## Ainda sem versão · 12/12/2026 · Conversa delegada não acumula rascunho
 
 Enquanto o dono não respondia, cada lote do grupo delegado que pedia o dono criava outro rascunho com a

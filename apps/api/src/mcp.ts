@@ -1,8 +1,8 @@
+import { avisarRascunho } from "./aviso_rascunho.js";
 import { avaliarOcorrencia, moderarGrupo, relatorioDaModeracao } from "./moderacao.js";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { executarEnvio } from "./controle.js";
-import { rodapeDoRascunho } from "./rascunho.js";
 import { gravarEstado, lerEstado, type Db } from "./db.js";
 import { mimeDaMidia, mimePeloNome, nomeDoArquivo } from "./arquivos.js";
 import { contatoDoNumero, numeroDoTexto, numeroLegivel, salvarContato, type ContasDeContato } from "./contato_novo.js";
@@ -73,7 +73,8 @@ export interface DepsMcp {
   /** O texto do resumo da manhã, montado na hora (sem modelo). Sem isto, `resumo_do_dia` não existe. */
   resumo?: () => Promise<string>;
   /** Sem isto, o MCP é só de leitura. */
-  envio?: { evolution: Evolution; avisar(texto: string): Promise<void> };
+  /** `esperaAvisoMs`: quanto o aviso do rascunho espera por uma correção (aviso_rascunho.ts); sem ele, na hora. */
+  envio?: { evolution: Evolution; avisar(texto: string): Promise<void>; esperaAvisoMs?: number };
   /** Gmail e Agenda para o contexto da pessoa, as sugestões de agenda e o vigia de e-mail. */
   google?: Google;
   /** OneDrive, para salvar e anexar arquivos. */
@@ -828,16 +829,30 @@ const FERRAMENTAS = [
       // O #N devolvido é o número curto (migration 026): o mesmo que o dono vê e que enviar_rascunho recebe.
       // Pedir de novo para a mesma conversa é corrigir o rascunho, não somar outro (Lucas, 11/12/2026):
       // o texto novo fica no lugar do que esperava, com o mesmo #, e as versões velhas saem.
-      const { codigo: id, substituiu } = separado
+      const { id: rascunhoId, codigo: id, substituiu } = separado
         ? { ...(await repo.criarRascunho(deps.db, c.jid, texto.trim(), "pelo Claude Code", anexo ?? null)), substituiu: false }
         : await repo.substituirOuCriarRascunho(deps.db, c.jid, texto.trim(), "pelo Claude Code", anexo ?? null);
       const nome = repo.nomeDe(c);
       const clipe = arquivo ? `📎 ${arquivo.nome} (${tamanho(arquivo.tamanho)})${texto.trim() ? "\n" : ""}` : "";
-      const destino = `${c.canal ? `Publicação #${id} no canal ${nome}` : `Rascunho #${id} para ${nome}`}${substituiu ? " (atualizado: substitui o anterior)" : ""}`;
+      const base = c.canal ? `Publicação #${id} no canal ${nome}` : `Rascunho #${id} para ${nome}`;
+      const destino = `${base}${substituiu ? " (atualizado: substitui o anterior)" : ""}`;
       // Aparece no canal do dono também: ele vê o que está para sair e pode mandar ok ou vetar de lá.
       // Rascunho para pessoa leva o rodapé (ok · ajusta · descarta): o dono pode aprovar com 👍 no
       // WhatsApp. Publicação em canal não: é pública, e um toque por engano não pode publicar.
-      await deps.envio!.avisar(`${destino}, preparado pelo Claude Code:\n\n${clipe}${texto.trim()}${c.canal ? "" : `\n\n${rodapeDoRascunho(id)}`}`);
+      // O aviso espera alguns segundos (correção logo em seguida chega como uma só) e, se o dono já
+      // viu uma versão, mostra só o que mudou (aviso_rascunho.ts).
+      await avisarRascunho({
+        db: deps.db,
+        avisar: deps.envio!.avisar,
+        esperaMs: deps.envio!.esperaAvisoMs,
+        rascunhoId,
+        codigo: id,
+        destino: base,
+        clipe,
+        texto: texto.trim(),
+        canal: Boolean(c.canal),
+        substituiu,
+      });
       // Em grupo, diz quem o "@Nome" vai marcar de verdade (mencoes.ts), para o dono conferir antes do sim.
       const mencao = c.jid.endsWith("@g.us") && !arquivo
         ? await mencoesNoGrupo(deps.db, deps.envio!.evolution, c.jid, texto.trim()).catch(() => null)
