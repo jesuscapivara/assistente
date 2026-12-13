@@ -114,16 +114,22 @@ export function ConexaoAgentes({ inicial, habilitado, completo = false }: { inic
       <>Clique em “Adicionar conector personalizado”, dê o nome “Teo” e cole o endereço acima.</>,
       <>Clique em Conectar e autorize com esta mesma conta do Teo.</>,
     ],
+    // Caminho oficial da OpenAI desde 2026 (developers.openai.com/plugins/deploy/connect-chatgpt): a página
+    // de Plugins do ChatGPT, não mais Configurações › Modo desenvolvedor › Criar (era o que travava as pessoas).
     chatgpt: [
       <>
-        No{" "}
-        <a className="underline" href="https://chatgpt.com/#settings/Connectors" target="_blank" rel="noreferrer">
-          ChatGPT › Configurações › Apps e conectores
-        </a>
-        , abra “Configurações avançadas” e ligue o Modo desenvolvedor.
+        Abra os{" "}
+        <a className="underline" href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">
+          Plugins do ChatGPT
+        </a>{" "}
+        (no computador), clique no “+” e em “Add custom MCP server”.
       </>,
-      <>Volte, clique em Criar, dê o nome “Teo”, cole o endereço acima e escolha autenticação OAuth.</>,
-      <>Autorize com esta mesma conta do Teo. Numa conversa, ligue o Teo em “+” › Mais.</>,
+      <>Dê o nome “Teo”, cole o endereço acima, escolha OAuth, confirme o aviso e clique em “Create as a plugin”.</>,
+      <>Instale, autorize com esta mesma conta do Teo e, numa conversa nova, digite @ e escolha o Teo.</>,
+      <>
+        Não apareceu “Add custom MCP server”? Em Configurações › Apps e conectores › Avançado, ligue o Modo desenvolvedor e tente de novo.
+        Conta de empresa: o administrador precisa liberar.
+      </>,
     ],
     code: [
       <>No terminal, rode o comando abaixo.</>,
