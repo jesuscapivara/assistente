@@ -67,7 +67,8 @@ export function criarServidor(opts: {
   webhookToken: string;
   aoEvento(payload: unknown): Promise<unknown>;
   painel?: OpcoesPainel;
-  mcp?: { token: string } & DepsMcp;
+  /** `aoUsar`: o agente da pessoa chamou o MCP (marca que há agente ligado; ver `atenderPedido`). */
+  mcp?: { token: string; aoUsar?: () => void } & DepsMcp;
   /** Download dos arquivos das conversas, com o mesmo token do MCP no cabeçalho. */
   arquivos?: {
     token: string;
@@ -270,6 +271,7 @@ export function criarServidor(opts: {
         return reply.code(401).send({ error: "unauthorized" });
       }
       const corpo = req.body as any;
+      mcp.aoUsar?.();
       // O produto diz o que a conexão do agente pode (ler, rascunhar, enviar); o token já
       // provou que quem chama é o produto ou o dono.
       const permissao = lerPermissao(req.headers["x-teo-permissao"]);

@@ -78,6 +78,19 @@ export async function tique(opts: {
   const agora = opts.agora ?? new Date();
   const { dia, hora } = relogio(agora, opts.fuso);
   const semana = diaDaSemana(agora, opts.fuso);
+  // Assistente novo: o processo sobe no cadastro, antes do pareamento, com o banco vazio. Rodar as
+  // diárias atrasadas aí gastava modelo no resumo de nada, tentava avisar sem WhatsApp e queimava
+  // o estudo do dia (João Júnior, 13/12/2026). Na primeira subida, as que já passaram ficam como
+  // feitas hoje. Quem já tem alguma diária registrada segue igual (um deploy não pula o resumo).
+  if ((await lerEstado(opts.db, "agenda:iniciada").catch(() => "x")) === null) {
+    const ja = await opts.db
+      .query<{ n: number }>("SELECT count(*)::int AS n FROM estado WHERE chave LIKE '%:ultimo_dia'")
+      .then((r) => r.rows[0]?.n ?? 0)
+      .catch(() => 1);
+    if (!ja) for (const t of opts.diarias) if (hora >= t.hora) await gravarEstado(opts.db, `${t.chave}:ultimo_dia`, dia);
+    await gravarEstado(opts.db, "agenda:iniciada", dia);
+    if (!ja) return;
+  }
   for (const t of opts.diarias) {
     if (t.diaDaSemana !== undefined && t.diaDaSemana !== semana) continue;
     if (hora < t.hora) continue;

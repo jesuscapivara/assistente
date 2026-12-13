@@ -19,6 +19,7 @@ import { VozDoTeo } from "@/componentes/voz/VozDoTeo";
 import { EscolhaDoPerfil, type DadosPerfil } from "@/componentes/perfil/EscolhaDoPerfil";
 import { MARCA } from "@/lib/marca";
 import { EstudoDoTeo, type Estudo } from "./EstudoDoTeo";
+import { ConfirmarEmail } from "@/componentes/entrada/ConfirmarEmail";
 
 export const dynamic = "force-dynamic";
 
@@ -185,10 +186,11 @@ export default async function Comecar({ searchParams }: { searchParams: Promise<
               aberto={aberto === "assinatura"}
               dica={`Sem a assinatura ativa o ${MARCA.nome} fica parado: não lê as conversas nem avisa você.`}
             >
+              {!sessao.user.emailVerified ? <ConfirmarEmail email={sessao.user.email} /> : null}
               <Assinatura />
             </Passo>
           ) : null}
-          <Passo n={1 + a} visual={<LogoMarca marca="whatsapp" tamanho="sm" />} titulo="Conectar o WhatsApp" exigido feito={whatsapp} resumo={resumoDe("whatsapp")} aberto={aberto === "whatsapp"}>
+          <Passo n={1 + a} visual={<LogoMarca marca="whatsapp" tamanho="sm" />} titulo="Conectar o WhatsApp" exigido feito={whatsapp} resumo={resumoDe("whatsapp")} aberto={aberto === "whatsapp"} travado={semAcesso && !whatsapp ? "Depois da assinatura: o histórico chega no minuto da conexão." : undefined}>
             <ConexaoWhatsApp inicial={c.whatsapp} />
           </Passo>
           <Passo

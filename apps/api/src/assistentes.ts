@@ -470,6 +470,7 @@ const PROTEGIDAS = new Set([
   "MCP_TOKEN",
   "PAINEL_TOKEN",
   "TEO_LINK_BASE",
+  "TEO_AGENTE_LIGADO",
   "TEO_AVISOS_URL",
   "TEO_PRODUTO",
   "TEO_CONECTADO_EM",
@@ -585,7 +586,7 @@ export function ambienteDoAssistente(
 }
 
 /** O plano da assinatura da pessoa e os direitos (com o ajuste do admin); sem linha (ou sem a tabela, nos testes), Solo. */
-async function planoDoUsuario(db: Db, usuarioId: string): Promise<{ plano: Plano; pacote: boolean; direitos: Direitos }> {
+export async function planoDoUsuario(db: Db, usuarioId: string): Promise<{ plano: Plano; pacote: boolean; direitos: Direitos }> {
   const r = await db.query<{ plano: string; pacote_ia: boolean }>("SELECT plano, pacote_ia FROM assinaturas WHERE usuario_id = $1", [usuarioId]).catch(() => null);
   const p = r?.rows[0]?.plano;
   const plano = p === "duo" || p === "completo" ? p : "solo";
@@ -609,6 +610,7 @@ export function criarSupervisor(o: OpcoesSupervisor) {
     let conta: DadosDaConta;
     // Plano fixo da instância (o Fólio) vem sem direitos: o ambiente os tira do plano (direitosDe).
     let plano: { plano: Plano; pacote: boolean; direitos?: Direitos } = { plano: "solo", pacote: false };
+    let agente = false;
     try {
       [conexoes, conta, plano] = await Promise.all([
         conexoesDe(o.db, a.id),
@@ -616,15 +618,20 @@ export function criarSupervisor(o: OpcoesSupervisor) {
         // Plano fixo da instância (o Fólio, sem cobrança: Completo) vale por cima da assinatura.
         o.planoFixo ? { plano: o.planoFixo, pacote: false } : planoDoUsuario(o.db, a.user_id),
       ]);
+      // Agente de IA já ligado à conta: o processo sabe na subida, sem esperar a primeira chamada
+      // do MCP (controle.ts, `semAgenteLigado`).
+      agente = await o.db
+        .query("SELECT 1 FROM mcp_tokens t JOIN assistentes x ON x.id = t.assistente_id WHERE x.user_id = $1 AND t.revogado_em IS NULL LIMIT 1", [a.user_id])
+        .then((r) => Boolean(r.rowCount))
+        .catch(() => false);
     } finally {
       iniciando.delete(a.id);
     }
     if (processos.has(a.id)) return;
     const [cmd, ...args] = o.comando ?? [process.execPath, entrada];
-    const filho = spawn(cmd!, args, {
-      env: ambienteDoAssistente(a, o, process.env, conexoes, conta, plano.plano, plano.pacote, plano.direitos),
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const env = ambienteDoAssistente(a, o, process.env, conexoes, conta, plano.plano, plano.pacote, plano.direitos);
+    if (agente) env.TEO_AGENTE_LIGADO = "1";
+    const filho = spawn(cmd!, args, { env, stdio: ["ignore", "pipe", "pipe"] });
     const reg = { filho, parar: false, tentativas: atual?.tentativas ?? 0 };
     processos.set(a.id, reg);
     // O log do assistente sai no log do produto, marcado com o id (nunca o número).

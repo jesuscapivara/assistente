@@ -24,9 +24,11 @@ import {
   tokenPainelDe,
   webhookDe,
   urlDoAssistente,
+  planoDoUsuario,
   type Assistente,
   type DadosDaConta,
 } from "./assistentes.js";
+import { lembretesDoOnboarding, proximoPassoDoAgente } from "./onboarding.js";
 import pg from "pg";
 import { criarOAuth, ErroOAuth, metadadosDoRecurso, metadadosDoServidor } from "./oauth.js";
 import { criarAuth } from "./auth.js";
@@ -246,24 +248,29 @@ app.get("/api/teo/assistente", async (req, reply) => {
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   reply.header("Cache-Control", "no-store");
   const a = await assistenteDoUsuario(db, user.id);
-  // Pareando: pergunta à Evolution se o código já foi digitado no celular.
-  if (a && a.estado === "pareando" && evolution) {
-    const s = await evolution.status(cofre.decifrar(a.token_instancia)).catch(() => null);
-    if (s?.logado) {
-      await mudarEstado(db, a.id, "conectado");
-      // Pareado por código: o código só funciona no celular daquele número, então ele está comprovado.
-      if (a.numero && (a as Assistente & { pareado_por_codigo?: boolean }).pareado_por_codigo) await registrarNumero(db, user.id, a.numero).catch(() => undefined);
-      return publico({ ...a, estado: "conectado" });
-    }
-  }
-  return publico(a);
+  return publico(a ? await conferirPareamento(a, user.id) : a);
 });
+
+/** Pareando: pergunta à Evolution se o código já foi digitado no celular. Devolve o estado atual. */
+async function conferirPareamento(a: Assistente, userId: string): Promise<Assistente> {
+  if (a.estado !== "pareando" || !evolution) return a;
+  const s = await evolution.status(cofre.decifrar(a.token_instancia)).catch(() => null);
+  if (!s?.logado) return a;
+  await mudarEstado(db, a.id, "conectado");
+  // Pareado por código: o código só funciona no celular daquele número, então ele está comprovado.
+  if (a.numero && (a as Assistente & { pareado_por_codigo?: boolean }).pareado_por_codigo) await registrarNumero(db, userId, a.numero).catch(() => undefined);
+  return { ...a, estado: "conectado" };
+}
 
 app.post<{ Body: { numero?: string } }>("/api/teo/assistente/conectar", async (req, reply) => {
   const user = await usuarioDa(req);
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   if (!evolution) return reply.code(503).send({ erro: "A conexão com o WhatsApp ainda não está ligada no servidor." });
+  // Sem acesso, o processo não sobe, e o histórico que o WhatsApp manda no minuto do pareamento batia
+  // numa porta fechada: quem pagava depois começava sem conversa antiga. Primeiro o acesso.
+  if (!(await cobranca.temAcesso(user.id)))
+    return reply.code(402).send({ erro: "Assine primeiro: o seu histórico chega no minuto em que o WhatsApp conecta, e o Teo precisa estar ligado para guardá-lo." });
   const numero = normalizarNumero(req.body?.numero);
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
   // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
@@ -665,6 +672,10 @@ app.post<{ Body: { numero?: string } }>("/api/teo/assistente/qr", async (req, re
   if (!user) return reply.code(401).send({ erro: "Entre de novo." });
   if (!origemConfere(req)) return reply.code(403).send({ erro: "Origem não permitida." });
   if (!evolution) return reply.code(503).send({ erro: "A conexão com o WhatsApp ainda não está ligada no servidor." });
+  // Sem acesso, o processo não sobe, e o histórico que o WhatsApp manda no minuto do pareamento batia
+  // numa porta fechada: quem pagava depois começava sem conversa antiga. Primeiro o acesso.
+  if (!(await cobranca.temAcesso(user.id)))
+    return reply.code(402).send({ erro: "Assine primeiro: o seu histórico chega no minuto em que o WhatsApp conecta, e o Teo precisa estar ligado para guardá-lo." });
   // O número continua necessário: é por ele que o assistente reconhece o chat do dono.
   const numero = normalizarNumero(req.body?.numero);
   if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
@@ -844,6 +855,10 @@ app.post("/mcp", async (req, reply) => {
     return reply.code(402).send({ jsonrpc: "2.0", error: { code: -32000, message: `O ${MARCA.nome} está sem assinatura ativa. Assine em ${origem}/ajustes para continuar.` }, id: null });
   if (!id) return reply.code(401).header("WWW-Authenticate", avisoDe401).send({ error: "invalid_token" });
   const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
+  // No onboarding o processo reinicia (grupo pronto): a primeira chamada do conector caía num 503 e o
+  // Claude marcava o conector como quebrado. Espera até 10 s ele voltar.
+  for (let t = 0; a && !supervisor.rodando(a.id) && (a.estado === "conectado" || a.estado === "pareando") && t < 20; t++)
+    await new Promise((r) => setTimeout(r, 500));
   if (!a || !supervisor.rodando(a.id)) {
     return reply.code(503).send({ jsonrpc: "2.0", error: { code: -32000, message: `O seu assistente não está ligado agora. Confira o WhatsApp em ${new URL(origem).host}.` }, id: null });
   }
@@ -1896,8 +1911,18 @@ const frota = criarFrota({
   reiniciar: async (id) => {
     const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [id])).rows[0];
     if (!a) return;
+    // Sem acesso, não sobe: subia, mandava as boas-vindas e uns 3 min depois a vigia derrubava com
+    // "sem assinatura ativa" (auditoria do onboarding, 13/12/2026).
+    if (!(await cobranca.temAcesso(a.user_id).catch(() => false))) return;
     supervisor.parar(a.id);
     if (a.estado === "conectado" || a.estado === "pareando") await supervisor.iniciar(a);
+  },
+  proximoPasso: async (id) => {
+    const a = (await db.query<{ user_id: string }>("SELECT user_id FROM assistentes WHERE id = $1", [id])).rows[0];
+    if (!a) return "";
+    const ligado = await db.query("SELECT 1 FROM mcp_tokens t JOIN assistentes x ON x.id = t.assistente_id WHERE x.user_id = $1 AND t.revogado_em IS NULL LIMIT 1", [a.user_id]);
+    if (ligado.rowCount) return "";
+    return proximoPassoDoAgente((await planoDoUsuario(db, a.user_id)).plano, origem);
   },
   log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m) },
 });
@@ -2067,7 +2092,17 @@ async function vigiarConexoes() {
   // "pareando" para sempre, sem grupo 🤖 Teo nem boas-vindas (o João Júnior, 13/12/2026).
   const pareando = await db.query<Assistente>("SELECT * FROM assistentes WHERE estado = 'pareando'");
   for (const a of pareando.rows) {
-    await conferirPareamento(a, a.user_id).catch((err) => app.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "conferir pareamento falhou"));
+    const depois = await conferirPareamento(a, a.user_id).catch((err) => {
+      app.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "conferir pareamento falhou");
+      return null;
+    });
+    // Código abandonado há um dia: volta a "novo" (a tela oferece parear de novo do zero), para o
+    // processo e libera a vaga, que "pareando" ocupava para sempre.
+    if (depois?.estado === "pareando" && a.atualizado_em && Date.now() - new Date(a.atualizado_em).getTime() > 24 * 3600_000) {
+      supervisor.parar(a.id);
+      await mudarEstado(db, a.id, "novo");
+      app.log.info({ assistente: a.id }, "pareamento abandonado há 24 h: voltou a novo");
+    }
   }
   const r = await db.query<Assistente>("SELECT * FROM assistentes WHERE estado = 'conectado'");
   // Quantos estão caídos há tempo nesta rodada: mais de um ao mesmo tempo é o WhatsApp ou a Evolution
@@ -2134,8 +2169,17 @@ async function cuidarDaFrota() {
        ORDER BY grupo_teo IS NULL, criado_em LIMIT 2`,
     );
     for (const a of r.rows) {
-      // Grupo novo precisa de vaga na frota; concluir um que já existe, não.
-      if (!a.grupo_teo && !(await frota.escolher())) continue;
+      // Sem assinatura, nada de grupo: o processo não roda e as boas-vindas viravam "sem assinatura".
+      if (!(await cobranca.temAcesso(a.user_id).catch(() => false))) continue;
+      // Grupo novo precisa de vaga na frota; concluir um que já existe, não. Sem vaga, a pessoa ficava
+      // sem grupo e ninguém sabia: marca o erro (aparece no admin) e avisa a equipe uma vez.
+      if (!a.grupo_teo && !(await frota.escolher())) {
+        if (a.grupo_erro !== "sem vaga na frota") {
+          await db.query("UPDATE assistentes SET grupo_erro = 'sem vaga na frota' WHERE id = $1", [a.id]);
+          await avisarEquipe(`⚠️ Teo: sem vaga na frota para o grupo de um cliente novo (${a.id}). Ligue ou aqueça outro número.`);
+        }
+        continue;
+      }
       try {
         await frota.montarGrupo(a);
       } catch (err) {
@@ -2151,6 +2195,27 @@ async function cuidarDaFrota() {
   }
 }
 setInterval(() => void cuidarDaFrota(), 60_000).unref();
+
+// Onboarding: lembrete de ligar o agente (2 h, 24 h, 72 h) e e-mail a quem criou a conta e não
+// conectou o WhatsApp (1 h, 24 h). Ver onboarding.ts.
+const escaparHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const enviarEmailDoProduto = cfg.RESEND_API_KEY ? emailPeloResend(cfg.RESEND_API_KEY, cfg.EMAIL_REMETENTE) : null;
+setInterval(
+  () =>
+    void lembretesDoOnboarding({
+      db,
+      origem,
+      plano: async (id) => (await planoDoUsuario(db, id)).plano,
+      temAcesso: (id) => cobranca.temAcesso(id),
+      avisar: async (id, texto) => (await central.entregar(id, { texto })).length > 0,
+      enviarEmail: async (e) => {
+        if (!enviarEmailDoProduto) throw new Error("sem RESEND_API_KEY");
+        await enviarEmailDoProduto({ ...e, html: `<p>${escaparHtml(e.texto).replace(/\n\n/g, "</p><p>").replace(/\n/g, "<br>")}</p>` });
+      },
+      log: { warn: (o, m) => app.log.warn(o, m), info: (o, m) => app.log.info(o, m) },
+    }).catch((err) => app.log.warn({ err: String(err).slice(0, 200) }, "onboarding: lembretes falharam")),
+  5 * 60_000,
+).unref();
 
 for (const sinal of ["SIGTERM", "SIGINT"] as const) {
   process.on(sinal, async () => {

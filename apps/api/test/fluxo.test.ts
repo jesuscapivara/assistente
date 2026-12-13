@@ -382,7 +382,17 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     expect(avisos[1]).toBe("resposta do agente");
   });
 
+  it("Solo e Duo sem agente ligado: pede para ligar, em vez do link de um agente sem o Teo", async () => {
+    await db.query("DELETE FROM estado WHERE chave = 'agente:usado_em'");
+    await tratarComando({ ...deps, franquia: SOLO }, "o que falta da obra?");
+    expect(ia.agentes).toHaveLength(0);
+    expect(avisos[0]).toMatch(/falta ligar o seu agente de IA/);
+    expect(avisos[0]).toContain("/comecar");
+    expect(avisos[0]).not.toContain("claude.ai/new");
+  });
+
   it("Solo e Duo: pergunta livre vira o link do agente da pessoa, sem chamar modelo nosso", async () => {
+    await db.query("INSERT INTO estado (chave, valor) VALUES ('agente:usado_em', now()::text) ON CONFLICT (chave) DO NOTHING");
     await tratarComando({ ...deps, franquia: SOLO }, "o que falta da obra?");
     expect(ia.agentes).toHaveLength(0);
     expect(avisos[0]).toMatch(/^Quem responde isso é o seu agente de IA/);
@@ -537,6 +547,18 @@ describe.skipIf(!URL_TESTE)("fluxo com banco", () => {
     await tique({ ...base, agora: new Date("2026-10-25T21:40:00Z") }); // domingo 18:40
     await tique({ ...base, agora: new Date("2026-10-25T22:40:00Z") });
     expect(semanais).toBe(1);
+  });
+
+  it("agenda: assistente novo não roda as diárias atrasadas na primeira subida", async () => {
+    await db.query("DELETE FROM estado WHERE chave LIKE '%:ultimo_dia' OR chave = 'agenda:iniciada'");
+    let resumos = 0;
+    const diarias = [{ chave: "resumo", hora: "07:30", rodar: async () => void resumos++ }];
+    const base = { db, fuso: "America/Sao_Paulo", diarias, log: () => {} };
+    await tique({ ...base, agora: new Date("2026-10-22T18:00:00Z") }); // 15h, cadastro novo
+    await tique({ ...base, agora: new Date("2026-10-22T18:01:00Z") });
+    expect(resumos).toBe(0);
+    await tique({ ...base, agora: new Date("2026-10-23T10:31:00Z") }); // dia seguinte, 07:31
+    expect(resumos).toBe(1);
   });
 
   it("busca por palavra e por contato", async () => {

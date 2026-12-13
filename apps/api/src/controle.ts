@@ -7,6 +7,7 @@ import { adicionarInteresse, descreverInteresse, lerInteresse, listarInteresses,
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { gravarEstado, lerEstado, type Db } from "./db.js";
+import { MARCA } from "./marca.js";
 import { estudar } from "./conhecer.js";
 import { enderecosEm, ferramentasGoogle } from "./ferramentas_google.js";
 import { ferramentasSuite, instrucoesSuite } from "./ferramentas_suite.js";
@@ -1080,12 +1081,28 @@ export function sistemaAgente(dono: string, perfil: string, extras: string[]): s
 - Se não achar a informação, diga que não achou. Não invente.${extras.map((e) => `\n- ${e}`).join("")}${perfil ? `\n\nPERFIL DE ${dono.toUpperCase()}:\n${perfil}` : ""}`;
 }
 
+/**
+ * Solo e Duo: a pergunta livre vai ao agente da pessoa. Se ele ainda não chamou o MCP do Teo
+ * nenhuma vez (`agente:usado_em`, gravado pelo /mcp do processo), o link abriria um Claude sem
+ * os dados dela: em vez disso, o caminho para ligar. Null quando já há agente.
+ */
+async function semAgenteLigado(deps: DepsControle): Promise<string | null> {
+  if (!deps.franquia?.desviar) return null;
+  if (await lerEstado(deps.db, "agente:usado_em").catch(() => "erro")) return null;
+  const base = process.env.TEO_LINK_BASE ? new URL(process.env.TEO_LINK_BASE).origin : "https://teo.koreos.pro";
+  return `Para eu responder isso, falta ligar o seu agente de IA (Claude ou ChatGPT) ao ${MARCA.nome}. Leva 2 minutos: ${base}/comecar\n\nDepois, é só perguntar de novo aqui ou direto no agente.`;
+}
+
 /** Pedido em linguagem livre: vai para o Claude com as ferramentas de consulta. */
 async function atenderPedido(deps: DepsControle, texto: string): Promise<void> {
   // Solo e Duo: o cérebro é o agente da pessoa (Lucas, 29/11/2026: "99% pelo MCP, a gente não
   // pode ter gasto com isso"). Pergunta livre vira o link que abre o agente já com ela; nenhum
   // modelo nosso é chamado, nem o caderno.
-  if (deps.franquia?.desviar) return deps.avisar(mensagemDoAgente(texto, "plano") + (await conviteDoPacote(deps.db, deps.fuso).catch(() => "")));
+  if (deps.franquia?.desviar) {
+    const falta = await semAgenteLigado(deps);
+    if (falta) return deps.avisar(falta);
+    return deps.avisar(mensagemDoAgente(texto, "plano") + (await conviteDoPacote(deps.db, deps.fuso).catch(() => "")));
+  }
   // Completo: acabou o uso (do dia ou da semana), nem chama o modelo.
   if (deps.franquia) {
     const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites);
@@ -1155,7 +1172,7 @@ export async function responderPedido(
   aoFerramenta?: (chamadas: Array<{ nome: string; entrada: unknown }>) => void,
 ): Promise<string> {
   // Solo e Duo: também pelo painel, a pergunta vai ao agente da pessoa, sem modelo nosso.
-  if (deps.franquia?.desviar) return mensagemDoAgente(texto, "plano");
+  if (deps.franquia?.desviar) return (await semAgenteLigado(deps)) ?? mensagemDoAgente(texto, "plano");
   // O limite de uso vale também pela tela (que chama esta função direto, sem `atenderPedido`).
   if (deps.franquia) {
     const s = await situacaoDoUso(deps.db, deps.fuso, deps.franquia.limites);
