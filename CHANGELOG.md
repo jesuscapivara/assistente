@@ -2,6 +2,15 @@
 
 O histórico até a 1.23.1 está no `git log`. Daqui para frente, cada versão tem uma entrada aqui.
 
+## Ainda sem versão · 12/12/2026 · Conversa delegada não acumula rascunho
+
+Enquanto o dono não respondia, cada lote do grupo delegado que pedia o dono criava outro rascunho com a
+lista inteira (seis em uma manhã no grupo da obra Malibu), e os antigos ficavam pendentes.
+
+- Rascunho novo da delegação descarta os dela que ainda esperavam o dono, e o aviso diz "Substitui #X".
+  O novo continua nascendo por INSERT, sem mexer nas travas do `reservarEnvioDelegado`.
+- Proposta igual à que já espera não cria outra: o aviso só diz que a #X continua valendo, sem repetir a lista.
+
 ## Ainda sem versão · 11/12/2026 · Rascunho corrigido não vira outro
 
 Pedir de novo uma mensagem para a mesma conversa (`manda X pra fulano`, depois `muda tal coisa`) criava um

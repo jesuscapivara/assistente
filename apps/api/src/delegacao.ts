@@ -664,23 +664,38 @@ async function agir(deps: DepsDelegacao, d: Delegacao, mensagens: MensagemDoLote
     return;
   }
 
+  // Um rascunho pendente por delegação: o novo descarta os antigos que ainda esperavam o dono, senão
+  // cada lote do grupo deixava mais um rascunho com a mesma lista (Lucas, 12/12/2026).
   const criarRascunho = async (risco: "baixo" | "alto") => {
     const criado = await repo.criarRascunho(deps.db, d.chat_jid, decisao.resposta!, `Conversa delegada #${d.id}. Missão: ${d.missao}\nO que chegou: ${decisao.entendi}`);
     await deps.db.query("UPDATE rascunhos SET automatico = TRUE, risco = $2, motivo_risco = $3, delegacao_id = $4 WHERE id = $1", [criado.id, risco, recorte(decisao.motivo, 200), d.id]);
-    return criado;
+    const substituidos = await repo.descartarPendentesDaDelegacao(deps.db, d.id, criado.id);
+    return { ...criado, substituidos };
+  };
+  const notaSubstituiu = (s: number[]) => (s.length ? `(Substitui ${s.map((c) => `#${c}`).join(", ")}, que descartei.)` : "");
+  // Mesma resposta que já espera o dono: não cria outra nem repete o texto inteiro no aviso.
+  const mesmaPendente = async () => {
+    if (!decisao.resposta?.trim()) return null;
+    const p = await repo.rascunhoPendenteDaDelegacao(deps.db, d.id);
+    return p && p.texto.trim() === decisao.resposta.trim() ? p : null;
   };
 
   if (decisao.acao === "perguntar") {
-    const rascunho = decisao.resposta?.trim() ? await criarRascunho("alto") : null;
+    const igual = await mesmaPendente();
+    const rascunho = igual ? null : decisao.resposta?.trim() ? await criarRascunho("alto") : null;
     // A memória proposta fica no registro; só vale se o dono aprovar a resposta (aplicarMemoriasAprovadas).
-    await registrarDecisao(deps.db, d.id, mensagens, r, "perguntar", { rascunho: rascunho?.id ?? null, memoriaProposta: decisao.memoria?.trim() || null });
+    await registrarDecisao(deps.db, d.id, mensagens, r, "perguntar", { rascunho: igual?.id ?? rascunho?.id ?? null, memoriaProposta: decisao.memoria?.trim() || null });
     await deps.avisar(
       [
         `🤔 *Dúvida em ${nome}* (${ROTULO_DUVIDA[decisao.duvida] ?? decisao.duvida})`,
         origem,
         `Entendi. ${decisao.entendi}`,
         decisao.pergunta_ao_dono ?? "",
-        rascunho ? `Proposta de resposta #${rascunho.codigo}\n\n${decisao.resposta}\n\n${rodapeDoRascunho(rascunho.codigo)}` : "Não mandei nada.",
+        igual
+          ? `A proposta #${igual.codigo} continua valendo, sem mudança. ${rodapeDoRascunho(igual.codigo)}`
+          : rascunho
+            ? [`Proposta de resposta #${rascunho.codigo}`, notaSubstituiu(rascunho.substituidos), decisao.resposta, rodapeDoRascunho(rascunho.codigo)].filter(Boolean).join("\n\n")
+            : "Não mandei nada.",
       ]
         .filter(Boolean)
         .join("\n\n"),
@@ -690,10 +705,17 @@ async function agir(deps: DepsDelegacao, d: Delegacao, mensagens: MensagemDoLote
 
   // responder
   if (d.nivel === "rascunho") {
-    const rascunho = await criarRascunho("baixo");
-    const id = await registrarDecisao(deps.db, d.id, mensagens, r, "responder", { rascunho: rascunho.id });
+    const igual = await mesmaPendente();
+    const rascunho = igual ? null : await criarRascunho("baixo");
+    const id = await registrarDecisao(deps.db, d.id, mensagens, r, "responder", { rascunho: igual?.id ?? rascunho!.id });
     if (memoriaJa) await gravarMemoria(deps.db, d.id, memoriaJa, "teo", id);
-    await deps.avisar(`📝 *${nome}* (delegada)\n${origem}\n\nEntendi. ${decisao.entendi}\n\n✉️ Rascunho #${rascunho.codigo}\n\n${decisao.resposta}\n\n${rodapeDoRascunho(rascunho.codigo)}`);
+    await deps.avisar(
+      igual
+        ? `📝 *${nome}* (delegada)\n${origem}\n\nEntendi. ${decisao.entendi}\n\nO rascunho #${igual.codigo} continua valendo, sem mudança. ${rodapeDoRascunho(igual.codigo)}`
+        : [`📝 *${nome}* (delegada)\n${origem}\n\nEntendi. ${decisao.entendi}`, `✉️ Rascunho #${rascunho!.codigo}`, notaSubstituiu(rascunho!.substituidos), decisao.resposta, rodapeDoRascunho(rascunho!.codigo)]
+            .filter(Boolean)
+            .join("\n\n"),
+    );
     return;
   }
 

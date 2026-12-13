@@ -271,6 +271,33 @@ describe.skipIf(!URL_TESTE)("delegação: fluxo com banco", () => {
     expect((await memoriaAtual(db, d.id))!.conteudo).toBe("- betoneira");
   });
 
+  it("pergunta repetida: um rascunho pendente por delegação; igual não duplica, diferente substitui", async () => {
+    const d = await delegarObra();
+    const pendentes = async () =>
+      (await db.query<{ codigo: number; texto: string }>("SELECT codigo, texto FROM rascunhos WHERE delegacao_id = $1 AND status = 'aguardando'", [d.id])).rows;
+    await chegou(db, "aluguel do rompedor, qual o preço?", { minutosAtras: 30 });
+    ia.decisoes.push(decisao({ resposta: "🧰 Lista\n▪️ Rompedor" }));
+    await rodadaDelegacoes(deps);
+    const [primeiro] = await pendentes();
+    expect(avisos[0]).toContain(`Proposta de resposta #${primeiro.codigo}`);
+    // Mesma lista proposta de novo: não cria outro nem repete a lista no aviso.
+    await chegou(db, "o preço do rompedor ficou caro", { minutosAtras: 20 });
+    ia.decisoes.push(decisao({ resposta: "🧰 Lista\n▪️ Rompedor" }));
+    await rodadaDelegacoes(deps);
+    expect(await pendentes()).toHaveLength(1);
+    expect(avisos[1]).toContain(`A proposta #${primeiro.codigo} continua valendo`);
+    expect(avisos[1]).not.toContain("▪️ Rompedor");
+    // Lista mudou: o novo toma o lugar do antigo, que é descartado.
+    await chegou(db, "e 10 discos de corte, valor até R$ 50", { minutosAtras: 10 });
+    ia.decisoes.push(decisao({ resposta: "🧰 Lista\n▪️ Rompedor\n▪️ 10 discos" }));
+    await rodadaDelegacoes(deps);
+    const agora = await pendentes();
+    expect(agora).toHaveLength(1);
+    expect(agora[0].texto).toContain("10 discos");
+    expect(avisos[2]).toContain(`Substitui #${primeiro.codigo}, que descartei`);
+    expect(w.enviadas).toHaveLength(0);
+  });
+
   it("escopo: quem não é atendido não recebe resposta; pessoa nova vira dúvida", async () => {
     await delegarObra({ pessoas: ["Denison"] });
     await chegou(db, "vou passar na obra amanhã", { de: ROBSON, nome: "Robson" });

@@ -722,6 +722,37 @@ export async function substituirOuCriarRascunho(
   return { ...achado, substituiu: true };
 }
 
+/**
+ * O rascunho da conversa delegada que ainda espera o dono (o mais novo). Serve para não criar outro
+ * igual a cada lote: o Teo voltava a propor a mesma lista inteira a cada mensagem do grupo enquanto o
+ * dono não respondia, e os rascunhos se acumulavam (Lucas, 12/12/2026).
+ */
+export async function rascunhoPendenteDaDelegacao(
+  db: Pick<Db, "query">,
+  delegacaoId: number,
+): Promise<{ id: number; codigo: number; texto: string } | null> {
+  const r = await db.query<{ id: number; codigo: number; texto: string }>(
+    "SELECT id, codigo, texto FROM rascunhos WHERE delegacao_id = $1 AND status = 'aguardando' ORDER BY id DESC LIMIT 1",
+    [delegacaoId],
+  );
+  return r.rows[0] ?? null;
+}
+
+/**
+ * Rascunho novo da delegação toma o lugar dos que ainda esperavam: eram versões velhas da mesma
+ * resposta. O novo nasce por INSERT (e não reaproveitando a linha) para não mexer nas travas do
+ * `reservarEnvioDelegado`, que olham `criado_em`, `ajustado` e `risco` do próprio rascunho.
+ */
+export async function descartarPendentesDaDelegacao(db: Pick<Db, "query">, delegacaoId: number, novoId: number): Promise<number[]> {
+  const r = await db.query<{ codigo: number }>(
+    `UPDATE rascunhos SET status = 'descartado', decidido_em = now(), enviar_em = NULL, envio_dono_em = NULL
+     WHERE delegacao_id = $1 AND status = 'aguardando' AND id < $2
+     RETURNING codigo`,
+    [delegacaoId, novoId],
+  );
+  return r.rows.map((x) => x.codigo);
+}
+
 export interface Anexo {
   id: number;
   nome: string;
