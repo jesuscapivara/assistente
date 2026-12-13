@@ -651,7 +651,7 @@ const app = criarServidor({
         db,
         dono: cfg.DONO_NOME,
         fuso: cfg.FUSO,
-        envio: { evolution, avisar },
+        envio: { evolution, avisar, esperaAvisoMs: cfg.AVISO_RASCUNHO_ESPERA_SEG * 1000 },
         transcreverAudio: transcreverAudio ?? undefined,
         google,
         microsoft: depsControle.microsoft,
