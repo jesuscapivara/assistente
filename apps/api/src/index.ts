@@ -338,7 +338,13 @@ async function enviarResumo(): Promise<void> {
  * dos grupos, que o webhook nunca traz, e os canais. Um falhar não impede os outros.
  */
 async function sincronizarNomes(): Promise<void> {
-  const n = await repo.gravarNomesDaAgenda(db, await evolution.contatos());
+  // A agenda falhar (sessão ainda sem login, logo depois do cadastro) não segura grupos e canais;
+  // o erro sobe no fim, para quem chamou saber que vale tentar de novo.
+  let falhaAgenda: unknown = null;
+  const n = await evolution.contatos().then((c) => repo.gravarNomesDaAgenda(db, c)).catch((err) => {
+    falhaAgenda = err;
+    return 0;
+  });
   if (n) app.log.info({ n }, "nomes da agenda gravados");
   const g = await repo.gravarNomesDeGrupos(db, await evolution.grupos()).catch((err) => {
     log({ err: String(err) }, "nomes dos grupos falharam");
@@ -351,6 +357,26 @@ async function sincronizarNomes(): Promise<void> {
     return 0;
   });
   if (k) app.log.info({ n: k }, "canais gravados");
+  if (falhaAgenda) throw falhaAgenda;
+}
+
+/**
+ * Na subida: o processo de um cadastro novo sobe antes de a pessoa digitar o código, e a
+ * Evolution recusa a agenda de sessão sem login. Tenta de minuto em minuto por até uma hora,
+ * para os nomes não esperarem a tarefa das 4h.
+ */
+async function sincronizarNomesNaSubida(tentativas = 60): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      await sincronizarNomes();
+      if (i > 1) app.log.info({ tentativa: i }, "agenda do celular lida");
+      return;
+    } catch (err) {
+      if (i === 1 || i === tentativas) log({ err: String(err), tentativa: i }, "agenda do celular falhou");
+      if (i >= tentativas) return;
+      await new Promise((r) => setTimeout(r, 60_000).unref());
+    }
+  }
 }
 
 /**
@@ -889,8 +915,8 @@ app.log.info(
 
 // Na subida, sem segurar nada: nomes da agenda e a situação das conversas que já
 // existiam antes desta leitura (uma vez por conversa; depois, a extração mantém).
+void sincronizarNomesNaSubida();
 void (async () => {
-  await sincronizarNomes().catch((err) => log({ err: String(err) }, "agenda do celular falhou"));
   const lidas = await lerSituacoesPendentes({ ...base, quietoMin: 0 });
   if (lidas) app.log.info({ lidas }, "situação das conversas lida");
 })();
