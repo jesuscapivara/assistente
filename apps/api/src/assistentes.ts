@@ -101,6 +101,8 @@ export interface EvolutionAdmin {
   /** QR code de pareamento como data URI (PNG). Muda a cada ~20 s. */
   qr(token: string): Promise<string>;
   sair(token: string): Promise<void>;
+  /** Apaga a instância pelo nome (a rota pede o id). Instância sem login esquecida religa e gera QR sem parar. */
+  apagarInstancia(nome: string): Promise<void>;
 }
 
 /** Mensagens, histórico do pareamento e estado da sessão: o que o assistente usa. */
@@ -147,6 +149,13 @@ export function criarEvolutionAdmin(base: string, chaveGlobal: string, fetchImpl
     },
     async sair(token) {
       await chamar("DELETE", "/instance/logout", token).catch(() => chamar("POST", "/instance/logout", token));
+    },
+    async apagarInstancia(nome) {
+      const todas = dados(await chamar("GET", "/instance/all", chaveGlobal));
+      const lista = Array.isArray(todas) ? (todas as Array<{ id?: string; name?: string }>) : [];
+      const inst = lista.find((x) => x?.name === nome);
+      if (!inst?.id) return;
+      await chamar("DELETE", `/instance/delete/${encodeURIComponent(inst.id)}`, chaveGlobal);
     },
   };
 }
