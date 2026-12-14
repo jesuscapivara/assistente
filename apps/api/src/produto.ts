@@ -94,6 +94,8 @@ const cfg = z
     ASAAS_API_URL: z.string().url().default("https://api.asaas.com/v3"),
     // Mínimo de 32 (auditoria de 13/12/2026): token curto deixava forjar evento de pagamento.
     ASAAS_WEBHOOK_TOKEN: z.string().min(32).optional(),
+    // Desafio de domínio do diretório de plugins da OpenAI (o token vem no painel deles na hora de enviar).
+    OPENAI_APPS_CHALLENGE: z.string().optional(),
     TEO_PRECO_CENTAVOS: z.coerce.number().int().min(100).default(3900),
     // Sem teste grátis (decisão do Lucas): paga para usar, com garantia de reembolso.
     TEO_TESTE_DIAS: z.coerce.number().int().min(0).default(0),
@@ -930,6 +932,11 @@ function erroOAuth(reply: { code(n: number): { send(o: unknown): unknown } }, er
   return reply.code(500).send({ error: "server_error", error_description: "Erro interno." });
 }
 
+// Diretório de plugins da OpenAI: prova que o domínio do MCP é nosso. Texto puro, só o token.
+app.get("/.well-known/openai-apps-challenge", async (_req, reply) =>
+  cfg.OPENAI_APPS_CHALLENGE ? reply.type("text/plain").header("Cache-Control", "no-store").send(cfg.OPENAI_APPS_CHALLENGE.trim()) : reply.code(404).send(),
+);
+
 for (const caminho of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]) {
   app.get(caminho, async (_req, reply) => reply.header("Cache-Control", "public, max-age=300").send(metadadosDoRecurso(origem)));
 }
@@ -1447,6 +1454,8 @@ setInterval(() => void conciliarCobranca(), 15 * 60_000).unref();
 // pela central (o grupo 🤖 Teo primeiro): ela é do produto e entrega mesmo com o assistente parado.
 async function avisarFimDoAcesso() {
   if (!cobrancaLigada) return;
+  // Silêncio da noite: a rodada de hora em hora avisa depois das 6h (aviso_fim_em só marca o que saiu).
+  if (noSilencioDaNoite()) return;
   const r = await db.query<{ usuario_id: string; status: string; pago_ate: Date; fatura_url: string | null; assistente: string }>(
     `SELECT a.usuario_id, a.status, a.pago_ate, a.fatura_url, s.id AS assistente
        FROM assinaturas a JOIN assistentes s ON s.user_id = a.usuario_id AND s.principal
@@ -2441,8 +2450,24 @@ const semLogin = new Map<string, number>();
 const caido = new Map<string, number>();
 const RODADAS_ATE_DESISTIR = 10;
 
+/**
+ * Silêncio da noite (Lucas, 14/12/2026): das 21h às 6h (Brasília, como o resto do Teo), o aviso
+ * do sistema ao dono espera. Na queda geral do WhatsApp de 14/12 o Teo acordou clientes às 00h15.
+ * Vale para o que o próprio sistema decide avisar (desconexão, fim do acesso); o que o dono pediu
+ * (lembrete, resposta) e o que o assistente dele vigia seguem como ele configurou.
+ */
+function noSilencioDaNoite(agora = new Date()): boolean {
+  const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hourCycle: "h23" }).format(agora));
+  return h >= 21 || h < 6;
+}
+
 /** Volta o número para "novo" (a tela deixa parear de novo), para o processo e avisa o dono. */
 async function pedirPareamentoDeNovo(a: Assistente, motivo: string) {
+  // De noite nada muda: o vigia conta de novo e, se ainda faltar o login depois das 6h, age então.
+  if (noSilencioDaNoite()) {
+    app.log.info({ assistente: a.id, motivo }, "silêncio da noite: pedir o pareamento espera as 6h");
+    return;
+  }
   app.log.warn({ assistente: a.id, motivo }, "WhatsApp sem login; volta a pedir o pareamento");
   await mudarEstado(db, a.id, "novo");
   supervisor.parar(a.id);
@@ -2474,6 +2499,11 @@ async function vigiarConexoes() {
   // Quantos estão caídos há tempo nesta rodada: mais de um ao mesmo tempo é o WhatsApp ou a Evolution
   // fora, não o aparelho de alguém, e aí ninguém é mandado parear de novo.
   const antigos = r.rows.filter((a) => (caido.get(a.id) ?? 0) + 1 >= RODADAS_ATE_DESISTIR).length;
+  // Ligados sem login nesta rodada. Na queda geral do WhatsApp de 14/12/2026 (500 "biz vname fetch
+  // error") a sessão aparecia ligada e sem login em vários números ao mesmo tempo, e o vigia mandou
+  // parear de novo quatro clientes de madrugada. Mais de um ao mesmo tempo é o WhatsApp fora, não o
+  // aparelho de alguém: ninguém é desligado nem avisado.
+  const paraParear: Assistente[] = [];
   for (const a of r.rows) {
     try {
       const token = cofre.decifrar(a.token_instancia);
@@ -2481,7 +2511,7 @@ async function vigiarConexoes() {
       if (!s.conectado) {
         const n = (caido.get(a.id) ?? 0) + 1;
         caido.set(a.id, n);
-        if (n >= RODADAS_ATE_DESISTIR && antigos === 1 && !s.logado) {
+        if (n >= RODADAS_ATE_DESISTIR && antigos === 1 && caido.size === 1 && !s.logado) {
           caido.delete(a.id);
           await pedirPareamentoDeNovo(a, `caído há ${n} rodadas`);
           continue;
@@ -2497,14 +2527,17 @@ async function vigiarConexoes() {
         // Duas rodadas seguidas (~3 min), para não pegar o instante em que a sessão está religando.
         const n = (semLogin.get(a.id) ?? 0) + 1;
         semLogin.set(a.id, n);
-        if (n >= 2) {
-          semLogin.delete(a.id);
-          await pedirPareamentoDeNovo(a, "ligado sem login");
-        }
+        if (n >= 2) paraParear.push(a);
       } else semLogin.delete(a.id);
     } catch (err) {
       app.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "vigia do WhatsApp falhou");
     }
+  }
+  if (paraParear.length === 1 && semLogin.size === 1) {
+    semLogin.delete(paraParear[0].id);
+    await pedirPareamentoDeNovo(paraParear[0], "ligado sem login");
+  } else if (semLogin.size > 1) {
+    app.log.warn({ semLogin: semLogin.size }, "vários WhatsApp sem login ao mesmo tempo: WhatsApp fora, ninguém é mandado parear");
   }
   // Uma vez por conta (multi WhatsApp): teste acabou ou pagamento em atraso além da tolerância, para
   // tudo (a memória fica) com um aviso só; perfil que não cabe no plano para; o conectado que pode e
