@@ -2076,10 +2076,23 @@ const caido = new Map<string, number>();
 const RODADAS_ATE_DESISTIR = 10;
 
 /** Volta o número para "novo" (a tela deixa parear de novo), para o processo e avisa o dono. */
+/**
+ * Instância sem login que fica para trás na Evolution: ela religa sozinha e gera QR sem parar (a do
+ * Luan passou o 14/12/2026 inteiro em laço, cinco QR por segundo). Quem volta a "novo" perde a
+ * instância; o próximo /conectar cria outra.
+ */
+async function apagarInstanciaSemLogin(a: Assistente) {
+  if (!evolution) return;
+  const s = await evolution.status(cofre.decifrar(a.token_instancia)).catch(() => null);
+  if (s?.logado) return;
+  await evolution.apagarInstancia(a.instancia).catch((err) => app.log.warn({ assistente: a.id, err: String(err).slice(0, 200) }, "instância sem login não saiu"));
+}
+
 async function pedirPareamentoDeNovo(a: Assistente, motivo: string) {
   app.log.warn({ assistente: a.id, motivo }, "WhatsApp sem login; volta a pedir o pareamento");
   await mudarEstado(db, a.id, "novo");
   supervisor.parar(a.id);
+  await apagarInstanciaSemLogin(a);
   const conexoes = `${cfg.URL_PUBLICA.replace(/\/+$/, "")}/conexoes`;
   await central
     .entregar(a.id, { texto: `⚠️ O seu WhatsApp se desconectou do ${MARCA.nome}. Para eu voltar a acompanhar as conversas, conecte de novo aqui: ${conexoes}` })
@@ -2101,6 +2114,7 @@ async function vigiarConexoes() {
     if (depois?.estado === "pareando" && a.atualizado_em && Date.now() - new Date(a.atualizado_em).getTime() > 24 * 3600_000) {
       supervisor.parar(a.id);
       await mudarEstado(db, a.id, "novo");
+      await apagarInstanciaSemLogin(a);
       app.log.info({ assistente: a.id }, "pareamento abandonado há 24 h: voltou a novo");
     }
   }
