@@ -7,6 +7,14 @@ import { LogoMarca } from "@/componentes/marca/Logos";
 import type { Perfil, SituacaoWhatsApp } from "@/lib/tipos";
 import { SeloDoPerfil } from "@/componentes/perfis/SeloDoPerfil";
 
+/**
+ * Quanto o código vale. A sessão de pareamento da Evolution dura 2 min (o 1º QR interno, 60 s, mais
+ * quatro de 20 s, e o 5º encerra a sessão): o código morria antes de a pessoa achar a tela no celular
+ * (14/12/2026). A tela conta o tempo e troca o código sozinha um pouco antes de vencer.
+ */
+const VALIDADE_S = 105;
+const RENOVACOES = 4;
+
 /** 12345678 → 1234-5678, como o WhatsApp mostra. */
 function formatarCodigo(c: string) {
   const s = c.replace(/[^0-9A-Z]/gi, "").toUpperCase();
@@ -37,6 +45,8 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
   const [confirmarSaida, setConfirmarSaida] = useState(false);
   // O código vence em poucos minutos e a tela não dizia: a pessoa ficava olhando "Esperando".
   const [demorou, setDemorou] = useState(false);
+  const [restante, setRestante] = useState(VALIDADE_S);
+  const [renovacoes, setRenovacoes] = useState(0);
   const [falhas, setFalhas] = useState(0);
   // O número vai por ref para o intervalo do QR: nas dependências, cada tecla reiniciava os timers.
   const numeroRef = useRef(numero);
@@ -74,20 +84,34 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
     };
   }, [s.estado, modo, temQr]);
 
+  // Contagem do código: chegando a zero, pede outro sozinho (até RENOVACOES vezes); depois, o botão.
   useEffect(() => {
     setDemorou(false);
     if (!codigo) return;
-    const t = setTimeout(() => setDemorou(true), 120_000);
-    return () => clearTimeout(t);
+    setRestante(VALIDADE_S);
+    const t = setInterval(() => setRestante((r) => Math.max(0, r - 1)), 1000);
+    return () => clearInterval(t);
   }, [codigo]);
+  useEffect(() => {
+    if (!codigo || restante > 0 || enviando) return;
+    if (renovacoes < RENOVACOES) void parear(undefined, true);
+    else setDemorou(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restante]);
 
-  async function parear(e?: React.FormEvent) {
+  async function parear(e?: React.FormEvent, renovacao = false) {
     e?.preventDefault();
+    setRenovacoes((r) => (renovacao ? r + 1 : 0));
     setErro("");
     setEnviando(true);
     const { ok, j } = await postar(modo === "qr" ? "/api/teo/assistente/qr" : "/api/teo/assistente/conectar", { numero, ...doPerfil });
     setEnviando(false);
     if (!ok || !j) {
+      // Falhou ao trocar o código vencido: volta ao formulário, com o erro à vista.
+      if (renovacao) {
+        setCodigo("");
+        setQr("");
+      }
       const n = falhas + 1;
       setFalhas(n);
       const dica = n >= 2 && modo === "codigo" ? " Se continuar, tente pelo QR code (aba ao lado)." : "";
@@ -171,12 +195,22 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
             // eslint-disable-next-line @next/next/no-img-element
             <img src={qr} alt="QR code para conectar o WhatsApp" className="mx-auto h-64 w-64 rounded-lg bg-white p-2" />
           ) : (
-            <p className="text-center font-[family-name:var(--font-data)] text-3xl tracking-[.2em] text-[var(--color-text-primary)]">{formatarCodigo(codigo)}</p>
+            <>
+              {renovacoes > 0 ? (
+                <p className="mb-2 text-center text-sm font-medium text-[var(--color-text-primary)]">🔄 O código anterior venceu. Use este, novo:</p>
+              ) : null}
+              <p className="text-center font-[family-name:var(--font-data)] text-3xl tracking-[.2em] text-[var(--color-text-primary)]">{formatarCodigo(codigo)}</p>
+              <p className="mt-1 text-center text-xs text-[var(--color-text-tertiary)]">
+                {restante > 0
+                  ? `Vale por mais ${Math.floor(restante / 60)}:${String(restante % 60).padStart(2, "0")}. Se vencer, outro aparece aqui sozinho.`
+                  : "Gerando outro código…"}
+              </p>
+            </>
           )}
           <p className="mt-3 text-center text-sm text-[var(--color-text-secondary)]">Esta tela atualiza sozinha quando o celular confirmar.</p>
           {demorou && !qr ? (
             <div className="mt-3 flex flex-col items-center gap-2 text-center text-sm text-[var(--color-text-secondary)]">
-              <p className="m-0">Não apareceu no celular, ou deu código inválido? O código vence em poucos minutos: gere outro.</p>
+              <p className="m-0">Ainda não conectou? Deixe o celular na tela “Conectar com número de telefone” e gere um código novo.</p>
               <Button variant="secondary" size="sm" loading={enviando} onClick={() => void parear()}>
                 Gerar outro código
               </Button>
@@ -245,6 +279,13 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
               helperText="É por ele que o Teo reconhece as mensagens que você manda para você mesmo."
               fullWidth
             />
+            {modo === "codigo" ? (
+              <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+                <strong>Antes de gerar:</strong> no celular, abra o WhatsApp › Configurações › Aparelhos conectados › Conectar aparelho ›{" "}
+                <strong>Conectar com número de telefone</strong>. Com essa tela aberta, gere o código e digite logo: ele vale menos de 2
+                minutos.
+              </p>
+            ) : null}
             {s.estado === "pareando" && !erro ? (
               <p className="m-0 text-sm text-[var(--color-text-secondary)]">
                 Você começou a conectar e ainda não terminou. Gere o código de novo e digite no celular.
