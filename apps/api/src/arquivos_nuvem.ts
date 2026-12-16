@@ -278,10 +278,17 @@ export async function baixarDeUrl(bruto: string, fetcher: typeof fetch = fetch):
 
 // ─── Anexos temporários ───────────────────────────────────────────────────────
 
-/** Apaga o que passou do prazo (30 min) ou já saiu. Roda a cada minuto. */
+/**
+ * Apaga o que passou do prazo (30 min) ou já saiu. Roda a cada minuto.
+ * Anexo de rascunho agendado (pelo dono ou pela autonomia) espera a hora do envio, mais os
+ * mesmos 30 min de folga: "manda amanhã às 6h com a prancha" (pedido do Lucas, 16/12/2026).
+ * Desagendado, volta à regra dos 30 min contados da criação.
+ */
 export async function limparAnexos(db: Db): Promise<number> {
   const r = await db.query(
     `DELETE FROM anexos a WHERE a.criado_em < now() - make_interval(mins => $1)
+          AND NOT EXISTS (SELECT 1 FROM rascunhos r WHERE r.anexo_id = a.id AND r.status = 'aguardando'
+                            AND COALESCE(r.envio_dono_em, r.enviar_em) > now() - make_interval(mins => $1))
         OR NOT EXISTS (SELECT 1 FROM rascunhos r WHERE r.anexo_id = a.id AND r.status = 'aguardando')
            AND EXISTS (SELECT 1 FROM rascunhos r WHERE r.anexo_id = a.id)`,
     [MINUTOS_ANEXO],

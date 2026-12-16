@@ -195,6 +195,18 @@ describe.skipIf(!URL_TESTE)("vigia na chegada das mensagens", () => {
     expect(await repo.descreverAnexo(db, velho)).toBeNull();
   });
 
+  it("o anexo de envio agendado espera a hora marcada, e desagendado volta aos 30 minutos", async () => {
+    await msg(BRUNO, "oi");
+    const anexo = await repo.criarAnexo(db, { nome: "prancha.pdf", mimetype: "application/pdf", dados: Buffer.from("p") });
+    const rasc = await repo.criarRascunho(db, BRUNO, "segue a prancha", "teste", anexo);
+    await db.query("UPDATE anexos SET criado_em = now() - interval '6 hours' WHERE id = $1", [anexo]);
+    await db.query("UPDATE rascunhos SET envio_dono_em = now() + interval '1 hour' WHERE id = $1", [rasc.id]);
+    expect(await limparAnexos(db)).toBe(0);
+    expect(await repo.descreverAnexo(db, anexo)).not.toBeNull();
+    await db.query("UPDATE rascunhos SET envio_dono_em = NULL WHERE id = $1", [rasc.id]);
+    expect(await limparAnexos(db)).toBe(1);
+  });
+
   it("estilo_com mostra só o que o dono digitou, e o agente deixa registro do que muda", async () => {
     await msg(BRUNO, "fala meu velho, amanhã passo aí", { deMim: true });
     // Mensagem que saiu pelo Teo não ensina o tom.
