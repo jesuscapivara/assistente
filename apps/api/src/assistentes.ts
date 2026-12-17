@@ -56,6 +56,9 @@ export interface Assistente {
 export const CORES_DE_PERFIL = ["perfil-1", "perfil-2", "perfil-3", "perfil-4", "perfil-5"] as const;
 
 /** Só dígitos, com DDI. Número brasileiro sem o 55 ganha o 55. Inválido: null. */
+/** Número provisório do processo que pareia pelo QR sem número digitado (não é de ninguém). */
+export const NUMERO_A_CONFERIR = "0000000000";
+
 export function normalizarNumero(entrada: unknown): string | null {
   const d = String(entrada ?? "").replace(/\D/g, "");
   const n = d.length === 10 || d.length === 11 ? `55${d}` : d;
@@ -103,6 +106,8 @@ export interface EvolutionAdmin {
   sair(token: string): Promise<void>;
   /** Apaga a instância pelo nome (a rota pede o id). Instância sem login esquecida religa e gera QR sem parar. */
   apagarInstancia(nome: string): Promise<void>;
+  /** O número que de fato conectou na instância (do jid), ou null se ainda sem login. */
+  numeroDaInstancia(nome: string): Promise<string | null>;
 }
 
 /** Mensagens, histórico do pareamento e estado da sessão: o que o assistente usa. */
@@ -149,6 +154,14 @@ export function criarEvolutionAdmin(base: string, chaveGlobal: string, fetchImpl
     },
     async sair(token) {
       await chamar("DELETE", "/instance/logout", token).catch(() => chamar("POST", "/instance/logout", token));
+    },
+    async numeroDaInstancia(nome) {
+      const todas = dados(await chamar("GET", "/instance/all", chaveGlobal));
+      const lista = Array.isArray(todas) ? (todas as Array<{ name?: string; jid?: string }>) : [];
+      // "5565999990000:1@s.whatsapp.net": o número é o que vem antes de ":" (aparelho) e de "@".
+      const jid = String(lista.find((i) => i?.name === nome)?.jid ?? "");
+      const numero = jid.split("@")[0].split(":")[0].replace(/\D/g, "");
+      return jid.endsWith("@s.whatsapp.net") && numero.length >= 10 ? numero : null;
     },
     async apagarInstancia(nome) {
       const todas = dados(await chamar("GET", "/instance/all", chaveGlobal));
@@ -541,7 +554,9 @@ export function ambienteDoAssistente(
     WEBHOOK_TOKEN: webhook,
     WEBHOOK_URL_PUBLICA: webhookDe(a, o.hostInterno, webhook),
     URL_INTERNA: `http://${o.hostInterno}:${a.porta}`,
-    DONO_NUMERO: a.numero ?? "",
+    // QR sem número (14/12/2026): o processo sobe no pareamento para receber o histórico, com um número
+    // provisório; no login o produto lê o real na Evolution e reinicia com ele (produto.ts, aplicarNumeroReal).
+    DONO_NUMERO: a.numero ?? NUMERO_A_CONFERIR,
     // Aquecimento do teto de envios: número recém-conectado envia menos por hora.
     TEO_CONECTADO_EM: new Date(a.conectado_em ?? a.atualizado_em ?? Date.now()).toISOString(),
     DONO_NOME: a.nome.split(/\s+/)[0] || a.nome,
@@ -611,7 +626,7 @@ export function criarSupervisor(o: OpcoesSupervisor) {
   const iniciando = new Set<string>();
 
   async function iniciar(a: Assistente): Promise<void> {
-    if (!a.numero) return;
+    if (!a.numero && a.estado !== "pareando") return;
     const atual = processos.get(a.id);
     if ((atual && !atual.parar) || iniciando.has(a.id)) return;
     iniciando.add(a.id);
