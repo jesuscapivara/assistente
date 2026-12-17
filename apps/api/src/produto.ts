@@ -245,6 +245,15 @@ async function conferirPareamento(a: Assistente, userId: string): Promise<Assist
   const s = await evolution.status(cofre.decifrar(a.token_instancia)).catch(() => null);
   if (!s?.logado) return a;
   await mudarEstado(db, a.id, "conectado");
+  // O número que conectou, lido na Evolution: no QR sem número digitado é a única fonte, e no QR com
+  // número confere o digitado na hora, sem esperar a primeira mensagem do dono. O 9º dígito vem e vai
+  // entre o WhatsApp e o cadastro: mesmo DDI+DDD e mesmos 8 finais é o mesmo número.
+  const real = await evolution.numeroDaInstancia(a.instancia).catch(() => null);
+  if (real) {
+    const mesmo = a.numero && a.numero.slice(0, 4) === real.slice(0, 4) && a.numero.slice(-8) === real.slice(-8);
+    await aplicarNumeroReal({ ...a, estado: "conectado" }, mesmo ? a.numero! : real);
+    return (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [a.id])).rows[0] ?? { ...a, estado: "conectado" };
+  }
   // Pareado por código: o código só funciona no celular daquele número, então ele está comprovado.
   if (a.numero && (a as Assistente & { pareado_por_codigo?: boolean }).pareado_por_codigo) await registrarNumero(db, userId, a.numero).catch(() => undefined);
   return { ...a, estado: "conectado" };
@@ -796,25 +805,28 @@ app.post<{ Body: { numero?: string; perfil?: string } }>("/api/teo/assistente/qr
   // numa porta fechada: quem pagava depois começava sem conversa antiga. Primeiro o acesso.
   if (!(await cobranca.temAcesso(user.id)))
     return reply.code(402).send({ erro: "Assine primeiro: o seu histórico chega no minuto em que o WhatsApp conecta, e o Teo precisa estar ligado para guardá-lo." });
-  // O número continua necessário: é por ele que o assistente reconhece o chat do dono.
-  const numero = normalizarNumero(req.body?.numero);
-  if (!numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000." });
+  // No QR o número é opcional (14/12/2026): o login diz qual conectou (conferirPareamento lê na
+  // Evolution) e as travas de outra conta e de outro perfil valem ali (aplicarNumeroReal). Digitado,
+  // elas já valem antes, como sempre.
+  const digitado = typeof req.body?.numero === "string" && req.body.numero.trim() !== "";
+  const numero = digitado ? normalizarNumero(req.body?.numero) : null;
+  if (digitado && !numero) return reply.code(400).send({ erro: "Número inválido. Use DDD e número, como 51 99999-0000, ou deixe em branco." });
   // Um WhatsApp, uma conta: o número ligado a outra conta não conecta (e a indicação vale uma vez por número).
-  if (await numeroEmOutraConta(db, user.id, numero)) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
+  if (numero && (await numeroEmOutraConta(db, user.id, numero))) return reply.code(409).send({ erro: "Este WhatsApp já está ligado a outra conta do Teo. Entre por ela, ou desconecte o WhatsApp lá antes." });
   // Multi WhatsApp (F5): com `perfil`, o número vai para aquele perfil da conta (criado em /api/teo/perfis);
   // sem ele, o principal, como sempre. assistenteDoPerfil confere o dono: perfil de outra conta é 404.
   const pedido = typeof req.body?.perfil === "string" && req.body.perfil ? req.body.perfil : null;
   const existente = pedido ? await assistenteDoPerfil(db, user.id, pedido) : await assistenteDoUsuario(db, user.id);
   if (pedido && !existente) return reply.code(404).send({ erro: "Perfil não encontrado." });
   // O mesmo número em outro perfil desta conta seriam dois processos no mesmo WhatsApp.
-  if (await numeroEmOutroPerfil(db, user.id, numero, existente?.id ?? null))
+  if (numero && (await numeroEmOutroPerfil(db, user.id, numero, existente?.id ?? null)))
     return reply.code(409).send({ erro: "Este WhatsApp já está em outro perfil da sua conta." });
   const a = pedido && existente ? existente : await criarAssistente(db, cofre, user.id, user.name);
   if (a.estado === "conectado") return reply.code(409).send({ erro: "Este WhatsApp já está conectado." });
   const token = cofre.decifrar(a.token_instancia);
   // Renovação da imagem (a tela pede a cada 20 s): só busca o QR atual. Recriar a instância e
   // reiniciar o assistente aqui derrubava o login de quem estava lendo o código (28/11, Toshio).
-  if (a.estado === "pareando" && a.numero === numero) {
+  if (a.estado === "pareando" && !(a as Assistente & { pareado_por_codigo?: boolean }).pareado_por_codigo && (!numero || a.numero === numero)) {
     const qr = await evolution.qr(token).catch(() => "");
     if (qr) return { ...publico(a), qr };
   }
@@ -822,11 +834,12 @@ app.post<{ Body: { numero?: string; perfil?: string } }>("/api/teo/assistente/qr
     await evolution.criarInstancia(a.instancia, token);
     await evolution.conectar(token, webhookDe(a, cfg.HOST_INTERNO, cofre.decifrar(a.webhook_token)));
     const qr = await evolution.qr(token);
-    await mudarEstado(db, a.id, "pareando", numero);
+    await mudarEstado(db, a.id, "pareando", numero ?? undefined);
     await db.query("UPDATE assistentes SET pareado_por_codigo = false WHERE id = $1", [a.id]);
     supervisor.parar(a.id);
-    if (await cobranca.temAcesso(user.id)) await supervisor.iniciar({ ...a, numero, estado: "pareando" });
-    return { ...publico({ ...a, numero, estado: "pareando" }), qr };
+    const n = numero ?? a.numero;
+    if (await cobranca.temAcesso(user.id)) await supervisor.iniciar({ ...a, numero: n, estado: "pareando" });
+    return { ...publico({ ...a, numero: n, estado: "pareando" }), qr };
   } catch (err) {
     // "no QR code available" é a Evolution ainda gerando o código: a tela pede para tentar de novo e
     // passa. Só o resto é erro de verdade (e vira alerta no registro).
@@ -2307,15 +2320,17 @@ app.post<{ Params: { id: string }; Body: { texto?: string; letra?: string } }>("
 
 // O número que de fato conectou (index.ts, `conferirNumeroReal`): o digitado na tela pode ser outro
 // (no QR, nada prova o número). Se o real é de outra conta, o WhatsApp sai; senão, ele vale.
-app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero-real/:id", async (req, reply) => {
-  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
-  if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
-  const numero = normalizarNumero(req.body?.numero);
-  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [req.params.id])).rows[0];
-  if (!a || !numero) return { ok: true };
+
+/**
+ * O número que de fato conectou: comprova (numeros_whatsapp), corrige o digitado ou desconecta (de
+ * outra conta, ou já em outro perfil da conta). Vem do processo (primeira mensagem do próprio dono)
+ * ou do login lido na Evolution (conferirPareamento), que é o que vale no QR sem número digitado.
+ */
+async function aplicarNumeroReal(a: Assistente, numero: string): Promise<{ ok: boolean }> {
+  const log = app.log;
   const r = await registrarNumero(db, a.user_id, numero, a.id);
   // Comprovado: se este WhatsApp já usou a garantia nos últimos 12 meses, a garantia desta conta acaba.
-  if (r.ok && (await cobranca.reconferirGarantia(a.user_id).catch(() => false))) req.log.warn({ assistente: a.id }, "garantia anulada: WhatsApp já usou uma");
+  if (r.ok && (await cobranca.reconferirGarantia(a.user_id).catch(() => false))) log.warn({ assistente: a.id }, "garantia anulada: WhatsApp já usou uma");
   // O mesmo número digitado: só fica comprovado (e passa a valer para a indicação).
   if (r.ok && numero === a.numero) return { ok: true };
   if (!r.ok && r.motivo === "outro_perfil") {
@@ -2346,10 +2361,19 @@ app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero
     return { ok: false };
   }
   await db.query("UPDATE assistentes SET numero = $2, atualizado_em = now() WHERE id = $1", [a.id, numero]);
-  req.log.warn({ assistente: a.id }, "número real diferente do digitado: corrigido");
+  log.warn({ assistente: a.id }, "número real diferente do digitado: corrigido");
   supervisor.parar(a.id);
   await supervisor.iniciar({ ...a, numero });
   return { ok: true };
+}
+
+app.post<{ Params: { id: string }; Body: { numero?: string } }>("/interno/numero-real/:id", async (req, reply) => {
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip)) return reply.code(404).send();
+  if (!mesmoSegredo(req.headers.authorization, `Bearer ${tokenMcpDe(cofre, req.params.id)}`)) return reply.code(401).send();
+  const numero = normalizarNumero(req.body?.numero);
+  const a = (await db.query<Assistente>("SELECT * FROM assistentes WHERE id = $1", [req.params.id])).rows[0];
+  if (!a || !numero) return { ok: true };
+  return aplicarNumeroReal(a, numero);
 });
 
 // Eventos dos números da frota (rede interna). Nada a fazer com eles por enquanto: os comandos

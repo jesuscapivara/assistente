@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, CardSubtitle, CardTitle, Input } from "ui";
 import { Aviso } from "@/componentes/TelaDeAcesso";
 import { LogoMarca } from "@/componentes/marca/Logos";
@@ -48,11 +48,6 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
   const [restante, setRestante] = useState(VALIDADE_S);
   const [renovacoes, setRenovacoes] = useState(0);
   const [falhas, setFalhas] = useState(0);
-  // O número vai por ref para o intervalo do QR: nas dependências, cada tecla reiniciava os timers.
-  const numeroRef = useRef(numero);
-  useEffect(() => {
-    numeroRef.current = numero;
-  }, [numero]);
   const temQr = Boolean(qr);
 
   // A página trouxe o estado novo (`AtualizarSozinho`): conectou ou caiu em outro lugar. Só a
@@ -61,7 +56,9 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
     setS((atual) => ((inicial.estado === "conectado") !== (atual.estado === "conectado") ? inicial : atual));
   }, [inicial]);
 
-  // Pareando: confere a cada 4 s se o celular confirmou; no QR, troca a imagem a cada 20 s.
+  // Pareando: confere a cada 4 s se o celular confirmou; no QR, busca a imagem a cada 3 s. A Evolution
+  // troca o QR a cada 20 s e abre sessão nova a cada 2 min: buscando de 20 em 20 s, a tela mostrava um QR
+  // já morto e o celular dava erro de conexão ao ler (Thais, 17/12/2026).
   useEffect(() => {
     if (s.estado !== "pareando") return;
     const status = setInterval(async () => {
@@ -74,9 +71,9 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
     const renovar =
       modo === "qr" && temQr
         ? setInterval(async () => {
-            const { ok, j } = await postar("/api/teo/assistente/qr", { numero: numeroRef.current, ...doPerfil });
+            const { ok, j } = await postar("/api/teo/assistente/qr", { numero: "", ...doPerfil });
             if (ok && j?.qr) setQr(j.qr);
-          }, 20000)
+          }, 3000)
         : null;
     return () => {
       clearInterval(status);
@@ -104,7 +101,8 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
     setRenovacoes((r) => (renovacao ? r + 1 : 0));
     setErro("");
     setEnviando(true);
-    const { ok, j } = await postar(modo === "qr" ? "/api/teo/assistente/qr" : "/api/teo/assistente/conectar", { numero, ...doPerfil });
+    // No QR o número não vai: o login diz qual WhatsApp conectou.
+    const { ok, j } = await postar(modo === "qr" ? "/api/teo/assistente/qr" : "/api/teo/assistente/conectar", { numero: modo === "qr" ? "" : numero, ...doPerfil });
     setEnviando(false);
     if (!ok || !j) {
       // Falhou ao trocar o código vencido: volta ao formulário, com o erro à vista.
@@ -268,6 +266,7 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
                 </button>
               ))}
             </div>
+            {modo === "codigo" ? (
             <Input
               label={nome ? `Número do WhatsApp${nome}` : "Seu número de WhatsApp"}
               type="tel"
@@ -276,9 +275,15 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
               placeholder="(51) 99999-0000"
               value={numero}
               onChange={(e) => setNumero(e.target.value)}
-              helperText="É por ele que o Teo reconhece as mensagens que você manda para você mesmo."
+              helperText="O WhatsApp pede o número para gerar o código."
               fullWidth
             />
+            ) : (
+              <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+                Sem digitar número: o Teo descobre qual WhatsApp conectou assim que você ler o QR com o celular. Leia no app do número que
+                quer ligar (se tiver WhatsApp e WhatsApp Business no mesmo celular, abra o certo).
+              </p>
+            )}
             {modo === "codigo" ? (
               <p className="m-0 text-sm text-[var(--color-text-secondary)]">
                 <strong>Antes de gerar:</strong> no celular, abra o WhatsApp › Configurações › Aparelhos conectados › Conectar aparelho ›{" "}
@@ -292,7 +297,7 @@ export function ConexaoWhatsApp({ inicial, perfil, multi = false }: { inicial: S
               </p>
             ) : null}
             {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}
-            <Button type="submit" loading={enviando} disabled={!numero}>
+            <Button type="submit" loading={enviando} disabled={modo === "codigo" && !numero}>
               {modo === "qr" ? "Mostrar o QR code" : "Gerar o código"}
             </Button>
           </form>
