@@ -551,6 +551,17 @@ describe.skipIf(!URL_TESTE)("ferramentas do MCP com banco", () => {
     expect(envio.ligacoes).toEqual([{ comunidade: "120363000000000555@g.us", grupos: [G1, G2], ligar: true }]);
     expect(r).toMatch(/- Obra A/);
     expect(r).toMatch(/recusou: Obra B/);
+
+    // A Evolution diz que ligou, mas no WhatsApp o grupo não ficou na comunidade: conta como recusado.
+    const G3 = "120363000000000033@g.us";
+    await repo.garantirContato(db, G3, { grupo: true });
+    await db.query("UPDATE contatos SET nome = 'Obra C' WHERE jid = $1", [G3]);
+    const base = { descricao: "", comunidade: false, soAdminsEscrevem: false, soAdminsEditam: false, soAdminsAdicionam: false, aprovarEntrada: false, participantes: [] };
+    envio.noWhats.set(G1, { ...base, jid: G1, nome: "Obra A", daComunidade: "120363000000000555@g.us" });
+    envio.noWhats.set(G3, { ...base, jid: G3, nome: "Obra C", daComunidade: null });
+    const r2 = await texto("comunidade", { acao: "adicionar_grupos", comunidade: "Obras 2027", grupos: ["Obra A", "Obra C"], confirmar: true });
+    expect(r2).toMatch(/- Obra A/);
+    expect(r2).toMatch(/recusou: Obra C/);
   });
 
   it("canal: a busca acha, publica só pelo #id, sem virar conversa nem sair pela autonomia", async () => {
