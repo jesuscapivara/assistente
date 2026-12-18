@@ -1162,8 +1162,17 @@ const FERRAMENTAS = [
       } catch (err) {
         return `O WhatsApp recusou: ${erroDeGrupo(err, repo.nomeDe(com))}`;
       }
-      const ok = achados.filter((c) => !falhas.includes(c.jid));
-      const ruim = achados.filter((c) => falhas.includes(c.jid));
+      // Confere no WhatsApp, grupo a grupo, se entrou (ou saiu) de fato: a lista da Evolution já veio
+      // errada (o "success" da 0.7.3 somava os que falharam) e a recusa nem sempre aparece nela.
+      const confere = async (c: repo.Contato): Promise<boolean> => {
+        if (falhas.includes(c.jid)) return false;
+        const info = await evo.infoDoGrupo(c.jid).catch(() => null);
+        if (!info) return true; // sem como conferir: fica o que a Evolution disse
+        return ligar ? info.daComunidade === com.jid : info.daComunidade !== com.jid;
+      };
+      const conferidos = await Promise.all(achados.map(async (c) => ({ c, ok: await confere(c) })));
+      const ok = conferidos.filter((x) => x.ok).map((x) => x.c);
+      const ruim = conferidos.filter((x) => !x.ok).map((x) => x.c);
       const resumo = [
         ok.length ? `${frase}:\n${ok.map((c) => `- ${repo.nomeDe(c)}`).join("\n")}` : "",
         ruim.length ? `O WhatsApp recusou: ${ruim.map((c) => repo.nomeDe(c)).join(", ")} (o dono precisa ser admin do grupo e da comunidade).` : "",
